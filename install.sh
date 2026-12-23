@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs or updates the dashboard on a Proxmox VE host. Run as root:  sh install.sh [address-you-open-in-the-browser]
 set -eu
-APP=/opt/painel-pve ENV=/etc/painel-pve.env UNIT=/etc/systemd/system/painel-pve.service
+WHO=painel@pve APP=/opt/painel-pve ENV=/etc/painel-pve.env UNIT=/etc/systemd/system/painel-pve.service
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "Run this as root." >&2; exit 1; }
 command -v pveum >/dev/null || { echo "This must run on a Proxmox VE host." >&2; exit 1; }
@@ -24,7 +24,7 @@ if [ ! -f "$ENV" ]; then
   pveum acl modify / --users painel@pve --roles PainelPVE
   pveum acl modify / --tokens 'painel@pve!web' --roles PainelPVE
   ( umask 077; cat > "$ENV" <<EOT
-PVE_TOKEN_ID=painel@pve!web
+PVE_TOKEN_ID=$WHO!web
 PVE_TOKEN_SECRET=$SECRET
 HOST=$HOST
 PORT=8443
