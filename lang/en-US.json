@@ -257,5 +257,6 @@
  "order.g.lxc": "Containers (CT)",
  "order.g.qemu": "Virtual machines (VM)",
  "order.g.docker": "Docker servers",
- "order.docker": "Docker servers, CTs, VMs"
+ "order.docker": "Docker servers, CTs, VMs",
+ "alert.page": "Something on this page failed to display: {detail}. The data is still updating."
 }

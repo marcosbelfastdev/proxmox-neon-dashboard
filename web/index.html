@@ -349,22 +349,22 @@ function guests(){
       if(el.classList.contains('calm')){const a=el.querySelectorAll('.arc,.fill');a.forEach(x=>x.classList.add('new'));setTimeout(()=>a.forEach(x=>x.classList.remove('new')),400)}
       if(fk)el.querySelector(fk)?.focus()}
     if(open){const m=el.querySelector('.meta'),lk=g.lock&&g.lock!='suspended'?[t('guest.lock',{lock:g.lock})]:[];
-      if(on){setG(el,'CPU',g.cpu*100,pct(g.cpu*100,g.cpu<.1?1:0),t('guest.vcpu',{n:g.cpus}));setG(el,'RAM',mp,pct(mp),t('size.of',{used:size(g.mem),total:size(g.maxmem)}),g.memHost?'var(--dim)':undefined);setB(el,'d',g.disk,g.maxdisk)}
+      if(on){if(g.cpu!=null){setG(el,'CPU',g.cpu*100,pct(g.cpu*100,g.cpu<.1?1:0),t('guest.vcpu',{n:g.cpus}));setG(el,'RAM',mp,pct(mp),t('size.of',{used:size(g.mem),total:size(g.maxmem)}),g.memHost?'var(--dim)':undefined)}setB(el,'d',g.disk,g.maxdisk)}
       m.innerHTML=(ext?[...(on?[g.uptime?t('guest.up',{time:up(g.uptime)}):'',g.os]:[g.error?errText(g.error):t('top.connecting')]),g.ip,g.via?t('srv.through',{guest:where(g.via,S.guests.find(x=>x.id==g.via)?.name)}):'',...(on&&g.cpu==null?[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)})]:[])]:[on?t('guest.up',{time:up(g.uptime)}):g.lock=='suspended'?t('guest.hibernated'):t('guest.stopped'),g.ip,...(on?[]:[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)}),t('guest.disksize',{size:size(g.maxdisk)})]),...(g.memHost?[t('guest.memhost')]:[]),...lk]).filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}
   });
   [...grid.children].forEach(e=>{if(!seen.has(e.id)){e.remove();delete sig[e.id]}});layout()}
 
 function live(ok,x){$('#ldot').className='dot '+(ok?'on':'');$('#ltxt').textContent=x}
 function alertBox(x){$('#alert').hidden=!x;$('#alert').textContent=x||''}
-async function load(){
+async function load(){let got=false;
   try{
     const r=await fetch('api/state',{redirect:'manual',cache:'no-store'});
     if(r.status==401){location.reload();return}
-    if(!r.ok)throw 0; S=await r.json(); draw();
+    if(!r.ok)throw 0; S=await r.json(); got=true; draw();
     const age=S.now-S.updated;
     if(S.error||age>30){live(false,t('top.stale'));alertBox(t('alert.stale')+(S.error?` (${S.error})`:''))}
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
-  }catch{live(false,t('top.offline'));alertBox(t('alert.offline'))}}
+  }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
 function draw(){$('.host').hidden=inStacks();$('#grid').hidden=$('#ord').hidden=inStacks();$('#sgrid').hidden=!inStacks();if(inStacks())stacksView();else{host();chart();guests()}head();jobsDone()}
 langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 document.addEventListener('visibilitychange',()=>document.hidden||load());

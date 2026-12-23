@@ -257,5 +257,6 @@
  "order.g.lxc": "Containers (CT)",
  "order.g.qemu": "Máquinas virtuais (VM)",
  "order.g.docker": "Servidores Docker",
- "order.docker": "Servidores Docker, CTs, VMs"
+ "order.docker": "Servidores Docker, CTs, VMs",
+ "alert.page": "Algo nesta página não pôde ser exibido: {detail}. Os dados continuam sendo atualizados."
 }
