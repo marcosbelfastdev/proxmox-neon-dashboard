@@ -1,0 +1,25 @@
+/* Comum ao painel e ao login. As cores vêm todas do theme.js. */
+@font-face{font-family:Orbitron;font-weight:600;src:url(orbitron-latin-600-normal.woff2);font-display:swap}
+@font-face{font-family:Orbitron;font-weight:800;src:url(orbitron-latin-800-normal.woff2);font-display:swap}
+@font-face{font-family:JB;font-weight:400;src:url(jetbrains-mono-latin-400-normal.woff2);font-display:swap}
+@font-face{font-family:JB;font-weight:700;src:url(jetbrains-mono-latin-700-normal.woff2);font-display:swap}
+:root{--r:14px}
+*{box-sizing:border-box}
+html{scrollbar-color:var(--soft) var(--bg)}
+body{margin:0;min-height:100vh;color:var(--ink);font:14px/1.45 JB,ui-monospace,Menlo,monospace;background:
+ radial-gradient(900px 600px at 12% -5%,var(--aura1),transparent 70%),radial-gradient(900px 700px at 95% 25%,var(--aura2),transparent 70%),radial-gradient(800px 600px at 40% 105%,var(--aura3),transparent 70%),var(--bg);background-attachment:fixed}
+body:before{content:"";position:fixed;inset:0;z-index:-2;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/44px 44px}
+h1{font-family:Orbitron,sans-serif;font-weight:800;letter-spacing:.06em;text-shadow:var(--title)}
+h1 b{font-weight:800;text-transform:lowercase}
+h1 span{color:var(--cyan)}
+/* vidro + halo fixo, à moda do Oxygen */
+.card{position:relative;border-radius:var(--r);border:1px solid var(--line);padding:16px;min-width:0;
+ background:var(--glass),var(--panel);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);box-shadow:var(--halo);transition:box-shadow .2s}
+button.b{font:700 12.5px JB,monospace;color:var(--ink);min-height:32px;padding:5px 13px;border-radius:8px;cursor:pointer;border:1px solid var(--bline);
+ background:var(--face);box-shadow:var(--bshade);text-shadow:var(--btext);white-space:nowrap}
+button.b:hover:not(:disabled){border-color:var(--ring);box-shadow:var(--bhalo)}
+button.b:active:not(:disabled){background:var(--faced)}
+button.b:disabled{opacity:.5;cursor:default}
+select{font:12.5px JB,monospace;color:var(--ink);background:var(--sunk);border:1px solid var(--bline);border-radius:8px;min-height:32px;padding:4px 8px}
+:focus-visible{outline:2px solid var(--ring)!important;outline-offset:2px}
+[hidden]{display:none!important}

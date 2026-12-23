@@ -1,0 +1,54 @@
+/* Temas: poucas cores escolhidas pelo usuário; o resto (vidro, halo, botões) é calculado daqui.
+   Carregado no <head>, antes de desenhar, para a página já nascer com o tema deste navegador. */
+const THEMES=[
+{id:'blockchain',name:'Blockchain',bg:'#06060f',panel:'#100f27',text:'#e4efff',halo:'#38cfff',low:'#22e6ff',mid:'#a45cff',high:'#ff2bd0',on:'#2bffa0',off:'#ff4766',glow:100,fx:true},
+{id:'oxygen',name:'Oxygen',bg:'#cfd5dc',panel:'#eef1f4',text:'#1d2733',halo:'#2e9fe0',low:'#1779ba',mid:'#6a55c2',high:'#c2256f',on:'#2a9d52',off:'#cc3a3a',glow:100,fx:false},
+{id:'matrix',name:'Matrix',bg:'#020803',panel:'#07170b',text:'#d5ffdf',halo:'#1fd655',low:'#35f06b',mid:'#c9e83a',high:'#ff5a36',on:'#35f06b',off:'#ff5a5a',glow:100,fx:true},
+{id:'synthwave',name:'Synthwave',bg:'#150726',panel:'#26103f',text:'#ffeafd',halo:'#ff5fc4',low:'#36e2f5',mid:'#ff9a4d',high:'#ff3d7f',on:'#5dffb0',off:'#ff5470',glow:120,fx:true},
+{id:'ember',name:'Ember',bg:'#0d0705',panel:'#1f110c',text:'#ffeede',halo:'#ff9238',low:'#ffc24a',mid:'#ff7a3c',high:'#ff3355',on:'#7be36a',off:'#ff4a4a',glow:80,fx:true},
+{id:'daylight',name:'Daylight',bg:'#eef2f8',panel:'#ffffff',text:'#172033',halo:'#7fb2e8',low:'#0b7fab',mid:'#6d4fd0',high:'#c81e78',on:'#1c9a5b',off:'#d2364a',glow:35,fx:false},
+{id:'midnight',name:'Midnight Gold',bg:'#05070f',panel:'#0f1526',text:'#f3ecd9',halo:'#e0b24a',low:'#f2c14e',mid:'#5fa8ff',high:'#ff4f7b',on:'#4fe0a0',off:'#ff5a5a',glow:90,fx:true},
+{id:'bitcoin',name:'Bitcoin',bg:'#0a0a0c',panel:'#17171b',text:'#f7f2ea',halo:'#f7931a',low:'#f7931a',mid:'#ffd84d',high:'#ff3b4e',on:'#4bd98a',off:'#ff5252',glow:100,fx:true},
+{id:'cyberpunk',name:'Cyberpunk',bg:'#0b0a12',panel:'#1a1826',text:'#f7f7e8',halo:'#fcee0a',low:'#05d9e8',mid:'#fcee0a',high:'#ff2a6d',on:'#39ff9f',off:'#ff4d5e',glow:120,fx:true},
+{id:'aurora',name:'Aurora',bg:'#04121a',panel:'#0a2230',text:'#e0fbf7',halo:'#2de2b8',low:'#38f0c0',mid:'#6fa8ff',high:'#e06bff',on:'#5cf59a',off:'#ff6476',glow:100,fx:true},
+{id:'abyss',name:'Abyss',bg:'#020b18',panel:'#08203a',text:'#dff1ff',halo:'#1f8fff',low:'#35c9ff',mid:'#6f8dff',high:'#ff6f61',on:'#3fe0a8',off:'#ff5d6c',glow:90,fx:true},
+{id:'nord',name:'Nord',bg:'#242933',panel:'#323a48',text:'#eceff4',halo:'#88c0d0',low:'#88c0d0',mid:'#c9a5de',high:'#ec8590',on:'#a3be8c',off:'#ec8590',glow:45,fx:false},
+{id:'dracula',name:'Dracula',bg:'#1e1f29',panel:'#2d2f3e',text:'#f8f8f2',halo:'#bd93f9',low:'#8be9fd',mid:'#bd93f9',high:'#ff79c6',on:'#50fa7b',off:'#ff6b6b',glow:70,fx:false},
+{id:'tokyo',name:'Tokyo Night',bg:'#16161e',panel:'#20222f',text:'#d5dcff',halo:'#7aa2f7',low:'#7dcfff',mid:'#bb9af7',high:'#f7768e',on:'#9ece6a',off:'#f7768e',glow:70,fx:true},
+{id:'gruvbox',name:'Gruvbox',bg:'#1d2021',panel:'#302d2b',text:'#f2e3bd',halo:'#d79921',low:'#8ec07c',mid:'#fabd2f',high:'#fb5b45',on:'#b8bb26',off:'#fb5b45',glow:40,fx:false},
+{id:'graphite',name:'Graphite',bg:'#0e0f11',panel:'#1c1e21',text:'#eef0f3',halo:'#9aa4b2',low:'#c3ccd8',mid:'#6fa3d8',high:'#ff6b5e',on:'#63d391',off:'#ff6b5e',glow:40,fx:false},
+{id:'sakura',name:'Sakura',bg:'#fbe9ef',panel:'#fffafc',text:'#3d2230',halo:'#f29bb8',low:'#c2497a',mid:'#7a5cc4',high:'#d11f3f',on:'#2a8f5c',off:'#d11f3f',glow:45,fx:false},
+{id:'mint',name:'Mint',bg:'#e2f3ec',panel:'#fbfffd',text:'#15302a',halo:'#57c7a3',low:'#0f8268',mid:'#2f6fc0',high:'#c9364f',on:'#1f9455',off:'#c9364f',glow:45,fx:false},
+{id:'paper',name:'Paper',bg:'#efe6d3',panel:'#fbf6ea',text:'#3a2f22',halo:'#c9a66b',low:'#2e7d5b',mid:'#4a6fa5',high:'#b3261e',on:'#4d7f2a',off:'#b3261e',glow:25,fx:false},
+{id:'solarized',name:'Solarized Light',bg:'#e9e2cd',panel:'#fdf6e3',text:'#2f434b',halo:'#6db3d9',low:'#1f78b8',mid:'#7a5fb8',high:'#cb2f6f',on:'#5f7a00',off:'#d1302b',glow:35,fx:false}];
+const COLORS=['bg','panel','text','halo','low','mid','high','on','off'];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const alpha=(h,a)=>`rgba(${rgb(h)},${Math.min(1,Math.max(0,a)).toFixed(3)})`;
+const mix=(a,b,p)=>{const x=rgb(a),y=rgb(b);return'#'+x.map((v,i)=>Math.round(v+(y[i]-v)*p).toString(16).padStart(2,'0')).join('')};
+const lum=h=>{const c=rgb(h).map(v=>(v/=255)<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
+const contrast=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+const isLight=t=>lum(t.panel)>.35;
+/* reduz a mistura até o texto ficar legível (4,5:1), se der */
+const least=(k,make,read)=>{while(k>.05&&read(make(k))<4.55)k-=.03;return make(k)};
+let theme=THEMES[0];
+function applyTheme(t){
+  theme=t;const light=isLight(t),g=t.glow/100,h=a=>alpha(t.halo,a*g),hi=a=>alpha(t.high,a*g),white=a=>`rgba(255,255,255,${a})`;
+  const cool=mix(t.halo,t.mid,.5),btn=(c,a)=>mix(t.panel,c,a),dim=least(light?.3:.38,k=>mix(t.text,t.panel,k),c=>Math.min(contrast(c,t.panel),contrast(c,t.bg))),shade=light?alpha(mix(t.text,t.halo,.2),.22):'rgba(0,0,0,.6)';
+  const top=light?white(.75):white(.28),face=(c,k0)=>{const k=least(k0,k=>k,k=>contrast(t.text,btn(c,.5*k)));return `linear-gradient(${btn(c,.5*k)},${btn(c,.27*k)} 48%,${btn(c,.19*k)} 52%,${btn(c,.26*k)})`};
+  const v={bg:t.bg,ink:t.text,dim,cyan:t.low,violet:t.mid,mag:t.high,green:t.on,red:t.off,glow:g,
+    track:light?mix(t.panel,t.text,.14):mix(t.bg,t.text,.11),sunk:light?mix(t.panel,'#ffffff',.6):mix(t.panel,'#000000',.38),pop:alpha(t.panel,.97),
+    line:alpha(t.halo,.72),soft:alpha(t.halo,light?.55:.38),rule:alpha(dim,.24),ring:mix(t.halo,light?t.text:'#ffffff',.4),
+    aura1:alpha(t.mid,.3*g),aura2:alpha(mix(t.halo,'#0a3cff',light?0:.55),.24*g),aura3:alpha(t.high,.17*g),grid:t.fx?alpha(cool,light?.13:.09):'transparent',
+    glass:`linear-gradient(180deg,${light?white(.85):white(.11)} 0,${light?white(.35):white(.032)} 46px,${light?white(.12):white(.012)} 47px,transparent 100%)`,panel:alpha(t.panel,.78),
+    halo:`0 0 5px ${h(.65)},0 0 20px ${h(.32)},0 12px 30px ${shade},inset 0 1px 0 ${top},inset 0 0 22px ${h(.08)}`,
+    halo2:`0 0 7px ${h(1)},0 0 32px ${h(.52)},0 12px 30px ${shade},inset 0 1px 0 ${top},inset 0 0 22px ${h(.13)}`,
+    hot:`0 0 5px ${hi(.65)},0 0 20px ${hi(.32)},0 12px 30px ${shade},inset 0 1px 0 ${top}`,hotline:alpha(t.high,.75),
+    offline:alpha(dim,.6),offhalo:`0 0 5px ${alpha(dim,.33*g)},0 10px 24px ${shade},inset 0 1px 0 ${light?white(.6):white(.17)}`,
+    bline:mix(cool,t.text,.18),face:face(cool,1),faced:btn(cool,.3),bshade:`0 1px 3px ${shade},inset 0 1px 0 ${light?white(.8):white(.35)}`,btext:light?'none':'0 1px 1px rgba(0,0,0,.67)',
+    bhalo:`0 0 6px ${h(1)},0 0 16px ${h(.6)},inset 0 1px 0 ${light?white(.9):white(.45)}`,dline:mix(t.high,t.text,.18),dface:face(t.high,1.15),dhalo:`0 0 6px ${hi(1)},0 0 16px ${hi(.6)},inset 0 1px 0 ${white(.45)}`,
+    title:`0 0 18px ${alpha(t.low,.6*g*(light?.4:1))}`,errink:mix(t.off,t.text,light?.35:.68),errbg:alpha(mix(t.panel,t.off,.2),.9),veil:light?alpha(t.text,.45):alpha(mix(t.bg,'#000000',.5),.8)};
+  const s=document.documentElement.style;for(const k in v)s.setProperty('--'+k,v[k]);
+  s.colorScheme=light?'light':'dark';document.querySelector('meta[name=theme-color]').content=t.bg}
+function rememberTheme(t){localStorage.setItem('tema',JSON.stringify(t));applyTheme(t)}
+const validTheme=t=>t&&COLORS.every(c=>/^#[0-9a-f]{6}$/i.test(t[c]))&&t.glow>=0;
+{let t=null;try{t=JSON.parse(localStorage.getItem('tema'))}catch{}applyTheme(validTheme(t)?THEMES.find(x=>x.id==t.id)||t:THEMES[0])}

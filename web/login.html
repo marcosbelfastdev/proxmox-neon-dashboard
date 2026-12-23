@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#06060f">
+<title>Sign in · dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2l12 7v14l-12 7L4 23V9z' fill='%2306060f' stroke='%2322e6ff' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="base.css">
+<script src="theme.js"></script>
+<style>
+body{display:grid;place-items:center;padding:20px}
+form{width:min(380px,100%);padding:26px}
+h1{font-size:24px;margin:0 0 20px}
+select{color:var(--dim);margin-top:10px}
+label{display:block;margin-bottom:15px;font-size:12.5px;color:var(--dim)}
+input{display:block;width:100%;margin-top:6px;padding:11px 12px;font:16px JB,monospace;color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:8px}
+input:focus{outline:none;border-color:var(--ring);box-shadow:var(--bhalo)}
+button.b{white-space:normal;overflow-wrap:anywhere;width:100%;min-height:44px;font-size:14px;margin-top:4px}
+.seg{display:grid;gap:4px;padding:5px;margin-bottom:20px;border-radius:11px;background:var(--sunk);border:1px solid var(--soft)}
+.seg:empty{min-height:134px}
+.seg label{margin:0;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.seg span{display:block;text-align:center;padding:10px 6px;border-radius:7px;font-size:13px}
+.seg :checked+span{color:var(--ink);background:var(--face);box-shadow:var(--bhalo)}
+.seg :focus-visible+span{outline:2px solid var(--ring);outline-offset:1px}
+#e{min-height:21px;margin:12px 0 0;color:var(--errink);font-size:13px}
+</style>
+</head>
+<body>
+<form class="card" id="f">
+  <h1><span>%NODE%</span> · <b data-t="app.title"></b></h1>
+  <div class="seg" id="ways" role="radiogroup"></div>
+  <div id="pw" hidden>
+  <label><span data-t="login.user"></span><input name="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+  <label><span data-t="login.password"></span><input name="p" type="password" autocomplete="current-password" required></label>
+  <button class="b" data-t="login.submit"></button>
+  </div>
+  <button class="b" type="button" id="web" hidden></button>
+  <p id="e" role="alert"></p>
+  <select id="lang"></select>
+</form>
+<script src="i18n.js"></script>
+<script>
+const $=x=>document.getElementById(x),f=$('f'),e=$('e'),b=f.querySelector('#pw button'),web=$('web');
+let realms=[],now=null;
+function choose(id,quiet){now=realms.find(r=>r.id==id);f.querySelectorAll('[name=m]').forEach(r=>r.checked=r.value==id);
+  $('pw').hidden=now.web;web.hidden=!now.web;web.textContent=t('login.continue',{name:now.name});
+  if(now.type=='pam'){f.u.value||='root'}else if(f.u.value=='root')f.u.value='';
+  if(!quiet){e.textContent='';localStorage.setItem('login',id)}}
+/* as opções vêm do Proxmox: criar, apagar ou renomear um realm lá muda esta tela sozinho */
+async function loadRealms(){
+  try{const r=await fetch('api/realms',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));realms=j}
+  catch(x){e.textContent=x instanceof TypeError?t('login.offline'):x.message;setTimeout(loadRealms,5000);return}
+  if(!realms.length)return;
+  $('ways').replaceChildren(...realms.map(r=>{const l=document.createElement('label'),i=document.createElement('input'),s=document.createElement('span');i.type='radio';i.name='m';i.value=r.id;i.onchange=()=>choose(r.id);s.textContent=r.name;l.append(i,s);return l}));
+  e.textContent=back?errText({error:back}):'';
+  const last=localStorage.getItem('login');choose(realms.some(r=>r.id==last)?last:realms[0].id,true)}
+web.onclick=()=>{web.disabled=true;location.href='entrar/openid?realm='+encodeURIComponent(now.id)};
+onpageshow=()=>web.disabled=false;
+let back=new URLSearchParams(location.search).get('erro');history.replaceState(null,'','/');let first=true;
+langMenu($('lang'),()=>{document.title=`${t('login.title')} · ${t('app.title')}`;$('ways').setAttribute('aria-label',t('login.method'));
+  if(first){first=false;loadRealms()}else{back=null;e.textContent='';if(now)choose(now.id,true)}}).catch(()=>{});
+f.onsubmit=async v=>{v.preventDefault();if(!now||now.web)return;localStorage.setItem('login',now.id);b.disabled=true;e.textContent='';
+  try{const r=await fetch('api/entrar',{method:'POST',headers:{'Content-Type':'application/json','X-Painel':'1'},body:JSON.stringify({user:f.u.value,password:f.p.value,realm:now.id})});
+    if(r.ok)return location.reload();
+    e.textContent=errText(await r.json().catch(()=>({})))}
+  catch{e.textContent=t('login.offline')}
+  b.disabled=false;f.p.select()};
+</script>
+</body>
+</html>

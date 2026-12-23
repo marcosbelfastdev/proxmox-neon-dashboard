@@ -1,0 +1,1332 @@
+#!/usr/bin/env python3
+"""Painel do Proxmox: coletor + API mínima. Roda no host (precisa de `lxc-attach`), em HTTPS na 443.
+
+Login pelos realms que o próprio Proxmox informa (PAM, PVE, LDAP, AD, OpenID...). Só entra quem
+tem permissão de administrar as VMs. Também lê e comanda servidores Docker de fora, por SSH. Config por variáveis de ambiente (ver README). Só biblioteca padrão.
+"""
+import base64, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, shlex, ssl, subprocess, sys, threading, time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+E = os.environ
+DATA = Path(E.get("DATA_DIR", "/var/lib/painel-pve"))
+SESSIONS = DATA / "sessoes.json"
+SETTINGS = DATA / "ajustes"   # tudo o que o usuário personaliza: é a pasta para pôr no backup
+COOKIE, STATE_COOKIE, DAYS = "__Host-painel", "__Host-painel-estado", 7
+MAX_FAILS, FAIL_WINDOW = 5, 300
+
+
+def write_private(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+NODE = E.get("PVE_NODE") or os.uname().nodename.split(".")[0]
+PVE_NAME = E.get("PVE_NAME") or NODE       # nome no certificado da API do Proxmox
+TOKEN = f"PVEAPIToken={E['PVE_TOKEN_ID']}={E['PVE_TOKEN_SECRET']}"
+HOST = E["HOST"].lower()                   # nome (ou IP) pelo qual o painel é aberto no navegador
+BIND = (E.get("BIND", "0.0.0.0"), int(E.get("PORT", "8443")))
+NETS = [ipaddress.ip_network(n.strip()) for n in E.get("ALLOWED_NETS", "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8").split(",")]
+CERT, CERT_KEY = E.get("TLS_CERT"), E.get("TLS_KEY")
+if not CERT:   # o certificado que o próprio Proxmox usa na 8006
+    CERT = next((c for c in ("/etc/pve/local/pveproxy-ssl.pem", "/etc/pve/local/pve-ssl.pem") if os.path.exists(c)), "")
+    CERT_KEY = CERT[:-4] + ".key"
+FRAMES = " ".join(["'self'", *E.get("FRAME_ANCESTORS", "").split()])   # páginas que podem embutir o painel
+OPENID_PATH = E.get("OPENID_PATH", "/openid")   # volta do login OpenID; o endereço completo precisa estar liberado no provedor
+CALLBACK = f"https://{HOST}{'' if BIND[1] == 443 else ':%d' % BIND[1]}{OPENID_PATH}"
+NEEDED = {"VM.Audit", "VM.PowerMgmt", "VM.Console"}   # em /vms; Console equivale a mexer dentro da máquina
+IP_TAG_PREFIX = E.get("IP_TAG_PREFIX", "")   # para quem etiqueta as máquinas com o fim do IP: "192.168." + etiqueta "1.20"
+
+
+def default_nic():
+    for l in Path("/proc/net/route").read_text().splitlines()[1:]:
+        f = l.split()
+        if f[1] == "00000000":
+            return f[0]
+    return ""
+
+
+NIC = E.get("NIC") or default_nic()
+WEB = Path(__file__).resolve().parent / "web"
+LANG = WEB.parent / "lang"     # um JSON por idioma; o que faltar num idioma sai em inglês
+DEFAULT_LANG = "en-US"
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+
+BASE_SERVICES = re.compile(
+    r"^(console-getty|container-getty@.*|getty@.*|serial-getty@.*|cron|dbus|dbus-broker|postfix.*|ssh|sshd|"
+    r"systemd-.*|user@.*|user-runtime-dir@.*|containerd|docker|polkit|rsyslog|networking|ifupdown.*|"
+    r"NetworkManager.*|wpa_supplicant|udisks2)$")
+
+lock = threading.Lock()
+state = {"node": {}, "guests": [], "storages": [], "error": None, "updated": 0}
+units_now = {}      # vmid -> {serviço: (load, active, sub)}, todos, para as stacks
+inner = {}          # vmid -> {"items","custom","error"}
+vm_disk = {}        # vmid -> (usado, total) pelo guest agent
+history = deque(maxlen=150)
+wake = threading.Event()
+
+ctx = ssl.create_default_context()
+if os.path.exists("/etc/pve/pve-root-ca.pem"):
+    ctx.load_verify_locations("/etc/pve/pve-root-ca.pem")   # certificado que o Proxmox gera sozinho
+
+
+class PveConn(http.client.HTTPSConnection):
+    """Conecta em 127.0.0.1, mas confere o certificado pelo nome do PVE."""
+    def connect(self):
+        http.client.HTTPConnection.connect(self)
+        self.sock = ctx.wrap_socket(self.sock, server_hostname=PVE_NAME)
+
+
+class Refuse(Exception):
+    """Recusa com código (chave err.* dos idiomas) e os valores que entram na frase."""
+    def __init__(self, code, **args):
+        super().__init__(code)
+        self.out = {"error": code, **args}
+
+
+class PveError(Exception):
+    status = 0
+
+
+def pve(method, path, data=None, timeout=15, token=True):
+    c = PveConn("127.0.0.1", 8006, timeout=timeout)
+    try:
+        h = {"Authorization": TOKEN} if token else {}
+        body = None
+        if method != "GET":
+            body = urlencode(data or {})
+            h["Content-Type"] = "application/x-www-form-urlencoded"
+        c.request(method, "/api2/json" + path, body, h)
+        r = c.getresponse()
+        raw = r.read()
+        if r.status >= 400:
+            e = PveError(f"{r.status} {r.reason}")
+            e.status = r.status
+            raise e
+        return json.loads(raw)["data"]
+    finally:
+        c.close()
+
+
+def pct(vmid, *cmd, timeout=20):
+    # lxc-attach direto: o `pct exec` faz o mesmo, mas gasta ~0,7 s de CPU por chamada (Perl)
+    return subprocess.run(["lxc-attach", "-n", str(vmid), "--clear-env", "--set-var",
+                           "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "--", *cmd], stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, errors="replace", timeout=timeout)
+
+
+def tag_ip(tags):
+    for x in tags.split(";"):
+        for ip in (x, IP_TAG_PREFIX + x):
+            if re.fullmatch(r"(\d{1,3}\.){3}\d{1,3}", ip):
+                return ip
+    return None
+
+
+def cpu_temp():
+    for h in glob.glob("/sys/class/hwmon/hwmon*"):
+        try:
+            if Path(h, "name").read_text().strip() in ("coretemp", "k10temp"):
+                return int(Path(h, "temp1_input").read_text()) / 1000
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def fan():
+    """Primeira ventoinha que informa a rotação máxima: [rpm, máximo]."""
+    for h in glob.glob("/sys/class/hwmon/hwmon*"):
+        try:
+            r = [int(Path(h, f).read_text()) for f in ("fan1_input", "fan1_max")]
+            if r[1] > 0:
+                return r
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def nic_bytes():
+    for line in Path("/proc/net/dev").read_text().splitlines():
+        name, _, rest = line.partition(":")
+        if name.strip() == NIC:
+            f = rest.split()
+            return int(f[0]), int(f[8])
+    return None
+
+
+def poll_pve():
+    last = None
+    while True:
+        try:
+            now, b = time.time(), nic_bytes()
+            if last and b:
+                dt = now - last[0]
+                history.append([round(now), max(0, b[0] - last[1][0]) / dt, max(0, b[1] - last[1][1]) / dt])
+            if b:
+                last = (now, b)
+            res = pve("GET", "/cluster/resources")
+            n = pve("GET", f"/nodes/{NODE}/status")
+            guests, storages, cpu = [], [], n.get("cpu", 0)
+            for r in res:
+                if r["type"] in ("lxc", "qemu") and not r.get("template"):
+                    v = r["vmid"]
+                    used, total = (r.get("disk", 0), r.get("maxdisk", 0)) if r["type"] == "lxc" \
+                        else vm_disk.get(v, (None, r.get("maxdisk", 0)))
+                    on = r["status"] == "running"
+                    guests.append({
+                        "id": v, "type": r["type"], "name": r.get("name", str(v)), "status": r["status"],
+                        "lock": r.get("lock"), "cpu": r.get("cpu", 0), "cpus": r.get("maxcpu", 0),
+                        "mem": r.get("mem", 0), "maxmem": r.get("maxmem", 0),
+                        # sem dados do convidado, o PVE devolve a memória do processo no host
+                        "memHost": r["type"] == "qemu" and on and r.get("mem") == r.get("memhost"),
+                        "disk": used if on else None, "maxdisk": total, "uptime": r.get("uptime", 0),
+                        "ip": tag_ip(r.get("tags", ""))})
+                elif r["type"] == "storage":
+                    storages.append({"name": r["storage"], "kind": r.get("plugintype"), "used": r.get("disk", 0),
+                                     "total": r.get("maxdisk", 0), "ok": r.get("status") == "available"})
+                elif r["type"] == "node" and r.get("node") == NODE:
+                    cpu = r.get("cpu", cpu)
+            guests.sort(key=lambda g: (g["status"] != "running", g["id"]))
+            node = {"name": NODE, "cpu": cpu, "cpus": n["cpuinfo"]["cpus"], "model": n["cpuinfo"]["model"],
+                    "mem": n["memory"]["used"], "maxmem": n["memory"]["total"], "swap": n["swap"]["used"],
+                    "maxswap": n["swap"]["total"], "disk": n["rootfs"]["used"], "maxdisk": n["rootfs"]["total"],
+                    "uptime": n["uptime"], "load": n["loadavg"], "version": n["pveversion"].split("/")[1],
+                    "kernel": n["current-kernel"]["release"], "temp": cpu_temp(), "fan": fan()}
+            with lock:
+                state.update(node=node, guests=guests, storages=sorted(storages, key=lambda s: s["name"]),
+                             error=None, updated=time.time())
+        except Exception as e:  # o painel continua no ar e mostra o erro
+            print("coleta:", repr(e), file=sys.stderr, flush=True)
+            with lock:
+                state["error"] = str(e) or type(e).__name__
+        time.sleep(4)
+
+
+PROBE = """
+if command -v docker >/dev/null 2>&1; then
+  docker ps -a --format 'D|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Image}}' || echo DOCKERDOWN
+fi
+echo SYSTEMD
+systemctl list-units --type=service --all --no-legend --plain && echo FIM
+"""
+SERVICES_FILE = SETTINGS / "servicos.json"   # vmid -> serviços escolhidos pelo usuário; sem entrada = automático
+UNIT_RE = re.compile(r"[A-Za-z0-9:_.\\@-]{1,200}")
+try:
+    chosen = json.loads(SERVICES_FILE.read_text())
+except FileNotFoundError:
+    chosen = {}
+
+
+DURATION = re.compile(r"^(?:about |less than )?(an?|\d+) (second|minute|hour|day|week|month|year)s?", re.I)
+
+
+def docker_status(state, text):
+    """Status do Docker ("Up 4 hours (healthy)") em partes, para cada idioma montar a sua frase."""
+    if state in ("created", "restarting"):
+        return {"st": {"created": "never"}.get(state, state)}
+    m = re.match(r"^(?:Up|Exited \(\d+\)) (.+)$", text)
+    d = m and DURATION.match(m[1])
+    if not d:
+        return {"st": "raw", "status": text}
+    health = "unhealthy" if "(unhealthy)" in text else "starting" if "(health: starting)" in text else \
+        "paused" if "(Paused)" in text else None
+    return {"st": "up" if text.startswith("Up") else "ago", "n": 1 if d[1][0] in "aA" else int(d[1]),
+            "unit": d[2].lower(), "health": health}
+
+
+def service_item(name, load, active, sub):
+    st = "failed" if active == "failed" else "active" if sub == "running" else "done" if active == "active" else \
+        "activating" if active in ("activating", "reloading") else "missing" if load == "not-found" else "inactive"
+    return {"kind": "service", "name": name, "st": st, "on": active in ("active", "reloading"),
+            "bad": st in ("failed", "activating"), "group": ""}
+
+
+def read_units(lines):
+    """Linhas do `systemctl list-units` -> {nome: (load, active, sub, descrição)}"""
+    out = {}
+    for l in lines:
+        p = l.split(None, 4)
+        if len(p) >= 4 and p[0].endswith(".service"):
+            out[p[0][:-8]] = (p[1], p[2], p[3], p[4].strip() if len(p) > 4 else "")
+    return out
+
+
+def auto_service(name, load, active, sub):
+    """Regra automática: o que falhou e o que está rodando, menos o básico de todo Linux."""
+    return active == "failed" or (sub == "running" and not BASE_SERVICES.match(name))
+
+
+def inspect(vmid):
+    if vmid >= EXT:
+        return inspect_server(vmid)
+    old = inner.get(vmid, {})
+    try:
+        r = pct(vmid, "sh", "-c", PROBE)
+        inner[vmid] = parse_probe(vmid, r)
+    except Exception as e:
+        msg = {"error": "innertimeout"} if isinstance(e, subprocess.TimeoutExpired) else {"error": "inner", "detail": str(e)}
+        inner[vmid] = {"items": old.get("items", []), "custom": old.get("custom", False), "error": msg}
+
+
+def parse_probe(vmid, r):
+    """Saída da PROBE -> containers e serviços da máquina."""
+    lines = r.stdout.splitlines()
+    if "SYSTEMD" not in lines or lines[-1] != "FIM":
+        raise RuntimeError((r.stderr.strip() or "?")[:160])
+    cut = lines.index("SYSTEMD")
+    items, down = [], "DOCKERDOWN" in lines[:cut]
+    for l in lines[:cut]:
+        p = l.split("|")
+        if len(p) == 6 and p[0] == "D":
+            items.append({"kind": "docker", "name": p[1], "on": p[2] == "running", **docker_status(p[2], p[3]),
+                          "group": p[4], "image": p[5], "bad": "unhealthy" in p[3]})
+    items.sort(key=lambda i: (not i["on"], i["group"], i["name"]))
+    units, pick = read_units(lines[cut + 1:-1]), chosen.get(str(vmid))
+    units_now[vmid] = {n: u[:3] for n, u in units.items()}
+    if pick is None:
+        names = [n for n, u in units.items() if auto_service(n, *u[:3])]
+    else:
+        names = pick
+    items += [service_item(n, *units.get(n, ("", "inactive", "dead"))[:3]) for n in sorted(names, key=str.lower)]
+    return {"items": items, "custom": pick is not None, "systemd": "NOSYSTEMD" not in lines,
+            "error": {"error": "dockerdown"} if down else None}
+
+
+def all_services(vmid):
+    """Todos os serviços do CT, para o usuário escolher quais aparecem no cartão."""
+    if vmid not in inner:
+        raise Refuse("notrunning")
+    r = run(vmid, "sh", "-c", "systemctl list-unit-files --type=service --no-legend && echo SYSTEMD && "
+                              "systemctl list-units --type=service --all --no-legend --plain && echo FIM")
+    lines = r.stdout.splitlines()
+    if "SYSTEMD" not in lines or lines[-1] != "FIM":
+        raise Refuse("inner", detail=(r.stderr.strip() or "?")[:160])
+    cut = lines.index("SYSTEMD")
+    units = {n: u for n, u in read_units(lines[cut + 1:-1]).items() if u[0] == "loaded"}
+    for l in lines[:cut]:
+        p = l.split()
+        # modelos (nome@) não são serviços; apelidos já aparecem com o nome verdadeiro; mascarados nunca rodam
+        if len(p) >= 2 and p[0].endswith(".service") and not p[0].endswith("@.service") and p[1] not in ("alias", "masked"):
+            units.setdefault(p[0][:-8], ("loaded", "inactive", "dead", ""))
+    pick = chosen.get(str(vmid))
+    for n in pick or []:
+        units.setdefault(n, ("not-found", "inactive", "dead", ""))
+    return {"custom": pick is not None, "services": [
+        {**service_item(n, *u[:3]), "desc": u[3], "auto": auto_service(n, *u[:3]), "base": bool(BASE_SERVICES.match(n)),
+         "shown": n in pick if pick is not None else auto_service(n, *u[:3])}
+        for n, u in sorted(units.items(), key=lambda x: x[0].lower())]}
+
+
+def valid_services(show):
+    return isinstance(show, list) and len(show) <= 500 and all(isinstance(n, str) and UNIT_RE.fullmatch(n) for n in show)
+
+
+def choose_services(vmid, show):
+    """Guarda a escolha do usuário; None volta ao automático."""
+    global chosen
+    if vmid not in inner:
+        raise Refuse("notrunning")
+    if show is not None and not valid_services(show):
+        raise Refuse("invalid")
+    with lock:
+        new = {k: v for k, v in chosen.items() if k != str(vmid)}
+        if show is not None:
+            new[str(vmid)] = sorted(set(show))
+        write_private(SERVICES_FILE, new)
+        chosen = new
+    inspect(vmid)
+
+
+def agent_disk(vmid):
+    try:
+        fs = pve("GET", f"/nodes/{NODE}/qemu/{vmid}/agent/get-fsinfo", timeout=8)["result"]
+        seen = {f["name"]: f for f in fs if f.get("total-bytes")}
+        if seen:
+            vm_disk[vmid] = (sum(f["used-bytes"] for f in seen.values()), sum(f["total-bytes"] for f in seen.values()))
+    except Exception:
+        vm_disk.pop(vmid, None)  # sem agente (ou sem suporte): só o tamanho do disco
+
+
+reserved = {}   # storage -> {"disks": soma dos discos criados, "other": dados fora deles (só ZFS)}
+
+
+def poll_reserved():
+    """Quanto cada storage teria de guardar se todos os discos de CTs e VMs enchessem."""
+    def out(*cmd):
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            raise RuntimeError(r.stderr.strip()[:200])
+        return r.stdout.splitlines()
+    while True:
+        try:
+            pools = {x["storage"]: x for x in json.loads("".join(out("pvesh", "get", "/storage", "--output-format", "json")))}
+            with lock:
+                active = [s["name"] for s in state["storages"] if s["ok"]]
+            new = {}
+            for name in active:
+                conf = pools.get(name, {})
+                if not {"images", "rootdir"} & set(conf.get("content", "").split(",")):
+                    continue
+                vols = [l.split() for l in out("pvesm", "list", name)[1:]]
+                vols = [v for v in vols if len(v) >= 5 and v[2] in ("images", "rootdir")]
+                other = 0
+                if conf.get("type") == "zfspool":   # o pool também guarda pastas comuns, que ocupam sem reservar
+                    used = dict(l.split("\t") for l in out("zfs", "list", "-Hp", "-o", "name,used", "-r", conf["pool"]))
+                    mine = sum(int(used.get(conf["pool"] + "/" + v[0].split(":", 1)[1], 0)) for v in vols)
+                    other = max(0, int(used[conf["pool"]]) - mine)
+                new[name] = {"disks": sum(int(v[3]) for v in vols), "other": other}
+            with lock:
+                reserved.clear()
+                reserved.update(new)
+        except Exception as e:
+            print("reserva:", repr(e), file=sys.stderr, flush=True)
+        time.sleep(300 if reserved else 10)
+
+
+def poll_inner():
+    n = 0
+    with ThreadPoolExecutor(5) as ex:
+        while True:
+            with lock:
+                on = [(g["id"], g["type"]) for g in state["guests"] if g["status"] == "running"]
+            for v in {v for v in inner if v < EXT} - {i for i, _ in on}:
+                inner.pop(v, None)
+            jobs = [ex.submit(inspect, i) for i, t in on if t == "lxc"]
+            if n % 4 == 0:
+                jobs += [ex.submit(agent_disk, i) for i, t in on if t == "qemu"]
+            for j in jobs:
+                j.result()
+            n += 1
+            wake.wait(20 if on else 2)
+            wake.clear()
+
+
+auth_lock = threading.Lock()
+fails = {}                        # ip -> horários das tentativas erradas
+try:
+    sessions = json.loads(SESSIONS.read_text())   # sha256(token) -> {"user","exp"}
+except (OSError, ValueError):
+    sessions = {}
+
+
+THEMES_FILE = SETTINGS / "temas.json"   # temas criados pelo usuário, iguais em todos os aparelhos
+MAX_THEMES = 50
+
+
+def read_themes():
+    try:
+        return json.loads(THEMES_FILE.read_text())
+    except FileNotFoundError:
+        return []
+
+
+def clean_theme(d, tid):
+    """Tema só com os campos conhecidos, todos conferidos."""
+    if not isinstance(d, dict):
+        raise Refuse("theme")
+    name, glow = d.get("name"), d.get("glow")
+    colors = {c: d.get(c) for c in ("bg", "panel", "text", "halo", "low", "mid", "high", "on", "off")}
+    if not (isinstance(name, str) and 0 < len(name.strip()) <= 40 and type(glow) is int and 0 <= glow <= 150
+            and all(isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) for v in colors.values())):
+        raise Refuse("theme")
+    return {"id": tid, "name": name.strip(), **colors, "glow": glow, "fx": d.get("fx") is True}
+
+
+def theme_action(path, d):
+    """Salva (cria ou altera) ou apaga um tema."""
+    with lock:
+        themes = {x["id"]: x for x in read_themes()}
+        tid = d.get("id") if isinstance(d.get("id"), str) else None
+        if path.endswith("/apagar"):
+            if tid not in themes:
+                raise Refuse("notfound")
+            del themes[tid]
+            out = {"ok": True}
+        else:
+            tid = tid if tid in themes else "u-" + secrets.token_hex(6)
+            themes[tid] = clean_theme(d, tid)
+            out = {"ok": True, "theme": themes[tid]}
+        if len(themes) > MAX_THEMES:
+            raise Refuse("themelimit", max=MAX_THEMES)
+        write_private(THEMES_FILE, list(themes.values()))
+        return out
+
+
+PREFS_FILE = SETTINGS / "preferencias.json"   # login -> tema, idioma, cartões recolhidos e forma de entrar usados por último
+
+
+def read_prefs():
+    try:
+        return json.loads(PREFS_FILE.read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def save_prefs(user, d):
+    theme, lang, collapsed, login = (d.get(k) for k in ("theme", "language", "collapsed", "login"))
+    if not (isinstance(theme, str) and re.fullmatch(r"[a-z0-9-]{1,40}", theme) and lang in [p.stem for p in LANG.glob("*.json")]
+            and isinstance(collapsed, list) and len(collapsed) <= 300 and all(type(v) is int and 0 < v < 2 * EXT for v in collapsed)
+            and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
+        raise Refuse("invalid")
+    new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "login": login}
+    with lock:
+        prefs = read_prefs()
+        if prefs.get(user) != new:
+            write_private(PREFS_FILE, {**prefs, user: new})
+
+
+STACKS_FILE = SETTINGS / "stacks.json"   # grupos de containers e serviços criados pelo usuário, na ordem em que ligam
+MAX_STACKS, MAX_ITEMS = 100, 200
+jobs = {}     # id da stack -> andamento do último ligar/desligar tudo
+try:
+    stacks = json.loads(STACKS_FILE.read_text())
+except FileNotFoundError:
+    stacks = []
+
+
+def clean_stack(d, sid_, code="stack"):
+    name, items = (d.get("name"), d.get("items")) if isinstance(d, dict) else (None, None)
+    if not (isinstance(name, str) and 0 < len(name.strip()) <= 60 and isinstance(items, list) and len(items) <= MAX_ITEMS):
+        raise Refuse(code)
+    out = []
+    for i in items:
+        if not (isinstance(i, dict) and type(i.get("vmid")) is int and 0 < i["vmid"] < 2 * EXT and i.get("kind") in ("docker", "service")
+                and isinstance(i.get("name"), str) and (NAME_RE if i["kind"] == "docker" else UNIT_RE).fullmatch(i["name"])):
+            raise Refuse(code)
+        i = {k: i[k] for k in ("vmid", "kind", "name")}
+        if i not in out:
+            out.append(i)
+    return {"id": sid_, "name": name.strip(), "items": out}
+
+
+def stack_action(path, d):
+    """Cria, altera ou apaga uma stack. Só mexe no grupo, nunca nos containers e serviços."""
+    global stacks
+    with lock:
+        cur = {x["id"]: x for x in stacks}
+        i = d.get("id")
+        if i is not None and (not isinstance(i, str) or i not in cur):
+            raise Refuse("nostack")
+        if i in jobs and jobs[i]["running"]:
+            raise Refuse("stackbusy")
+        if path.endswith("/apagar"):
+            if i is None:
+                raise Refuse("nostack")
+            del cur[i]
+            jobs.pop(i, None)
+        else:
+            i = i or "s-" + secrets.token_hex(6)
+            cur[i] = clean_stack(d, i)
+            if len(cur) > MAX_STACKS:
+                raise Refuse("stacklimit", max=MAX_STACKS)
+        write_private(STACKS_FILE, list(cur.values()))
+        stacks = list(cur.values())
+    return {"ok": True, "id": i}
+
+
+def item_status(i, guests):
+    """Estado de um item da stack, mesmo que o serviço não apareça no cartão do CT."""
+    g = guests.get(i["vmid"])
+    out = {**i, "guest": g["name"] if g else None, "on": False, "bad": False}
+    if not g or g["status"] != "running":
+        return {**out, "st": "guestoff" if g else "gone"}
+    if i["vmid"] not in inner:
+        return {**out, "st": "reading"}
+    if i["kind"] == "docker":
+        c = next((c for c in inner[i["vmid"]]["items"] if c["kind"] == "docker" and c["name"] == i["name"]), None)
+        return {**out, **c} if c else {**out, "st": "gone"}
+    return {**out, **service_item(i["name"], *units_now.get(i["vmid"], {}).get(i["name"], ("", "inactive", "dead")))}
+
+
+def stack_start(sid_, action):
+    """Liga na ordem da lista e desliga na ordem inversa, em segundo plano. Um erro não interrompe os outros."""
+    with lock:
+        s = next((x for x in stacks if x["id"] == sid_), None)
+        if not s:
+            raise Refuse("nostack")
+        if not s["items"]:
+            raise Refuse("stackempty")
+        if sid_ in jobs and jobs[sid_]["running"]:
+            raise Refuse("stackbusy")
+        job = jobs[sid_] = {"action": action, "done": 0, "total": len(s["items"]), "running": True, "errors": []}
+        todo = s["items"] if action == "start" else s["items"][::-1]
+
+    def work():
+        try:
+            for i in todo:
+                try:
+                    if i["vmid"] not in inner:
+                        raise Refuse("notrunning")
+                    cmd = ["docker", action, i["name"]] if i["kind"] == "docker" else ["systemctl", action, "--", i["name"] + ".service"]
+                    r = run(i["vmid"], *cmd, timeout=150)
+                    if r.returncode:
+                        raise Refuse("item", detail=(r.stderr.strip() or str(r.returncode))[:200])
+                except subprocess.TimeoutExpired:
+                    job["errors"].append({"name": i["name"], "error": "timeout"})
+                except Refuse as e:
+                    job["errors"].append({"name": i["name"], **e.out})
+                except Exception as e:
+                    job["errors"].append({"name": i["name"], "error": "item", "detail": str(e)[:200]})
+                job["done"] += 1
+            for v in {i["vmid"] for i in todo} & set(inner):
+                inspect(v)
+        finally:
+            job["running"] = False
+            print(f"stack fim id={sid_} acao={action!r} itens={job['done']} erros={len(job['errors'])}", flush=True)
+    threading.Thread(target=work, daemon=True).start()
+
+
+# Servidores Docker fora deste Proxmox, por SSH. O número deles começa em EXT, acima de qualquer VM ou CT.
+EXT = 10**9
+MAX_SERVERS = 50
+SERVERS_FILE = SETTINGS / "servidores.json"
+SSH = DATA / "ssh"            # chave do painel: fora da pasta de ajustes, para não ir em backup nem no arquivo baixado
+try:
+    servers = {s["id"]: s for s in json.loads(SERVERS_FILE.read_text())}
+except FileNotFoundError:
+    servers = {}
+server_info = {}              # id -> {"status","cpu","mem",...,"error"}
+cpu_last = {}                 # id -> (total, ocioso) da leitura anterior
+HOST_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]+")
+KEY_RE = re.compile(r"(?:ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]{40,2000}={0,2}")
+SERVER_PROBE = """
+if command -v docker >/dev/null 2>&1; then
+  docker ps -a --format 'D|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Image}}' || echo DOCKERDOWN
+  docker info --format 'X|info|{{.NCPU}}|{{.MemTotal}}|{{.OperatingSystem}}'
+else echo NODOCKER; fi
+if [ -r /proc/stat ]; then
+  sed -n '1s/^/X|stat|/p' /proc/stat
+  awk '/^MemTotal|^MemAvailable/{print "X|" $1 "|" $2}' /proc/meminfo
+  sed 's/^/X|up|/' /proc/uptime
+fi
+{ df -Pk /System/Volumes/Data 2>/dev/null || df -Pk /; } | sed -n '$s/^/X|df|/p'
+echo SYSTEMD
+systemctl list-units --type=service --all --no-legend --plain 2>/dev/null || echo NOSYSTEMD
+echo FIM
+"""
+
+
+def public_key():
+    """Chave pública do painel; criada na primeira vez que alguém abre a janela de servidores."""
+    key = SSH / "id_ed25519"
+    with lock:
+        if not key.exists():
+            SSH.mkdir(mode=0o700, parents=True, exist_ok=True)
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "proxmox-dashboard", "-f", str(key)], check=True, timeout=20)
+    return " ".join((SSH / "id_ed25519.pub").read_text().split()[:2]) + " proxmox-dashboard"
+
+
+def ssh_via(s):
+    """Quando o host não alcança o servidor, a conexão sai por dentro de um CT que alcança (uma VPN, por exemplo)."""
+    if not s.get("via"):
+        return {}
+    # as duas direções terminam juntas: um `nc` esquecido no CT seguraria a conexão e a saída do ssh
+    pipe = 'exec 3<>"/dev/tcp/$0/$1" 4<&0 || exit 1; cat <&3 & cat <&4 >&3 & wait -n; kill $(jobs -p) 2>/dev/null'
+    return {"ProxyCommand": f"lxc-attach -n {s['via']} --clear-env --set-var PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                            f" -- bash -c {shlex.quote(pipe)} %h %p 2>/dev/null"}
+
+
+def ssh_args(s):
+    known, line = SSH / f"known-{s['id']}", f"s{s['id']} {s['key']}\n"
+    if not known.exists() or known.read_text() != line:
+        SSH.mkdir(mode=0o700, parents=True, exist_ok=True)
+        known.write_text(line)
+    o = {"BatchMode": "yes", "IdentitiesOnly": "yes", "StrictHostKeyChecking": "yes", "UserKnownHostsFile": known,
+         "GlobalKnownHostsFile": "/dev/null", "HostKeyAlias": f"s{s['id']}", "ConnectTimeout": 8, "ServerAliveInterval": 10,
+         "ServerAliveCountMax": 2, "ControlMaster": "auto", "ControlPath": SSH / f"c{s.get('via') or 0}-%C", "ControlPersist": 90, **ssh_via(s)}
+    return ["ssh", "-F", "/dev/null", "-T", "-i", str(SSH / "id_ed25519"), "-p", str(s["port"]), "-l", s["user"],
+            *(x for k, v in o.items() for x in ("-o", f"{k}={v}"))]
+
+
+def ssh_run(s, *cmd, timeout=20):
+    # o PATH de sessões sem terminal costuma não ter o Docker do Homebrew, do Snap ou do /usr/local
+    line = 'PATH="$PATH:/usr/local/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/snap/bin"; export PATH; LC_ALL=C exec ' + shlex.join(cmd)
+    r = subprocess.run([*ssh_args(s), "--", s["host"], "exec sh -c " + shlex.quote(line)], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, errors="replace", timeout=timeout)
+    if r.returncode == 255:
+        err = r.stderr.strip()
+        if "Host key verification failed" in err or "IDENTIFICATION HAS CHANGED" in err:
+            raise Refuse("sshkey")
+        if "Permission denied" in err:
+            raise Refuse("sshauth", user=s["user"])
+        raise Refuse("sshhost", detail=(err.splitlines() or ["?"])[-1][:160])
+    return r
+
+
+def run(vmid, *cmd, timeout=20):
+    """Roda um comando num CT (lxc-attach) ou num servidor de fora (SSH)."""
+    if vmid < EXT:
+        return pct(vmid, *cmd, timeout=timeout)
+    s = servers.get(vmid)
+    if not s:
+        raise Refuse("noserver")
+    return ssh_run(s, *cmd, timeout=timeout)
+
+
+def read_stats(vmid, lines):
+    x = {}
+    for l in lines:
+        if l.startswith("X|"):
+            _, k, v = l.split("|", 2)
+            x[k.rstrip(":")] = v
+    out = {"cpu": None, "cpus": 0, "mem": None, "maxmem": 0, "disk": None, "maxdisk": 0, "uptime": 0, "os": ""}
+    if "info" in x:
+        n, mem, name = x["info"].split("|", 2)
+        out.update(cpus=int(n or 0), maxmem=int(mem or 0), os=name)
+    if "stat" in x:
+        f = [int(v) for v in x["stat"].split()[1:9]]
+        now, last = (sum(f), f[3] + f[4]), cpu_last.get(vmid)
+        cpu_last[vmid] = now
+        if last and now[0] > last[0]:
+            out["cpu"] = max(0, 1 - (now[1] - last[1]) / (now[0] - last[0]))
+        else:
+            out["cpu"] = 0
+    if "MemTotal" in x and "MemAvailable" in x:
+        out.update(maxmem=int(x["MemTotal"]) * 1024, mem=(int(x["MemTotal"]) - int(x["MemAvailable"])) * 1024)
+    if "up" in x:
+        out["uptime"] = float(x["up"].split()[0])
+    f = x.get("df", "").split()
+    if len(f) >= 6:
+        out.update(maxdisk=int(f[-5]) * 1024, disk=int(f[-4]) * 1024)
+    return out
+
+
+def probe_server(s):
+    r = ssh_run(s, "sh", "-c", SERVER_PROBE, timeout=25)
+    lines = r.stdout.splitlines()
+    if "NODOCKER" in lines:
+        raise Refuse("nodocker")
+    return read_stats(s["id"], lines), parse_probe(s["id"], r)
+
+
+def inspect_server(vmid):
+    s = servers.get(vmid)
+    if not s:
+        return
+    try:
+        info, content = probe_server(s)
+        info["status"] = "running"
+    except Exception as e:
+        info = {"status": "offline", "error": e.out if isinstance(e, Refuse) else {"error": "sshhost", "detail": "timeout"}
+                if isinstance(e, subprocess.TimeoutExpired) else {"error": "inner", "detail": str(e)[:160]}}
+        content = None
+    if servers.get(vmid) is not s:   # editado ou apagado enquanto lia
+        return
+    server_info[vmid] = info
+    if content:
+        inner[vmid] = content
+    else:
+        inner.pop(vmid, None)
+        cpu_last.pop(vmid, None)
+
+
+def server_cards():
+    blank = {"status": "reading", "cpu": None, "cpus": 0, "mem": None, "maxmem": 0, "disk": None, "maxdisk": 0, "uptime": 0, "error": None}
+    return [{**blank, **server_info.get(i, {}), "id": i, "type": "docker", "name": s["name"], "ip": s["host"],
+             "port": s["port"], "user": s["user"], "via": s.get("via"), "lock": None, "memHost": False} for i, s in list(servers.items())]
+
+
+def poll_servers():
+    with ThreadPoolExecutor(8) as ex:
+        while True:
+            list(ex.map(inspect_server, list(servers)))
+            time.sleep(20)
+
+
+def clean_server(d, code="server"):
+    name, host, port, user = (d.get(k) for k in ("name", "host", "port", "user"))
+    if not (isinstance(name, str) and 0 < len(name.strip()) <= 60 and isinstance(host, str) and HOST_RE.fullmatch(host.strip())
+            and type(port) is int and 0 < port < 65536 and isinstance(user, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9._-]{0,63}", user.strip())):
+        raise Refuse(code)
+    via = d.get("via")
+    if via is not None and not (type(via) is int and 0 < via < EXT):
+        raise Refuse(code)
+    return {"name": name.strip(), "host": host.strip(), "port": port, "user": user.strip(), "via": via}
+
+
+def scan_key(s):
+    """Pergunta ao servidor qual é a chave dele, sem tentar entrar."""
+    tmp = SSH / ("novo-" + secrets.token_hex(6))
+    SSH.mkdir(mode=0o700, parents=True, exist_ok=True)
+    o = {"StrictHostKeyChecking": "accept-new", "UserKnownHostsFile": tmp, "GlobalKnownHostsFile": "/dev/null", "HashKnownHosts": "no",
+         "HostKeyAlias": "novo", "PreferredAuthentications": "none", "BatchMode": "yes", "ConnectTimeout": 8, **ssh_via(s)}
+    try:
+        r = subprocess.run(["ssh", "-F", "/dev/null", "-T", "-p", str(s["port"]), "-l", s["user"], *(x for k, v in o.items() for x in ("-o", f"{k}={v}")),
+                            "--", s["host"], "true"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=20)
+        for l in tmp.read_text().splitlines() if tmp.exists() else []:
+            p = l.split()
+            if len(p) >= 3 and KEY_RE.fullmatch(f"{p[1]} {p[2]}"):
+                return f"{p[1]} {p[2]}"
+    except subprocess.TimeoutExpired:
+        raise Refuse("sshhost", detail="timeout")
+    finally:
+        tmp.unlink(missing_ok=True)
+    raise Refuse("sshhost", detail=(r.stderr.strip().splitlines() or [f"{s['host']}:{s['port']}"])[-1][:160])
+
+
+def fingerprint(key):
+    return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(key.split()[1])).digest()).decode().rstrip("=")
+
+
+def close_ssh(s):
+    subprocess.run([*ssh_args(s), "-O", "exit", "--", s["host"]], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+
+
+def server_action(path, d):
+    """Cria, altera ou tira um servidor do painel. Nada muda no servidor em si."""
+    global servers, chosen
+    i = d.get("id")
+    old = servers.get(i) if type(i) is int else None
+    if i is not None and not old:
+        raise Refuse("noserver")
+    if path.endswith("/apagar"):
+        if not old:
+            raise Refuse("noserver")
+        with lock:
+            new = {k: v for k, v in servers.items() if k != i}
+            write_private(SERVERS_FILE, list(new.values()))
+            servers = new
+            if str(i) in chosen:
+                left = {k: v for k, v in chosen.items() if k != str(i)}
+                write_private(SERVICES_FILE, left)
+                chosen = left
+        for x in (inner, server_info, units_now, cpu_last):
+            x.pop(i, None)
+        close_ssh(old)
+        (SSH / f"known-{i}").unlink(missing_ok=True)
+        return {"ok": True}
+    if not old and len(servers) >= MAX_SERVERS:
+        raise Refuse("serverlimit", max=MAX_SERVERS)
+    s = {"id": i or EXT + secrets.randbelow(EXT), **clean_server(d)}
+    if old and all(old.get(k) == s[k] for k in ("host", "port", "user", "via")) and server_info.get(i, {}).get("status") == "running":
+        s["key"] = old["key"]        # só mudou o nome
+    else:
+        public_key()
+        s["key"] = scan_key(s)
+        fp = fingerprint(s["key"])
+        if not old or old["key"] != s["key"]:
+            if d.get("fingerprint") is None:
+                return {"confirm": fp}
+            if d["fingerprint"] != fp:
+                raise Refuse("sshkey")
+        try:
+            probe_server(s)
+        except subprocess.TimeoutExpired:
+            raise Refuse("sshhost", detail="timeout")
+        except RuntimeError as e:
+            raise Refuse("inner", detail=str(e))
+        finally:
+            cpu_last.pop(s["id"], None)
+            if not old:
+                (SSH / f"known-{s['id']}").unlink(missing_ok=True)
+    with lock:
+        new = {**servers, s["id"]: s}
+        write_private(SERVERS_FILE, list(new.values()))
+        servers = new
+    if old and any(old.get(k) != s[k] for k in ("host", "port", "user", "via")):
+        close_ssh(old)
+    inspect_server(s["id"])
+    return {"ok": True, "id": s["id"]}
+
+
+NOTES_FILE = SETTINGS / "avisos.json"   # avisos do usuário antes de desligar: {"101" ou "101/container" ou "*/container": {idioma: texto}}
+
+
+def notes(code):
+    try:
+        return {"warn." + k: v.get(code) or v.get(DEFAULT_LANG) or next(iter(v.values()), "") for k, v in json.loads(NOTES_FILE.read_text()).items()}
+    except FileNotFoundError:
+        return {}
+    except (ValueError, AttributeError) as e:
+        print("avisos.json:", repr(e), file=sys.stderr, flush=True)
+        return {}
+
+
+def restore_settings(d):
+    """Restaura temas e escolhas de serviços de um arquivo. Tudo ou nada: um item inválido recusa o arquivo inteiro.
+    Temas, stacks e servidores que não estão no arquivo ficam; as escolhas de serviços passam a ser exatamente as do arquivo (se ele as tiver)."""
+    global chosen, stacks, servers
+    new, services, groups = d.get("themes"), d.get("services"), d.get("stacks", [])
+    if not isinstance(new, list) or len(new) > MAX_THEMES or not (services is None or isinstance(services, dict) and len(services) <= 500):
+        raise Refuse("setfile")
+    for x in new:
+        if not isinstance(x, dict) or not isinstance(x.get("id"), str) or not re.fullmatch(r"u-[0-9a-f]{12}", x["id"]):
+            raise Refuse("setfile")
+    new = {x["id"]: clean_theme(x, x["id"]) for x in new}
+    if services is not None and not all(re.fullmatch(r"[1-9][0-9]{0,9}", v) and valid_services(l) for v, l in services.items()):
+        raise Refuse("setfile")
+    if not isinstance(groups, list) or len(groups) > MAX_STACKS or not all(
+            isinstance(x, dict) and isinstance(x.get("id"), str) and re.fullmatch(r"s-[0-9a-f]{12}", x["id"]) for x in groups):
+        raise Refuse("setfile")
+    groups = {x["id"]: clean_stack(x, x["id"], "setfile") for x in groups}
+    hosts = d.get("servers", [])
+    if not isinstance(hosts, list) or len(hosts) > MAX_SERVERS or not all(
+            isinstance(x, dict) and type(x.get("id")) is int and EXT <= x["id"] < 2 * EXT
+            and isinstance(x.get("key"), str) and KEY_RE.fullmatch(x["key"]) for x in hosts):
+        raise Refuse("setfile")
+    hosts = {x["id"]: {"id": x["id"], **clean_server(x, "setfile"), "key": x["key"]} for x in hosts}
+    with lock:
+        merged = {**{x["id"]: x for x in stacks}, **groups}
+        if len(merged) > MAX_STACKS:
+            raise Refuse("stacklimit", max=MAX_STACKS)
+        if len({*servers, *hosts}) > MAX_SERVERS:
+            raise Refuse("serverlimit", max=MAX_SERVERS)
+        themes = {**{x["id"]: x for x in read_themes()}, **new}
+        if len(themes) > MAX_THEMES:
+            raise Refuse("themelimit", max=MAX_THEMES)
+        write_private(THEMES_FILE, list(themes.values()))
+        if services is not None:
+            services = {v: sorted(set(l)) for v, l in services.items()}
+            write_private(SERVICES_FILE, services)
+            chosen = services
+        if hosts:
+            allhosts = {**servers, **hosts}
+            write_private(SERVERS_FILE, list(allhosts.values()))
+            servers = allhosts
+        if groups:
+            write_private(STACKS_FILE, list(merged.values()))
+            stacks = list(merged.values())
+    wake.set()
+
+
+def sid(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def save_sessions():
+    now = time.time()
+    for k in [k for k, s in sessions.items() if s["exp"] < now]:
+        del sessions[k]
+    SESSIONS.parent.mkdir(mode=0o700, exist_ok=True)
+    write_private(SESSIONS, sessions)
+
+
+def new_session(user):
+    token = secrets.token_urlsafe(32)
+    sessions[sid(token)] = {"user": user, "exp": time.time() + DAYS * 86400}
+    save_sessions()
+    return token
+
+
+def can_manage(user, cache={}):
+    """O usuário ainda administra as VMs no Proxmox? Confere de novo a cada 30 s."""
+    ok, when = cache.get(user, (False, 0))
+    if time.time() - when > 30:
+        try:
+            p = pve("GET", "/access/permissions?" + urlencode({"userid": user})) or {}
+            ok = NEEDED <= {k for k, v in (p.get("/vms") or p.get("/") or {}).items() if v}
+        except (PveError, OSError):
+            pass  # API fora do ar: vale a última resposta (sem resposta anterior, não entra)
+        cache[user] = (ok, time.time())
+    return ok
+
+
+def check_fails(ip):
+    now = time.time()
+    for k in [k for k, v in fails.items() if v[-1] < now - FAIL_WINDOW]:
+        del fails[k]
+    if len([x for x in fails.get(ip, []) if x > now - FAIL_WINDOW]) >= MAX_FAILS:
+        raise Refuse("blocked")
+
+
+REALM_RE = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,31}")
+realm_cache = (0, [])
+
+
+def realms():
+    """Formas de entrar que o Proxmox oferece agora (a mesma lista da tela de login dele). Nada fixo aqui."""
+    global realm_cache
+    if time.time() - realm_cache[0] > 15:
+        try:
+            l = [{"id": r["realm"], "name": r.get("comment") or r["realm"], "type": r["type"], "web": r["type"] == "openid",
+                  "default": bool(r.get("default"))} for r in pve("GET", "/access/domains", token=False) if REALM_RE.fullmatch(r["realm"])]
+        except (PveError, OSError) as e:
+            raise Refuse("proxmox", detail=str(e))
+        realm_cache = (time.time(), sorted(l, key=lambda r: (not r["default"], r["type"] != "pam", r["type"] != "pve", r["id"])))
+    return realm_cache[1]
+
+
+def login_password(ip, user, password, realm):
+    """Usuário e senha em qualquer realm que não seja OpenID. Chamar com auth_lock."""
+    check_fails(ip)
+    if realm not in {r["id"] for r in realms() if not r["web"]}:
+        raise Refuse("realm")
+    user = user.strip().removesuffix("@" + realm)
+    d = None
+    if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", user):
+        try:
+            d = pve("POST", "/access/ticket", {"username": user, "realm": realm, "password": password}, token=False)
+        except PveError as e:
+            if e.status not in (400, 401):
+                raise Refuse("proxmox", detail=str(e))
+    # LDAP e AD podem devolver o nome com outra caixa; o que vale é o que o Proxmox confirmou
+    if not d or d.get("username", "").lower() != f"{user}@{realm}".lower():
+        fails.setdefault(ip, []).append(time.time())
+        raise Refuse("login")
+    if d.get("NeedTFA"):
+        raise Refuse("tfa")
+    fails.pop(ip, None)
+    return d["username"]
+
+
+def login_openid(code, state):
+    try:
+        d = pve("POST", "/access/openid/login", {"code": code, "state": state, "redirect-url": CALLBACK}, token=False)
+    except PveError:
+        raise Refuse("openid")
+    if d.get("NeedTFA"):
+        raise Refuse("tfa")
+    return d["username"]
+
+
+def guest_action(vmid, action):
+    with lock:
+        g = next((g for g in state["guests"] if g["id"] == vmid), None)
+    if not g:
+        raise Refuse("noguest")
+    base = f"/nodes/{NODE}/{g['type']}/{vmid}"
+    cur = pve("GET", base + "/status/current")  # estado real, não o do cache
+    lk = cur.get("lock")
+    if lk and not (lk == "suspended" and action == "start"):
+        raise Refuse("locked", lock=lk)
+    running = cur["status"] == "running"
+    if action == "start":
+        if running and cur.get("qmpstatus", "running") != "running":
+            action = "resume"
+        elif running:
+            raise Refuse("running")
+    elif not running:
+        raise Refuse("stopped")
+    pve("POST", f"{base}/status/{action}")
+
+
+def container_action(vmid, name, action):
+    info = inner.get(vmid, {})
+    if not NAME_RE.match(name) or name not in {i["name"] for i in info.get("items", []) if i["kind"] == "docker"}:
+        raise Refuse("nocontainer")
+    r = run(vmid, "docker", action, name, timeout=150)
+    if r.returncode:
+        raise Refuse("docker", detail=(r.stderr.strip() or str(r.returncode))[:300])
+    inspect(vmid)
+
+
+class H(BaseHTTPRequestHandler):
+    server_version, sys_version, timeout = "painel", "", 30
+
+    def log_message(self, *a):
+        pass
+
+    def cookie_value(self, name):
+        for part in self.headers.get("Cookie", "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name:
+                return v
+        return ""
+
+    def session(self):
+        key = sid(self.cookie_value(COOKIE))
+        s = sessions.get(key)
+        return (key, s["user"]) if s and s["exp"] > time.time() and can_manage(s["user"]) else (None, None)
+
+    def set_cookie(self, name, value, age):
+        self.cookies = getattr(self, "cookies", []) + [f"{name}={value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age={age}"]
+
+    def enter(self, user, how):
+        ok = can_manage(user)
+        print(f"login usuario={user!r} por={how} ip={self.client_address[0]} resultado={'ok' if ok else 'sem permissao'}", flush=True)
+        if not ok:
+            raise Refuse("noperm", user=user)
+        with auth_lock:
+            self.set_cookie(COOKIE, new_session(user), DAYS * 86400)
+
+    def redirect(self, url):
+        self.location = url
+        self.send(302, b"")
+
+    def openid_start(self):
+        """Manda o navegador ao provedor do realm escolhido; o estado fica num cookie para amarrar a volta a este navegador."""
+        realm = parse_qs(urlsplit(self.path).query).get("realm", [""])[0]
+        try:
+            if realm not in {r["id"] for r in realms() if r["web"]}:
+                return self.redirect("/?erro=realm")
+            url = pve("POST", "/access/openid/auth-url", {"realm": realm, "redirect-url": CALLBACK}, token=False)
+        except (PveError, OSError, Refuse):
+            return self.redirect("/?erro=openid")
+        self.set_cookie(STATE_COOKIE, sid(parse_qs(urlsplit(url).query)["state"][0]), 600)
+        self.redirect(url)
+
+    def openid_back(self):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+        expected = self.cookie_value(STATE_COOKIE)
+        self.set_cookie(STATE_COOKIE, "", 0)
+        try:
+            if not expected or not q.get("code") or not hmac.compare_digest(sid(q.get("state", "")), expected):
+                raise Refuse("openid")
+            self.enter(login_openid(q["code"], q["state"]), "openid")
+        except Refuse as e:
+            print(f"login por=openid ip={self.client_address[0]} resultado={e}", flush=True)
+            return self.redirect("/?erro=" + str(e))
+        except OSError:
+            return self.redirect("/?erro=openid")
+        self.redirect("/")
+
+    def auth_post(self, d, key):
+        """Entrar com usuário e senha, e sair."""
+        if self.path == "/api/sair":
+            with auth_lock:
+                sessions.pop(key, None)
+                save_sessions()
+            self.set_cookie(COOKIE, "", 0)
+            return 200, {"ok": True}
+        name, pw, realm = d.get("user"), d.get("password"), d.get("realm")
+        if not all(isinstance(x, str) for x in (name, pw, realm)) or not 0 < len(pw) <= 256:
+            return 400, {"error": "invalid"}
+        ip = self.client_address[0]
+        try:
+            with auth_lock:
+                user = login_password(ip, name, pw, realm)
+            self.enter(user, "senha")
+        except Refuse as e:
+            print(f"login por=senha ip={ip} resultado={e}", flush=True)
+            return {"blocked": 429, "proxmox": 502}.get(str(e), 403), e.out
+        return 200, {"ok": True}
+
+    def send(self, code, body, ctype="application/json; charset=utf-8", cache="no-store"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        zipped = len(body) > 1500 and not ctype.startswith("font/") and "gzip" in self.headers.get("Accept-Encoding", "")
+        if zipped:
+            body = gzip.compress(body, 5)
+        self.send_response(code)
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+        for k, v in (("Content-Security-Policy", "frame-ancestors " + FRAMES),
+                     ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "same-origin")):
+            self.send_header(k, v)
+        if getattr(self, "location", None):
+            self.send_header("Location", self.location)
+        for k, v in (("Content-Type", ctype), ("Content-Length", str(len(body))), ("Cache-Control", cache)):
+            self.send_header(k, v)
+        for c in getattr(self, "cookies", []):
+            self.send_header("Set-Cookie", c)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def allowed(self):
+        # só as redes liberadas e só pelo nome certo (barra DNS rebinding)
+        ip = ipaddress.ip_address(self.client_address[0])
+        ok = any(ip in n for n in NETS) and re.sub(r":\d+$", "", self.headers.get("Host", "").lower()) == HOST
+        if not ok:
+            self.close_connection = True
+            self.send(403, {"error": "denied"})
+        return ok
+
+    def do_GET(self):
+        if not self.allowed():
+            return
+        path = self.path.split("?")[0]
+        if path == "/entrar/openid":
+            return self.openid_start()
+        if path == OPENID_PATH:
+            return self.openid_back()
+        if path == "/api/realms":   # público, como na tela de login do Proxmox
+            try:
+                return self.send(200, realms())
+            except Refuse as e:
+                return self.send(502, e.out)
+        logged = self.session()[1]
+        if path == "/api/langs":
+            return self.send(200, [{"code": p.stem, "name": json.loads(p.read_text())["_name"]} for p in sorted(LANG.glob("*.json"))])
+        if path.startswith("/api/lang/"):
+            code = path[10:]
+            if code not in {p.stem for p in LANG.glob("*.json")}:
+                return self.send(404, {"error": "notfound"})
+            d = {**json.loads((LANG / f"{DEFAULT_LANG}.json").read_text()), **json.loads((LANG / f"{code}.json").read_text())}
+            if logged:
+                d.update(notes(code))
+            else:   # o resto só depois do login
+                d = {k: v for k, v in d.items() if k.startswith(("login.", "err.", "app."))}
+            return self.send(200, d)
+        if path == "/api/state":
+            if not logged:
+                return self.send(401, {"error": "session"})
+            with lock:
+                out = {**state, "reserved": dict(reserved)}
+            out["guests"] = [{**g, "inner": inner.get(g["id"])} for g in out["guests"] + server_cards()]
+            out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
+            by_id = {g["id"]: g for g in out["guests"]}
+            out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"]], "job": jobs.get(s["id"])} for s in stacks]
+            return self.send(200, {**out, "user": logged, "net": list(history), "now": time.time()})
+        if path == "/saude":
+            ok = not state["error"] and time.time() - state["updated"] < 60
+            return self.send(200 if ok else 503, {"ok": ok})
+        if path == "/api/servidores":
+            return self.send(200, {"key": public_key()}) if logged else self.send(401, {"error": "session"})
+        if path == "/api/temas":
+            return self.send(200, read_themes()) if logged else self.send(401, {"error": "session"})
+        if path == "/api/preferencias":
+            return self.send(200, read_prefs().get(logged) or {}) if logged else self.send(401, {"error": "session"})
+        if path == "/api/ajustes":
+            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values())}) if logged else self.send(401, {"error": "session"})
+        if re.fullmatch(r"/api/services/\d{1,10}", path):
+            if not logged:
+                return self.send(401, {"error": "session"})
+            try:
+                return self.send(200, all_services(int(path.rsplit("/", 1)[1])))
+            except Refuse as e:
+                return self.send(409, e.out)
+            except subprocess.TimeoutExpired:
+                return self.send(504, {"error": "innertimeout"})
+        f = WEB / (("index.html" if logged else "login.html") if path == "/" else path.lstrip("/"))
+        if f.parent != WEB or not f.is_file() or (path != "/" and f.suffix == ".html"):
+            return self.send(404, {"error": "notfound"})
+        font = f.suffix == ".woff2"
+        data = f.read_bytes()
+        if f.suffix == ".html":
+            data = data.replace(b"%NODE%", html.escape(NODE).encode())
+        self.send(200, data, "font/woff2" if font else
+                  (mimetypes.guess_type(f.name)[0] or "application/octet-stream") + "; charset=utf-8",
+                  "max-age=2592000" if font else "no-store")
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        if not self.allowed():
+            return
+        # Cabeçalho próprio: outro site não consegue mandá-lo sem passar pelo CORS.
+        if self.headers.get("X-Painel") != "1":
+            return self.send(403, {"error": "denied"})
+        key, user = self.session()
+        try:
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks") else 4096
+            d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
+            if not isinstance(d, dict):
+                raise ValueError
+        except ValueError:
+            return self.send(400, {"error": "invalid"})
+        if not user and self.path != "/api/entrar":
+            return self.send(401, {"error": "session"})
+        if self.path in ("/api/entrar", "/api/sair"):
+            return self.send(*self.auth_post(d, key))
+        if self.path in ("/api/temas", "/api/temas/apagar"):
+            try:
+                return self.send(200, theme_action(self.path, d))
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path in ("/api/servidores", "/api/servidores/apagar"):
+            try:
+                out = server_action(self.path, d)
+                print(f"acao usuario={user!r} servidor={d.get('name')!r} id={d.get('id')} acao={self.path!r} resultado={out}", flush=True)
+                return self.send(200, out)
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path in ("/api/stacks", "/api/stacks/apagar", "/api/stacks/acao"):
+            try:
+                if self.path.endswith("/acao"):
+                    if d.get("action") not in ("start", "stop") or not isinstance(d.get("id"), str):
+                        raise Refuse("invalid")
+                    stack_start(d["id"], d["action"])
+                    print(f"acao usuario={user!r} stack={d['id']} acao={d['action']!r} resultado=200", flush=True)
+                    return self.send(200, {"ok": True})
+                return self.send(200, stack_action(self.path, d))
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path == "/api/preferencias":
+            try:
+                save_prefs(user, d)
+                return self.send(200, {"ok": True})
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path == "/api/ajustes":
+            try:
+                restore_settings(d)
+                print(f"acao usuario={user!r} acao='restaurar ajustes' resultado=200", flush=True)
+                return self.send(200, {"ok": True})
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path == "/api/services":
+            try:
+                if type(d.get("vmid")) is not int or "show" not in d:
+                    raise Refuse("invalid")
+                choose_services(d["vmid"], d["show"])
+                print(f"acao usuario={user!r} vmid={d['vmid']} acao='escolher serviços' resultado=200", flush=True)
+                return self.send(200, {"ok": True})
+            except Refuse as e:
+                return self.send(409, e.out)
+        try:
+            vmid, action, name = int(d["vmid"]), d["action"], d.get("container")
+        except (ValueError, KeyError, TypeError):
+            return self.send(400, {"error": "invalid"})
+        code, out = 200, {"ok": True}
+        try:
+            if self.path == "/api/guest" and action in ("start", "shutdown"):
+                guest_action(vmid, action)
+            elif self.path == "/api/container" and action in ("start", "stop") and isinstance(name, str):
+                container_action(vmid, name, action)
+            else:
+                code, out = 400, {"error": "action"}
+        except Refuse as e:
+            code, out = 409, e.out
+        except subprocess.TimeoutExpired:
+            code, out = 504, {"error": "timeout"}
+        except Exception as e:
+            code, out = 502, {"error": "proxmox", "detail": str(e) or type(e).__name__}
+        print(f"acao usuario={user!r} vmid={vmid} container={name!r} acao={action!r} resultado={code} {out.get('error','')}", flush=True)
+        wake.set()
+        self.send(code, out)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64
+    slots = threading.BoundedSemaphore(48)
+    mtime = None
+
+    def tls(self):
+        """Contexto TLS; recarrega quando o certificado é renovado."""
+        m = os.stat(CERT).st_mtime
+        if m != self.mtime:
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            c.minimum_version = ssl.TLSVersion.TLSv1_2
+            c.load_cert_chain(CERT, CERT_KEY)
+            self.ctx, self.mtime = c, m
+        return self.ctx
+
+    def process_request(self, request, addr):
+        if not self.slots.acquire(blocking=False):
+            return self.shutdown_request(request)
+        super().process_request(request, addr)
+
+    def process_request_thread(self, request, addr):
+        try:
+            super().process_request_thread(request, addr)
+        finally:
+            self.slots.release()
+
+    def finish_request(self, request, addr):  # já na thread do pedido: aperto de mão lento não trava os outros
+        request.settimeout(10)
+        with self.tls().wrap_socket(request, server_side=True) as s:
+            self.RequestHandlerClass(s, addr, self)
+
+    def handle_error(self, request, addr):
+        e = sys.exc_info()[1]
+        if not isinstance(e, (ssl.SSLError, OSError)):
+            print(f"pedido de {addr[0]}: {e!r}", file=sys.stderr, flush=True)
+
+
+if __name__ == "__main__":
+    threading.Thread(target=poll_pve, daemon=True).start()
+    threading.Thread(target=poll_inner, daemon=True).start()
+    threading.Thread(target=poll_reserved, daemon=True).start()
+    threading.Thread(target=poll_servers, daemon=True).start()
+    srv = Server(BIND, H)
+    srv.tls()
+    srv.serve_forever()

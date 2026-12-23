@@ -1,0 +1,85 @@
+# Proxmox Neon Dashboard
+
+A single-page dashboard for one Proxmox VE host: guests, Docker containers, and system services in one place, with a neon look you can change.
+
+![Dashboard with example data](docs/screenshot.png)
+
+- **Live view** of CPU, RAM, disks, network, temperature, and fan, for the host and for each VM and container.
+- **Start and shut down** VMs and containers (LXC), and start and stop the Docker containers inside LXC guests.
+- **Docker servers outside Proxmox**, over SSH: a NAS, a cloud VM, a Mac. If only one of your LXC guests can reach the server (through a VPN, for example), the connection can go through that guest.
+- **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button.
+- **Reserved vs. real**: how much RAM and disk you've promised to guests compared with what the host has.
+- **Sign-in with your Proxmox realms**: PAM, PVE, LDAP, AD, and OpenID.
+- **20 themes and an editor**, English and Brazilian Portuguese, and one file to download or restore all your settings.
+
+The server is one Python file that uses only the standard library. There is nothing to build and no database.
+
+## Install
+
+On the Proxmox VE host, as root:
+
+```sh
+git clone https://github.com/marcosbelfastdev/proxmox-neon-dashboard
+cd proxmox-neon-dashboard
+sh install.sh 192.168.1.10      # the IP or name you'll type in the browser
+```
+
+Then open `https://192.168.1.10:8443`. The browser warns about the certificate if your Proxmox still uses its self-signed one.
+
+The script creates the role `PainelPVE`, the user `painel@pve` with an API token, `/etc/painel-pve.env`, and the service `painel-pve`. To update, run `git pull` and `sh install.sh` again.
+
+It has been running on one Proxmox VE 9 host. The install script itself has only been tested against simulated Proxmox commands, so read it before you run it, and please open an issue if something fails. Only one node is supported, not clusters.
+
+## Security: read this first
+
+- **It runs as root on the host**, because it uses `lxc-attach` to read and control what's inside LXC guests.
+- **Don't expose it to the internet.** By default it only answers private networks (`ALLOWED_NETS`) and only for the address in `HOST`.
+- Only Proxmox users with `VM.Audit`, `VM.PowerMgmt`, and `VM.Console` on `/vms` can sign in. Accounts with two-factor authentication in Proxmox can't sign in with a password yet; use OpenID for those.
+- **Docker servers:** the dashboard has its own SSH key in `/var/lib/painel-pve/ssh`. Whoever holds that key can run commands on the servers you add, as the user you chose. The key isn't part of the settings file you download.
+
+## Configuration
+
+Edit `/etc/painel-pve.env` and run `systemctl restart painel-pve`.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `HOST` | required | Name or IP you type in the browser, without the port |
+| `PORT`, `BIND` | `8443`, `0.0.0.0` | Where it listens |
+| `ALLOWED_NETS` | private IPv4 ranges | Networks that can connect, separated by commas |
+| `PVE_NODE` | host name | Node name in Proxmox |
+| `PVE_NAME` | same as `PVE_NODE` | Name in the certificate of the Proxmox API |
+| `TLS_CERT`, `TLS_KEY` | the Proxmox certificate | Certificate for the dashboard |
+| `NIC` | default route | Network interface in the chart |
+| `OPENID_PATH` | `/openid` | OpenID return path. Allow `https://HOST:PORT/openid` in your provider |
+| `FRAME_ANCESTORS` | none | Sites that can embed the dashboard, separated by spaces |
+| `IP_TAG_PREFIX` | none | If you tag guests with the end of their IP (`1.20`), the beginning (`192.168.`) |
+| `DATA_DIR` | `/var/lib/painel-pve` | Settings, sessions, and the SSH key |
+
+Everything you customize is in `/var/lib/painel-pve/ajustes`. Back up that folder.
+
+**Your own warnings.** To show a message before someone shuts down a guest or stops a container, create `/var/lib/painel-pve/ajustes/avisos.json`:
+
+```json
+{
+  "101": {"en-US": "This is the VPN. You may lose access."},
+  "102/*": {"en-US": "This is part of the sign-in service."},
+  "*/watchtower": {"en-US": "Updates stop while this is off."}
+}
+```
+
+**Another language.** Copy `lang/en-US.json`, translate it, and run `python3 confere-idiomas.py` to check it.
+
+## Uninstall
+
+```sh
+systemctl disable --now painel-pve
+rm -r /opt/painel-pve /etc/painel-pve.env /etc/systemd/system/painel-pve.service
+pveum user delete painel@pve && pveum role delete PainelPVE
+rm -r /var/lib/painel-pve      # your settings and the SSH key
+```
+
+## Notes
+
+Code comments and some internal names are in Portuguese. Issues and pull requests in English or Portuguese are welcome.
+
+[MIT license](LICENSE). The fonts Orbitron and JetBrains Mono use the SIL Open Font License, and the icons come from Material Design Icons (see `licenses/`). Not affiliated with Proxmox Server Solutions GmbH.
