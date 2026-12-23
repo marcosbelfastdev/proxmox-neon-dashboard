@@ -10,7 +10,7 @@
 <script src="theme.js"></script>
 <style>
 #net-bg{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
-main{max-width:1680px;margin:auto;padding:22px clamp(12px,2.4vw,34px) 60px}
+main{padding:22px clamp(12px,1.4vw,28px) 60px}
 h1,h2,h3,.num{font-family:Orbitron,sans-serif;font-weight:600;margin:0}
 header.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin-bottom:18px}
 h1{font-size:clamp(20px,3vw,28px)}
@@ -54,7 +54,9 @@ h2 small{font:400 12.5px JB,monospace;letter-spacing:0;color:var(--dim);margin-l
 .key b{color:var(--ink);font-weight:700}
 .tip{position:absolute;top:4px;pointer-events:none;background:var(--pop);border:1px solid var(--soft);border-radius:8px;padding:6px 9px;font-size:12px;white-space:nowrap}
 
-.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr));align-items:start}
+/* no máximo --cols cartões por linha: em tela larga eles crescem em vez de sobrar margem */
+.grid{--cols:4;display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,max(370px,(100% - (var(--cols) - 1)*18px)/var(--cols) - 1px)),1fr));align-items:start}
+@media(min-width:2700px){.grid{--cols:6}}
 .card.wide{grid-column:1/-1}
 .head{display:flex;align-items:center;gap:10px}
 .tog{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:4px 0;border-radius:8px}
@@ -81,6 +83,13 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .bar2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:30px 0 12px}
 .bar2 h2{margin:0;flex:1 1 auto}
 .sn{font-size:15.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ord{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;margin:0 0 16px;font-size:13px;color:var(--dim)}
+.ord[hidden]{display:none}
+.ord label{display:flex;gap:9px;align-items:center;min-height:36px}
+.ord select{font-size:13px}
+.ord input{width:18px;height:18px;accent-color:var(--cyan)}
+.gh{grid-column:1/-1;margin:10px 0 -4px;font:600 15px Orbitron,sans-serif;color:var(--ink)}
+.gh small{margin-left:9px;font:13px JB,monospace;color:var(--dim)}
 .more{min-width:34px;padding:3px 8px!important}
 #menu{margin:0;inset:auto;padding:7px;min-width:210px;max-width:min(320px,calc(100vw - 20px));max-height:60vh;overflow:auto;color:var(--ink);background:var(--glass),var(--pop)}
 #menu p{margin:4px 9px 6px;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
@@ -173,6 +182,9 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   </section>
   <div class="bar2"><h2><span data-t="guests.title" id="vt"></span><small id="count"></small></h2>
     <button class="b" id="hnew" data-t="srv.new"></button><button class="b" id="snew" data-t="stack.new"></button><button class="b" id="sview"></button></div>
+  <div class="ord" id="ord"><label><span data-t="order.group"></span><select id="og"><option value="none" data-t="order.none"></option><option value="ct" data-t="order.ct"></option><option value="vm" data-t="order.vm"></option><option value="docker" data-t="order.docker"></option></select></label>
+    <label><span data-t="order.sort"></span><select id="os"><option value="id" data-t="order.id"></option><option value="name" data-t="order.name"></option></select></label>
+    <label><input type="checkbox" id="or"><span data-t="order.running"></span></label></div>
   <section class="grid" id="grid"></section>
   <section class="grid" id="sgrid" hidden></section>
 </main>
@@ -306,9 +318,21 @@ function items(g){
   const row=i=>itemRow(g.id,i);
   const sec=(k,title,extra)=>{const l=n.items.filter(i=>i.kind==k);return !l.length&&!extra?'':`<div class="sec"><h4>${icon(k)}${esc(t(title))} <span>${nf(l.length,0)}</span></h4>${extra||''}</div>`+(l.length?`<div class="items">${l.map(row).join('')}</div>`:`<p class="note">${esc(t(n.custom?'svc.nochoice':'svc.none'))}</p>`)};
   return(n.error?`<p class="note err">${esc(errText(n.error))}</p>`:'')+sec('docker','kind.dockers')+(n.systemd===false?'':sec('service','kind.services',`<button class="b" data-svc="${g.id}" aria-label="${esc(t('svc.choose')+': '+g.name)}">${esc(t('svc.choose'))}</button>`))}
+/* ordem dos cartões */
+const ORDER={group:'none',sort:'id',running:true},okOrder=o=>o&&['none','ct','vm','docker'].includes(o.group)&&['id','name'].includes(o.sort)&&typeof o.running=='boolean';
+let order=ORDER;try{const o=JSON.parse(localStorage.getItem('ordem'));if(okOrder(o))order=o}catch{}
+function setOrder(o){order={group:o.group,sort:o.sort,running:o.running};localStorage.setItem('ordem',JSON.stringify(order));showOrder()}
+function showOrder(){$('#og').value=order.group;$('#os').value=order.sort;$('#or').checked=order.running}
+$('#ord').onchange=()=>{setOrder({group:$('#og').value,sort:$('#os').value,running:$('#or').checked});if(S)guests()};showOrder();
+function arranged(){
+  const by=(a,b)=>(order.running?(b.status=='running')-(a.status=='running'):0)||(order.sort=='name'?a.name.localeCompare(b.name,I.lang,{numeric:true,sensitivity:'base'}):0)||a.id-b.id,l=[...S.guests].sort(by);
+  if(order.group=='none')return l;
+  return{ct:['lxc','qemu','docker'],vm:['qemu','lxc','docker'],docker:['docker','lxc','qemu']}[order.group].flatMap(k=>{const m=l.filter(g=>g.type==k);return m.length?[{head:k,n:m.length},...m]:[]})}
 function guests(){
   const grid=$('#grid'),seen=new Set;
-  S.guests.forEach((g,ix)=>{
+  arranged().forEach((g,ix)=>{
+    if(g.head){const id='gh-'+g.head;seen.add(id);let h=document.getElementById(id);if(!h){h=document.createElement('h3');h.id=id;h.className='gh';grid.append(h)}
+      const x=esc(t('order.g.'+g.head))+`<small>${nf(g.n,0)}</small>`;if(h.innerHTML!=x)h.innerHTML=x;if(grid.children[ix]!==h)grid.insertBefore(h,grid.children[ix]);return}
     const on=g.status=='running',ext=g.type=='docker',T=g.type=='lxc'?'CT':'VM',id='g'+g.id,open=!shut.has(g.id),b=busy.has(''+g.id);seen.add(id);
     let el=document.getElementById(id); if(!el){el=document.createElement('article');el.id=id;grid.append(el)}
     if(grid.children[ix]!==el)grid.insertBefore(el,grid.children[ix]);
@@ -341,7 +365,7 @@ async function load(){
     if(S.error||age>30){live(false,t('top.stale'));alertBox(t('alert.stale')+(S.error?` (${S.error})`:''))}
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
   }catch{live(false,t('top.offline'));alertBox(t('alert.offline'))}}
-function draw(){$('.host').hidden=inStacks();$('#grid').hidden=inStacks();$('#sgrid').hidden=!inStacks();if(inStacks())stacksView();else{host();chart();guests()}head();jobsDone()}
+function draw(){$('.host').hidden=inStacks();$('#grid').hidden=$('#ord').hidden=inStacks();$('#sgrid').hidden=!inStacks();if(inStacks())stacksView();else{host();chart();guests()}head();jobsDone()}
 langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 document.addEventListener('visibilitychange',()=>document.hidden||load());
 
@@ -486,10 +510,11 @@ $('#tdel').onclick=async()=>{const d=draft;if(!await ask(t('theme.ask',{name:d.n
 
 /* o que é deste navegador também fica no servidor (para o backup); navegador novo começa com o que foi usado por último */
 let adopt=fresh;
-const prefs=()=>({theme:theme.id,language:I.lang,collapsed:[...shut].sort((a,b)=>a-b),login:localStorage.getItem('login')});
+const prefs=()=>({theme:theme.id,language:I.lang,collapsed:[...shut].sort((a,b)=>a-b),login:localStorage.getItem('login'),order});
 async function usePrefs(p){
   const th=all().find(x=>x.id==p.theme);if(th){rememberTheme(th);list();repaint()}
   if(Array.isArray(p.collapsed)){shut.clear();p.collapsed.filter(Number.isInteger).forEach(x=>shut.add(x));localStorage.setItem('fechados',JSON.stringify([...shut]))}
+  if(okOrder(p.order))setOrder(p.order);
   const L=$('#lang');if(p.language!=I.lang&&[...L.options].some(o=>o.value==p.language)){L.value=p.language;await L.onchange()}}
 async function syncPrefs(){if(!S||draft)return;try{
   if(adopt){const r=await fetch('api/preferencias',{cache:'no-store'});if(!r.ok)return;const p=await r.json();await loadThemes();

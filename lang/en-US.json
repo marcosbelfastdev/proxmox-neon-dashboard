@@ -154,7 +154,7 @@
  "set.text": "Download everything you’ve customized here as one file, or restore it from a file you saved.",
  "set.i.themes": "Themes you created",
  "set.i.services": "Services chosen for each machine",
- "set.i.cards": "Collapsed cards",
+ "set.i.cards": "Collapsed cards and card order",
  "set.i.prefs": "Theme, language, and sign-in method in use",
  "set.download": "Download",
  "set.restore": "Restore",
@@ -245,5 +245,17 @@
  "err.nodocker": "Docker wasn’t found on this server.",
  "srv.via": "Connection (use a container when only it can reach the server, such as over a VPN)",
  "srv.direct": "Directly from this host",
- "srv.through": "Through {guest}"
+ "srv.through": "Through {guest}",
+ "order.group": "Group",
+ "order.none": "All together",
+ "order.ct": "CTs, VMs, Docker servers",
+ "order.vm": "VMs, CTs, Docker servers",
+ "order.sort": "Sort by",
+ "order.id": "Number",
+ "order.name": "Name",
+ "order.running": "Running first",
+ "order.g.lxc": "Containers (CT)",
+ "order.g.qemu": "Virtual machines (VM)",
+ "order.g.docker": "Docker servers",
+ "order.docker": "Docker servers, CTs, VMs"
 }

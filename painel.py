@@ -459,7 +459,7 @@ def theme_action(path, d):
         return out
 
 
-PREFS_FILE = SETTINGS / "preferencias.json"   # login -> tema, idioma, cartões recolhidos e forma de entrar usados por último
+PREFS_FILE = SETTINGS / "preferencias.json"   # login -> tema, idioma, cartões recolhidos, ordem e forma de entrar usados por último
 
 
 def read_prefs():
@@ -471,11 +471,16 @@ def read_prefs():
 
 def save_prefs(user, d):
     theme, lang, collapsed, login = (d.get(k) for k in ("theme", "language", "collapsed", "login"))
+    order = d.get("order") or {"group": "none", "sort": "id", "running": True}
+    if not (isinstance(order, dict) and order.get("group") in ("none", "ct", "vm", "docker") and order.get("sort") in ("id", "name")
+            and type(order.get("running")) is bool):
+        raise Refuse("invalid")
     if not (isinstance(theme, str) and re.fullmatch(r"[a-z0-9-]{1,40}", theme) and lang in [p.stem for p in LANG.glob("*.json")]
             and isinstance(collapsed, list) and len(collapsed) <= 300 and all(type(v) is int and 0 < v < 2 * EXT for v in collapsed)
             and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
         raise Refuse("invalid")
-    new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "login": login}
+    new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "login": login,
+           "order": {k: order[k] for k in ("group", "sort", "running")}}
     with lock:
         prefs = read_prefs()
         if prefs.get(user) != new:

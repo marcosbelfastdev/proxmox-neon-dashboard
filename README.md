@@ -8,6 +8,7 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Start and shut down** VMs and containers (LXC), and start and stop the Docker containers inside LXC guests.
 - **Docker servers outside Proxmox**, over SSH: a NAS, a cloud VM, a Mac. If only one of your LXC guests can reach the server (through a VPN, for example), the connection can go through that guest.
 - **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button.
+- **Your order**: group cards by CT, VM, and Docker server, and sort them by number or name.
 - **Reserved vs. real**: how much RAM and disk you've promised to guests compared with what the host has.
 - **Sign-in with your Proxmox realms**: PAM, PVE, LDAP, AD, and OpenID.
 - **20 themes and an editor**, English and Brazilian Portuguese, and one file to download or restore all your settings.
@@ -16,17 +17,17 @@ The server is one Python file that uses only the standard library. There is noth
 
 ## Install
 
-On the Proxmox VE host, as root:
+Open the shell of your Proxmox VE host (in the Proxmox web page: your node, then **Shell**) and paste:
 
 ```sh
-git clone https://github.com/marcosbelfastdev/proxmox-neon-dashboard
-cd proxmox-neon-dashboard
-sh install.sh 192.168.1.10      # the IP or name you'll type in the browser
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/marcosbelfastdev/proxmox-neon-dashboard/main/install.sh)"
 ```
 
-Then open `https://192.168.1.10:8443`. The browser warns about the certificate if your Proxmox still uses its self-signed one.
+It asks for the language, the address, and the port, and suggests an answer for each one. At the end it shows the link to open. The browser warns about the certificate if your Proxmox still uses its self-signed one.
 
-The script creates the role `PainelPVE`, the user `painel@pve` with an API token, `/etc/painel-pve.env`, and the service `painel-pve`. To update, run `git pull` and `sh install.sh` again.
+**To update or remove it**, paste the same line again and choose.
+
+The installer creates the role `PainelPVE`, the user `painel@pve` with an API token, `/etc/painel-pve.env`, and the service `painel-pve`.
 
 It has been running on one Proxmox VE 9 host. The install script itself has only been tested against simulated Proxmox commands, so read it before you run it, and please open an issue if something fails. Only one node is supported, not clusters.
 
@@ -71,12 +72,7 @@ Everything you customize is in `/var/lib/painel-pve/ajustes`. Back up that folde
 
 ## Uninstall
 
-```sh
-systemctl disable --now painel-pve
-rm -r /opt/painel-pve /etc/painel-pve.env /etc/systemd/system/painel-pve.service
-pveum user delete painel@pve && pveum role delete PainelPVE
-rm -r /var/lib/painel-pve      # your settings and the SSH key
-```
+Paste the install line again and choose to remove it. Your settings and the dashboard's SSH key stay in `/var/lib/painel-pve` until you delete that folder.
 
 ## Notes
 

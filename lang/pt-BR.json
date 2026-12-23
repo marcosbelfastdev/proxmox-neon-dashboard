@@ -154,7 +154,7 @@
  "set.text": "Baixe num arquivo só tudo o que você personalizou aqui, ou restaure de um arquivo que você guardou.",
  "set.i.themes": "Temas que você criou",
  "set.i.services": "Serviços escolhidos em cada máquina",
- "set.i.cards": "Cartões recolhidos",
+ "set.i.cards": "Cartões recolhidos e ordem dos cartões",
  "set.i.prefs": "Tema, idioma e forma de entrar em uso",
  "set.download": "Baixar",
  "set.restore": "Restaurar",
@@ -245,5 +245,17 @@
  "err.nodocker": "Não encontrei o Docker neste servidor.",
  "srv.via": "Conexão (use um CT quando só ele alcança o servidor, por exemplo por uma VPN)",
  "srv.direct": "Direto deste host",
- "srv.through": "Pelo {guest}"
+ "srv.through": "Pelo {guest}",
+ "order.group": "Agrupar",
+ "order.none": "Tudo junto",
+ "order.ct": "CTs, VMs, servidores Docker",
+ "order.vm": "VMs, CTs, servidores Docker",
+ "order.sort": "Ordenar por",
+ "order.id": "Número",
+ "order.name": "Nome",
+ "order.running": "Ligadas primeiro",
+ "order.g.lxc": "Containers (CT)",
+ "order.g.qemu": "Máquinas virtuais (VM)",
+ "order.g.docker": "Servidores Docker",
+ "order.docker": "Servidores Docker, CTs, VMs"
 }
