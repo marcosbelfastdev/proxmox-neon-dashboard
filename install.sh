@@ -23,7 +23,13 @@ if [ ! -f "$ENV" ]; then
   [ -n "$SECRET" ] || { echo "Couldn't create the API token." >&2; exit 1; }
   pveum acl modify / --users painel@pve --roles PainelPVE
   pveum acl modify / --tokens 'painel@pve!web' --roles PainelPVE
-  ( umask 077; printf 'PVE_TOKEN_ID=painel@pve!web\nPVE_TOKEN_SECRET=%s\nHOST=%s\nPORT=8443\n' "$SECRET" "$HOST" > "$ENV" )
+  ( umask 077; cat > "$ENV" <<EOT
+PVE_TOKEN_ID=painel@pve!web
+PVE_TOKEN_SECRET=$SECRET
+HOST=$HOST
+PORT=8443
+EOT
+  )
 fi
 
 mkdir -p "$APP"
