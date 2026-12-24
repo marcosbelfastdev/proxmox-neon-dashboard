@@ -222,6 +222,23 @@ try:
     chosen = json.loads(SERVICES_FILE.read_text())
 except FileNotFoundError:
     chosen = {}
+# vmid -> serviços parados por aqui: no automático eles sumiriam do cartão, e não haveria onde ligar de novo
+STOPPED_FILE = DATA / "servicos-parados.json"
+try:
+    stopped = json.loads(STOPPED_FILE.read_text())
+except (FileNotFoundError, ValueError):
+    stopped = {}
+stopped_lock = threading.Lock()
+
+
+def remember_stopped(vmid, add=(), drop=()):
+    global stopped
+    with stopped_lock:
+        old = set(stopped.get(str(vmid), []))
+        new = (old | set(add)) - set(drop)
+        if new != old:
+            stopped = {**{k: v for k, v in stopped.items() if k != str(vmid)}, **({str(vmid): sorted(new)} if new else {})}
+            write_private(STOPPED_FILE, stopped)
 
 
 DURATION = re.compile(r"^(?:about |less than )?(an?|\d+) (second|minute|hour|day|week|month|year)s?", re.I)
@@ -242,7 +259,7 @@ def docker_status(state, text):
 
 
 def service_item(name, load, active, sub):
-    st = "failed" if active == "failed" else "active" if sub == "running" else "done" if active == "active" else \
+    st = "failed" if active == "failed" else "active" if sub == "running" else "idle" if sub == "waiting" else "done" if active == "active" else \
         "activating" if active in ("activating", "reloading") else "missing" if load == "not-found" else "inactive"
     return {"kind": "service", "name": name, "st": st, "on": active in ("active", "reloading"),
             "bad": st in ("failed", "activating"), "group": ""}
@@ -291,7 +308,9 @@ def parse_probe(vmid, r):
     units, pick = read_units(lines[cut + 1:-1]), chosen.get(str(vmid))
     units_now[vmid] = {n: u[:3] for n, u in units.items()}
     if pick is None:
+        remember_stopped(vmid, drop=[n for n in stopped.get(str(vmid), []) if n in units and units[n][1] == "active"])
         names = [n for n, u in units.items() if auto_service(n, *u[:3])]
+        names += [n for n in stopped.get(str(vmid), []) if n not in names]
     else:
         names = pick
     items += [service_item(n, *units.get(n, ("", "inactive", "dead"))[:3]) for n in sorted(names, key=str.lower)]
@@ -303,8 +322,9 @@ def all_services(vmid):
     """Todos os serviços do CT, para o usuário escolher quais aparecem no cartão."""
     if vmid not in inner:
         raise Refuse("notrunning")
-    r = run(vmid, "sh", "-c", "systemctl list-unit-files --type=service --no-legend && echo SYSTEMD && "
-                              "systemctl list-units --type=service --all --no-legend --plain && echo FIM")
+    files = "systemctl list-unit-files --type=service --no-legend"
+    r = run(vmid, "sh", "-c", f"{files} 2>/dev/null; echo SYSTEMD\n{REMOTE_UNITS}\necho FIM" if vmid >= EXT else
+            f"{files} && echo SYSTEMD && systemctl list-units --type=service --all --no-legend --plain && echo FIM")
     lines = r.stdout.splitlines()
     if "SYSTEMD" not in lines or lines[-1] != "FIM":
         raise Refuse("inner", detail=(r.stderr.strip() or "?")[:160])
@@ -471,15 +491,18 @@ def read_prefs():
 
 def save_prefs(user, d):
     theme, lang, collapsed, login = (d.get(k) for k in ("theme", "language", "collapsed", "login"))
+    projects = d.get("projects", read_prefs().get(user, {}).get("projects", []))   # grupos do Compose recolhidos: "108/nome"
     order = d.get("order") or {"group": "none", "sort": "id", "running": True}
     if not (isinstance(order, dict) and order.get("group") in ("none", "ct", "vm", "docker") and order.get("sort") in ("id", "name")
             and type(order.get("running")) is bool):
         raise Refuse("invalid")
     if not (isinstance(theme, str) and re.fullmatch(r"[a-z0-9-]{1,40}", theme) and lang in [p.stem for p in LANG.glob("*.json")]
             and isinstance(collapsed, list) and len(collapsed) <= 300 and all(type(v) is int and 0 < v < 2 * EXT for v in collapsed)
+            and isinstance(projects, list) and len(projects) <= 300
+            and all(isinstance(v, str) and re.fullmatch(r"[1-9]\d{0,9}/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", v) for v in projects)
             and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
         raise Refuse("invalid")
-    new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "login": login,
+    new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "login": login,
            "order": {k: order[k] for k in ("group", "sort", "running")}}
     with lock:
         prefs = read_prefs()
@@ -569,10 +592,12 @@ def stack_start(sid_, action):
                 try:
                     if i["vmid"] not in inner:
                         raise Refuse("notrunning")
-                    cmd = ["docker", action, i["name"]] if i["kind"] == "docker" else ["systemctl", action, "--", i["name"] + ".service"]
+                    cmd = ["docker", action, i["name"]] if i["kind"] == "docker" else service_cmd(i["vmid"], action, i["name"])
                     r = run(i["vmid"], *cmd, timeout=150)
                     if r.returncode:
                         raise Refuse("item", detail=(r.stderr.strip() or str(r.returncode))[:200])
+                    if i["kind"] == "service":
+                        remember_stopped(i["vmid"], **({"add": [i["name"]]} if action == "stop" else {"drop": [i["name"]]}))
                 except subprocess.TimeoutExpired:
                     job["errors"].append({"name": i["name"], "error": "timeout"})
                 except Refuse as e:
@@ -588,7 +613,7 @@ def stack_start(sid_, action):
     threading.Thread(target=work, daemon=True).start()
 
 
-# Servidores Docker fora deste Proxmox, por SSH. O número deles começa em EXT, acima de qualquer VM ou CT.
+# Máquinas remotas (fora deste Proxmox), por SSH. O número deles começa em EXT, acima de qualquer VM ou CT.
 EXT = 10**9
 MAX_SERVERS = 50
 SERVERS_FILE = SETTINGS / "servidores.json"
@@ -601,21 +626,66 @@ server_info = {}              # id -> {"status","cpu","mem",...,"error"}
 cpu_last = {}                 # id -> (total, ocioso) da leitura anterior
 HOST_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]+")
 KEY_RE = re.compile(r"(?:ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]{40,2000}={0,2}")
-SERVER_PROBE = """
+# Serviços de uma máquina remota, sempre no formato do `systemctl list-units`. No macOS são os do usuário (launchd):
+# os do sistema pedem senha de administrador, que o painel não tem.
+REMOTE_UNITS = r"""
+if command -v systemctl >/dev/null 2>&1; then systemctl list-units --type=service --all --no-legend --plain 2>/dev/null || echo NOSYSTEMD
+elif command -v launchctl >/dev/null 2>&1; then
+  { launchctl print "gui/$(id -u)" 2>/dev/null | awk '/^\tservices = \{/{f=1;next} f&&/^\t\}/{exit} f&&NF==3{print "L", $1, $2, $3}'
+    for f in "$HOME"/Library/LaunchAgents/*.plist /Library/LaunchAgents/*.plist; do [ -f "$f" ] && { f=${f##*/}; echo "F ${f%.plist}"; }; done
+  } | awk '$1=="L"{pid[$4]=$2; code[$4]=$3; next}
+    NF==2 && !seen[$2]++ {n=$2; if(!(n in pid)) s="inactive dead"; else if(pid[n]>0) s="active running"; else if(code[n]+0>0) s="failed failed"; else s="active waiting"
+      print n ".service loaded " s ""}'
+else echo NOSYSTEMD; fi
+"""
+SERVER_PROBE = r"""
 if command -v docker >/dev/null 2>&1; then
   docker ps -a --format 'D|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Image}}' || echo DOCKERDOWN
-  docker info --format 'X|info|{{.NCPU}}|{{.MemTotal}}|{{.OperatingSystem}}'
-else echo NODOCKER; fi
+fi
 if [ -r /proc/stat ]; then
+  echo "X|cpus|$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)"
+  echo "X|os|$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-Linux}")"
   sed -n '1s/^/X|stat|/p' /proc/stat
   awk '/^MemTotal|^MemAvailable/{print "X|" $1 "|" $2}' /proc/meminfo
   sed 's/^/X|up|/' /proc/uptime
+elif command -v sw_vers >/dev/null 2>&1; then
+  n=$(sysctl -n hw.ncpu); m=$(sysctl -n hw.memsize)
+  echo "X|cpus|$n"; echo "X|os|macOS $(sw_vers -productVersion)"
+  ps -A -o %cpu= | awk -v n="$n" '{s+=$1} END{print "X|cpu|" s/100/n}'
+  vm_stat | awk -v m="$m" '/page size of/{for(i=1;i<NF;i++) if($i=="of") p=$(i+1)} /^Anonymous pages|^Pages wired down|^Pages occupied by compressor/{u+=$NF} /^Pages purgeable/{u-=$NF}
+    END{printf "X|memory|%.0f|%.0f\n", u*p, m}'
+  echo "X|up|$(( $(date +%s) - $(sysctl -n kern.boottime | sed 's/^{ sec = \([0-9]*\).*/\1/') ))"
 fi
 { df -Pk /System/Volumes/Data 2>/dev/null || df -Pk /; } | sed -n '$s/^/X|df|/p'
 echo SYSTEMD
-systemctl list-units --type=service --all --no-legend --plain 2>/dev/null || echo NOSYSTEMD
-echo FIM
+""" + REMOTE_UNITS + "echo FIM\n"
+# $1 = start, stop ou restart; $2 = nome do serviço
+REMOTE_ACTION = r"""
+if command -v systemctl >/dev/null 2>&1; then
+  if [ "$(id -u)" = 0 ]; then exec systemctl "$1" -- "$2.service"; fi
+  exec sudo -n systemctl "$1" -- "$2.service"
+fi
+d="gui/$(id -u)"; j="$d/$2"
+loaded() { launchctl print "$j" >/dev/null 2>&1; }
+if [ "$1" = stop ]; then
+  loaded || exit 0
+  out=$(launchctl bootout "$j" 2>&1); i=0
+  while loaded; do i=$((i+1)); [ $i -gt 60 ] && { echo "${out:-timeout}" >&2; exit 1; }; sleep 1; done
+  exit 0
+fi
+if ! loaded; then
+  f="$HOME/Library/LaunchAgents/$2.plist"; [ -f "$f" ] || f="/Library/LaunchAgents/$2.plist"
+  launchctl bootstrap "$d" "$f" || exit 1
+  launchctl print "$j" | grep -q 'state = running' && exit 0
+  exec launchctl kickstart "$j"
+fi
+if [ "$1" = restart ]; then exec launchctl kickstart -k "$j"; fi
+exec launchctl kickstart "$j"
 """
+
+
+def service_cmd(vmid, action, name):
+    return ["sh", "-c", REMOTE_ACTION, "sh", action, name] if vmid >= EXT else ["systemctl", action, "--", name + ".service"]
 
 
 def public_key():
@@ -682,9 +752,11 @@ def read_stats(vmid, lines):
             _, k, v = l.split("|", 2)
             x[k.rstrip(":")] = v
     out = {"cpu": None, "cpus": 0, "mem": None, "maxmem": 0, "disk": None, "maxdisk": 0, "uptime": 0, "os": ""}
-    if "info" in x:
-        n, mem, name = x["info"].split("|", 2)
-        out.update(cpus=int(n or 0), maxmem=int(mem or 0), os=name)
+    out.update(cpus=int(x.get("cpus") or 0), os=x.get("os", ""))
+    if "cpu" in x:
+        out["cpu"] = min(1, float(x["cpu"]))
+    if "memory" in x:
+        out["mem"], out["maxmem"] = (int(v) for v in x["memory"].split("|"))
     if "stat" in x:
         f = [int(v) for v in x["stat"].split()[1:9]]
         now, last = (sum(f), f[3] + f[4]), cpu_last.get(vmid)
@@ -706,8 +778,6 @@ def read_stats(vmid, lines):
 def probe_server(s):
     r = ssh_run(s, "sh", "-c", SERVER_PROBE, timeout=25)
     lines = r.stdout.splitlines()
-    if "NODOCKER" in lines:
-        raise Refuse("nodocker")
     return read_stats(s["id"], lines), parse_probe(s["id"], r)
 
 
@@ -1022,6 +1092,20 @@ def container_action(vmid, name, action):
     inspect(vmid)
 
 
+def service_action(vmid, name, action):
+    """Serviço de um CT ou de uma máquina remota, entre os que o cartão mostra ou que estão numa stack."""
+    known = {i["name"] for i in inner.get(vmid, {}).get("items", []) if i["kind"] == "service"} | {
+        i["name"] for s in stacks for i in s["items"] if i["kind"] == "service" and i["vmid"] == vmid}
+    if vmid not in inner or not UNIT_RE.fullmatch(name) or name not in known:
+        raise Refuse("noservice")
+    r = run(vmid, *service_cmd(vmid, action, name), timeout=150)
+    if r.returncode:
+        inspect(vmid)
+        raise Refuse("item", detail=(r.stderr.strip() or str(r.returncode))[:300])
+    remember_stopped(vmid, **({"add": [name]} if action == "stop" else {"drop": [name]}))
+    inspect(vmid)
+
+
 def project_action(vmid, name, action):
     """Projeto do Compose inteiro. Reiniciar só mexe nos que estão ligados: os parados continuam parados."""
     if not NAME_RE.match(name) or name not in {i["group"] for i in inner.get(vmid, {}).get("items", []) if i["kind"] == "docker"}:
@@ -1236,7 +1320,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "denied"})
         key, user = self.session()
         try:
-            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks") else 4096
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/preferencias") else 4096
             d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
             if not isinstance(d, dict):
                 raise ValueError
@@ -1301,6 +1385,8 @@ class H(BaseHTTPRequestHandler):
                 guest_action(vmid, action)
             elif self.path == "/api/container" and action in ("start", "stop", "restart") and isinstance(name, str):
                 container_action(vmid, name, action)
+            elif self.path == "/api/service" and action in ("start", "stop", "restart") and isinstance(name, str):
+                service_action(vmid, name, action)
             elif self.path == "/api/project" and action in ("start", "stop", "restart") and isinstance(name, str):
                 project_action(vmid, name, action)
             else:

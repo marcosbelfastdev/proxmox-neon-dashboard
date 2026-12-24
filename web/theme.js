@@ -34,8 +34,10 @@ let theme=THEMES[0];
 function applyTheme(t){
   theme=t;const light=isLight(t),g=t.glow/100,h=a=>alpha(t.halo,a*g),hi=a=>alpha(t.high,a*g),white=a=>`rgba(255,255,255,${a})`;
   const cool=mix(t.halo,t.mid,.5),btn=(c,a)=>mix(t.panel,c,a),dim=least(light?.3:.38,k=>mix(t.text,t.panel,k),c=>Math.min(contrast(c,t.panel),contrast(c,t.bg))),shade=light?alpha(mix(t.text,t.halo,.2),.22):'rgba(0,0,0,.6)';
+  /* title of a Compose group: a touch lighter than the card on dark themes, a soft tint on light ones */
+  const group=mix(t.panel,mix(t.halo,t.text,light?.15:.5),light?.17:.11);
   const top=light?white(.75):white(.28),face=(c,k0)=>{const k=least(k0,k=>k,k=>contrast(t.text,btn(c,.5*k)));return `linear-gradient(${btn(c,.5*k)},${btn(c,.27*k)} 48%,${btn(c,.19*k)} 52%,${btn(c,.26*k)})`};
-  const v={bg:t.bg,ink:t.text,dim,cyan:t.low,violet:t.mid,mag:t.high,green:t.on,red:t.off,glow:g,
+  const v={bg:t.bg,bar:alpha(t.bg,.94),ink:t.text,dim,cyan:t.low,violet:t.mid,group,gdim:least(light?.3:.34,k=>mix(t.text,t.panel,k),c=>contrast(c,group)),mag:t.high,green:t.on,red:t.off,glow:g,
     track:light?mix(t.panel,t.text,.14):mix(t.bg,t.text,.11),sunk:light?mix(t.panel,'#ffffff',.6):mix(t.panel,'#000000',.38),pop:alpha(t.panel,.97),
     line:alpha(t.halo,.72),soft:alpha(t.halo,light?.55:.38),rule:alpha(dim,.24),ring:mix(t.halo,light?t.text:'#ffffff',.4),
     aura1:alpha(t.mid,.3*g),aura2:alpha(mix(t.halo,'#0a3cff',light?0:.55),.24*g),aura3:alpha(t.high,.17*g),grid:t.fx?alpha(cool,light?.13:.09):'transparent',

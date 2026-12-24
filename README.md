@@ -5,10 +5,10 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 ![Dashboard with example data](docs/screenshot.png)
 
 - **Live view** of CPU, RAM, disks, network, temperature, and fan, for the host and for each VM and container.
-- **Start and shut down** VMs and containers (LXC), and start, stop, and restart the Docker containers inside LXC guests, one by one or a whole Compose project at a time.
-- **Docker servers outside Proxmox**, over SSH: a NAS, a cloud VM, a Mac. If only one of your LXC guests can reach the server (through a VPN, for example), the connection can go through that guest.
+- **Start and shut down** VMs and containers (LXC), and start, stop, and restart the Docker containers inside LXC guests, one by one or a whole Compose project at a time. Services get the same buttons.
+- **Remote machines**, over SSH: a NAS, a cloud VM, a Mac, with or without Docker. They show the same CPU, RAM, disk, containers, and services as your guests, with the same buttons. If only one of your LXC guests can reach the machine (through a VPN, for example), the connection can go through that guest.
 - **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button.
-- **Your order**: group cards by CT, VM, and Docker server, and sort them by number or name.
+- **Your order**: group cards by CT, VM, and remote machine, and sort them by number or name.
 - **Reserved vs. real**: how much RAM and disk you've promised to guests compared with what the host has.
 - **Sign-in with your Proxmox realms**: PAM, PVE, LDAP, AD, and OpenID.
 - **20 themes and an editor**, English and Brazilian Portuguese, and one file to download or restore all your settings.
@@ -36,7 +36,7 @@ It has been running on one Proxmox VE 9 host. The install script itself has only
 - **It runs as root on the host**, because it uses `lxc-attach` to read and control what's inside LXC guests.
 - **Don't expose it to the internet.** By default it only answers private networks (`ALLOWED_NETS`) and only for the address in `HOST`.
 - Only Proxmox users with `VM.Audit`, `VM.PowerMgmt`, and `VM.Console` on `/vms` can sign in. Accounts with two-factor authentication in Proxmox can't sign in with a password yet; use OpenID for those.
-- **Docker servers:** the dashboard has its own SSH key in `/var/lib/painel-pve/ssh`. Whoever holds that key can run commands on the servers you add, as the user you chose. The key isn't part of the settings file you download.
+- **Remote machines:** the dashboard has its own SSH key in `/var/lib/painel-pve/ssh`. Whoever holds that key can run commands on the machines you add, as the user you chose. To start and stop services on Linux, that user must be root or have passwordless `sudo` for `systemctl`. On a Mac, the dashboard handles only that user's own services, and only while the user is logged in. The key isn't part of the settings file you download.
 
 ## Configuration
 
