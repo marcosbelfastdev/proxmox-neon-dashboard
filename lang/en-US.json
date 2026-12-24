@@ -368,7 +368,7 @@
  "con.copy": "Copy selection, or everything",
  "con.copied": "Copied.",
  "con.access": "Console access",
- "con.access.text": "Containers and VMs with SSH access get a console button on their card. Remote machines already have one: they use the connection you set up for them.",
+ "con.access.text": "The host and every running container and VM have a console button on their cards. The first time, it asks for the SSH access; you can also set it here. Remote machines use the connection you set up for them.",
  "con.none": "not set up",
  "con.setup": "Set up",
  "con.by.key": "key",
@@ -386,5 +386,8 @@
  "set.i.consoles": "Console access (no passwords)",
  "err.console": "Check the address, port and user.",
  "err.conhost": "The dashboard doesn’t know this machine’s address. Type it in.",
- "err.conlimit": "There are already {max} consoles open. Close one and try again."
+ "err.conlimit": "There are already {max} consoles open. Close one and try again.",
+ "con.first": "Set up console",
+ "con.edit": "Edit access",
+ "con.host": "Proxmox host"
 }

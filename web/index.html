@@ -115,7 +115,7 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 #lg{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:8px 10px;border:1px solid var(--rule);border-radius:var(--rb);background:var(--sunk);font:400 12.5px/1.5 JB,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#lg time{color:var(--dim);margin-right:10px}#lg p{margin:0;color:var(--dim)}#lg:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 #ct{flex:1;min-height:0;overflow:hidden;padding:8px 4px 8px 10px;border:1px solid var(--rule);border-radius:var(--rb);background:var(--sunk)}#ct:focus-within{border-color:var(--ring)}#ct .xterm{height:100%}
 #ck{display:none;gap:6px;margin-top:8px}@media(pointer:coarse){#ck{display:flex}#ck button{flex:1;padding:0 4px;min-height:44px}}
-#cl{margin-top:8px}#cl .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}#cl .it .t{flex:1;min-width:0;overflow-wrap:anywhere}#cl .ic{flex:none;width:18px;height:18px;color:var(--dim)}#cform .f{display:block;font-size:12.5px;margin-bottom:12px}#cform>.note{margin:0 0 12px}#con .acts{margin-top:10px}
+.pwr button.unset svg{opacity:.45}.pwr button.unset:hover svg{opacity:1}.hh{display:flex;align-items:center;gap:8px;margin:-4px 0 10px}.hh h3{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cl{margin-top:8px}#cl .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}#cl .it .t{flex:1;min-width:0;overflow-wrap:anywhere}#cl .ic{flex:none;width:18px;height:18px;color:var(--dim)}#cform .f{display:block;font-size:12.5px;margin-bottom:12px}#cform>.note{margin:0 0 12px}#con .acts{margin-top:10px}
 #lg.y{white-space:pre;overflow-wrap:normal;tab-size:2;padding-left:0}.y .f{position:sticky;left:0;width:fit-content;padding:0 10px 6px;color:var(--ydim);white-space:normal;overflow-wrap:anywhere}.yf{counter-reset:l;width:max-content;min-width:100%}.yf+.yf{margin-top:16px}.y p{padding:0 10px}
 .y .l{counter-increment:l}.y .l::before{content:counter(l);display:inline-block;width:3.2em;margin-right:12px;padding-right:8px;text-align:right;color:var(--ydim);opacity:.65;border-right:1px solid var(--rule);user-select:none;-webkit-user-select:none}
 .yk{color:var(--ykey)}.ys{color:var(--ystr)}.yn{color:var(--ynum)}.yv{color:var(--yvar)}.yc{color:var(--ydim);font-style:italic}.yp{color:var(--ydim)}
@@ -206,7 +206,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   <p id="alert" role="alert" hidden></p>
   <nav class="tabs" id="tabs"><button class="tb" data-view="" data-t="view.machines"></button><button class="tb" data-view="stacks" data-t="view.stacks"></button><button class="tb" data-view="settings" data-t="set.button"></button></nav>
   <section class="host" aria-label="Host">
-    <div class="card"><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
+    <div class="card"><div class="hh"><h3 id="hn"></h3><div class="pwr" id="hc"></div></div><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
       <div class="lbl rs" data-t="host.reserved"></div><div id="rs"></div><p class="note" id="rn"></p></div>
     <div class="card"><div class="lbl" data-t="host.network"></div>
       <div class="chart" id="chart"></div><div class="key" id="key"></div></div>
@@ -247,7 +247,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   <button class="b" id="lgd"></button><button class="b" id="lgy"></button><button class="b" id="lgw"></button><button class="b" id="lgx"></button><button class="b" id="lgc"></button></div>
   <div id="lg" tabindex="0" role="log" aria-live="off"></div></dialog>
 <dialog class="card" id="con" closedby="none" aria-labelledby="cnt"><div class="lgh"><div class="t"><h3 id="cnt"></h3><div class="sub" id="cns" role="status"></div></div>
-  <button class="b" id="cnr"></button><button class="b" id="cny"></button><button class="b" id="cnx"></button><button class="b" id="cnc"></button></div>
+  <button class="b" id="cnr"></button><button class="b" id="cne"></button><button class="b" id="cny"></button><button class="b" id="cnx"></button><button class="b" id="cnc"></button></div>
   <div id="ct"></div><div id="ck"><button class="b" data-k="esc">Esc</button><button class="b" data-k="tab">Tab</button><button class="b" data-k="c">Ctrl C</button><button class="b" data-k="A" aria-label="↑">↑</button><button class="b" data-k="B" aria-label="↓">↓</button><button class="b" data-k="D" aria-label="←">←</button><button class="b" data-k="C" aria-label="→">→</button></div></dialog>
 <dialog class="card" id="cax"><h3 id="cat"></h3>
   <form id="cform"><p class="note" data-t="con.text"></p>
@@ -316,6 +316,7 @@ function setB(root,id,u,T,free){
 
 function host(){
   const n=S.node; if(!n.name)return;
+  $('#hn').textContent=n.name;const hc=conBtn(machine(0));if(sig.hc!=hc){sig.hc=hc;$('#hc').innerHTML=hc}
   if(!$('#hg').children.length){
     $('#hg').innerHTML=ring('CPU',0,t('host.cpu'),'',116)+ring('RAM',0,t('host.ram'),'',116)+(n.temp!=null?semi('temp',t('host.temp')):'');
     $('#hs').innerHTML=[t('host.uptime'),t('host.running'),t('host.load'),...(n.fan?[t('host.fan',{max:nf(n.fan[1]/60,0)})]:[])].map(l=>`<div><div class="num"></div><div class="lbl">${l}</div></div>`).join('')}
@@ -374,7 +375,9 @@ const doing=new Map;   // guest id → action this page is waiting for
 const powers=g=>g.status!='running'?[g.lock=='suspended'?'resume':'start']:g.type=='lxc'?['shutdown','reboot']:g.paused?[...(g.canResume?['resume']:[]),'stop']:['shutdown','reboot','suspend',...(g.canHibernate?['hibernate']:[]),'stop'];
 const pname=(g,a)=>t(g.type=='lxc'&&a=='shutdown'?'action.cstop':a=='reboot'?'action.crestart':'action.'+a);
 const ptip=(g,a)=>['start','resume'].includes(a)?pname(g,a):t(g.type=='lxc'&&a=='shutdown'?'tip.shutdown.ct':'tip.'+a);
-const conBtn=g=>g.console&&g.status=='running'&&!g.paused?`<button class="b" data-con="${g.id}" data-tip="${esc(t('con.open'))}" aria-haspopup="dialog" aria-label="${esc(t('con.open')+' '+g.name)}">${ic('console')}</button>`:'';
+/* the Proxmox host itself has id 0 */
+const machine=id=>+id?S.guests.find(g=>g.id==id):{id:0,name:S.node.name,type:'host',status:'running',ip:'127.0.0.1',console:S.node.console};
+const conBtn=g=>{const x=t(g.console?'con.open':'con.first');return g.status=='running'&&!g.paused&&(g.console||g.type!='docker')?`<button class="b${g.console?'':' unset'}" data-con="${g.id}" data-tip="${esc(x)}" aria-haspopup="dialog" aria-label="${esc(x+' '+g.name)}">${ic('console')}</button>`:''};
 function power(g){
   const d=doing.get(g.id),lk=g.lock&&g.lock!='suspended';
   /* a VM may ignore a shutdown request, so forcing it stays available while waiting */
@@ -476,7 +479,7 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   if(b.dataset.yml)return openYaml(+b.dataset.id,b.dataset.yml);
   if(b.dataset.log)return openLog(+b.dataset.id,b.dataset.log,b.dataset.n);
   if(b.dataset.s)return stackDo(b.dataset.s,b.dataset.sid);
-  if(b.dataset.con)return openConsole(+b.dataset.con);
+  if(b.dataset.con){return useConsole(b.dataset.con)}
   if(b.dataset.srv)return editServer(S.guests.find(g=>g.id==b.dataset.srv));
   if(b.dataset.svc)return pickServices(+b.dataset.svc);
   if(b.dataset.gt){const k=b.dataset.id+'/'+b.dataset.gt;shutP.has(k)?shutP.delete(k):shutP.add(k);localStorage.setItem('projetos',JSON.stringify([...shutP]));return guests()}
@@ -657,10 +660,12 @@ $('#hdel').onclick=async()=>{const g=S.guests.find(g=>g.id==hs);if(!g||!await as
 /* console: a real terminal over SSH, in the colors of the theme */
 let cn=null,xt=null;
 const xterm=()=>xt||=new Promise((ok,no)=>{const l=document.createElement('link'),s=document.createElement('script');l.rel='stylesheet';l.href='xterm.css';s.src='xterm.js';s.onload=ok;s.onerror=()=>{xt=null;s.remove();no(Error(t('con.lost')))};document.head.append(l,s)});
-function conButtons(){for(const[b,k,x]of[['#cnr','restart','con.again'],['#cny','copy','con.copy'],['#cnc','close','theme.close']]){$(b).innerHTML=ic(k);$(b).dataset.tip=t(x);$(b).setAttribute('aria-label',t(x))}}
+function conButtons(){for(const[b,k,x]of[['#cnr','restart','con.again'],['#cne','edit','con.edit'],['#cny','copy','con.copy'],['#cnc','close','theme.close']]){$(b).innerHTML=ic(k);$(b).dataset.tip=t(x);$(b).setAttribute('aria-label',t(x))}}
 function conSize(big){const x=t(big?'log.shrink':'log.grow'),b=$('#cnx');$('#con').classList.toggle('big',big);b.innerHTML=ic(big?'shrink':'grow');b.dataset.tip=x;b.setAttribute('aria-label',x);b.setAttribute('aria-pressed',big);localStorage.setItem('console',big?'1':'')}
-async function openConsole(id){const g=S.guests.find(g=>g.id==id);if(!g)return;
-  $('#cnt').textContent=t('con.title',{name:g.name});$('#cns').textContent=t('srv.connecting');conButtons();$('#cnr').hidden=true;conSize(localStorage.getItem('console')=='1');$('#con').showModal();
+const useConsole=id=>{const g=machine(id);return g?.console?openConsole(g.id):editAccess(g,true)};
+$('#hc').onclick=e=>{if(e.target.closest('button'))useConsole(0)};
+async function openConsole(id){const g=machine(id);if(!g)return;
+  $('#cnt').textContent=t('con.title',{name:g.name});$('#cns').textContent=t('srv.connecting');conButtons();$('#cnr').hidden=true;$('#cne').hidden=g.type=='docker';conSize(localStorage.getItem('console')=='1');$('#con').showModal();
   const me=cn={id};
   try{await xterm();await Promise.all([400,700].map(w=>document.fonts.load(w+' 13px JB')));if(cn!=me)return;
     me.term=new Terminal({theme:termTheme,fontFamily:'JB,Menlo,Consolas,monospace',fontSize:13,lineHeight:1.15,cursorBlink:false,scrollback:5000,minimumContrastRatio:4.5,macOptionIsMeta:false});
@@ -678,6 +683,7 @@ function conStart(me){const u=new URL('api/console',location.href);u.protocol=u.
     const d=JSON.parse(e.data);said=d.error?errText(d):said||t(d.exit==255?'con.failed':'con.ended')};
   w.onclose=()=>{if(!mine())return;$('#cns').textContent=said||t('con.lost');$('#cnr').hidden=false}}
 $('#cnr').onclick=()=>{hideTip();cn.term.reset();conStart(cn)};$('#cnc').onclick=()=>$('#con').close();$('#cnx').onclick=()=>{hideTip();conSize(!$('#con').classList.contains('big'));cn?.term?.focus()};
+$('#cne').onclick=()=>{const g=cn&&machine(cn.id);$('#con').close();if(g)editAccess(g,true)};
 $('#cny').onclick=async()=>{const m=cn?.term;if(!m)return;let x=m.getSelection();if(!x){m.selectAll();x=m.getSelection().trimEnd();m.clearSelection()}
   try{await copyText(x,$('#con'));toast(t('con.copied'))}catch(e){toast(e.message,1)}m.focus()};
 $('#ck').onpointerdown=e=>e.preventDefault();
@@ -685,22 +691,23 @@ $('#ck').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(!k||!cn?.t
 $('#con').oncancel=e=>e.preventDefault();   /* Esc belongs to the terminal */
 $('#con').onclose=()=>{const me=cn;cn=null;me?.eye?.disconnect();me?.ws?.close();me?.term?.dispose();$('#ct').textContent='';hideTip()};
 /* who has a console: only containers and VMs need setting up */
-let ca=null;
-function accessList(){const l=S.guests.filter(g=>g.type!='docker').sort((a,b)=>a.id-b.id),h=l.map(g=>{const c=g.console;return`<div class="it">${ic("console").replace("<svg","<svg class=\"ic\"")}<div class="t"><div>${esc(g.name)}</div><div class="sub">${esc(where(g.id))} · ${esc(c?`${c.user}@${c.host||(g.ip||'').split('/')[0]} · ${t(c.auth=='key'?'con.by.key':'con.by.password')}`:t('con.none'))}</div></div><button class="b" data-acc="${g.id}" aria-label="${esc(t(c?'theme.edit':'con.setup')+' '+g.name)}">${esc(t(c?'theme.edit':'con.setup'))}</button></div>`}).join('');
+let ca=null,caOpen=false;   // caOpen: go straight to the console after saving
+function accessList(){const l=[machine(0),...S.guests.filter(g=>g.type!='docker').sort((a,b)=>a.id-b.id)],h=l.map(g=>{const c=g.console;return`<div class="it">${ic("console").replace("<svg","<svg class=\"ic\"")}<div class="t"><div>${esc(g.name)}</div><div class="sub">${esc(g.id?where(g.id):t('con.host'))} · ${esc(c?`${c.user}@${c.host||(g.ip||'').split('/')[0]} · ${t(c.auth=='key'?'con.by.key':'con.by.password')}`:t('con.none'))}</div></div><button class="b" data-acc="${g.id}" aria-label="${esc(t(c?'theme.edit':'con.setup')+' '+g.name)}">${esc(t(c?'theme.edit':'con.setup'))}</button></div>`}).join('');
   if(sig.acc!=h){const f=document.activeElement?.dataset?.acc;sig.acc=h;$('#cl').innerHTML=h;if(f)$(`[data-acc="${f}"]`)?.focus()}}
-$('#cl').onclick=async e=>{const b=e.target.closest('[data-acc]');if(!b)return;const g=S.guests.find(g=>g.id==b.dataset.acc),c=g.console;
+$('#cl').onclick=e=>{const b=e.target.closest('[data-acc]');if(b)editAccess(machine(b.dataset.acc))};
+async function editAccess(g,then=false){if(!g)return;hideTip();const c=g.console;caOpen=then;
   try{const r=await fetch('api/servidores',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));
     ca=g.id;$('#cat').textContent=t('con.title',{name:g.name});const ip=(g.ip||'').split('/')[0];$('#chost').value=c?.host||'';$('#chost').placeholder=ip;$('#chost').required=!ip;$('#cport').value=c?.port||22;$('#cuser').value=c?.user||'root';$('#cauth').value=c?.auth||'key';
-    $('#ckey').textContent=keyLine(j.key);$('#cerr').textContent='';$('#cdel').hidden=!c;$('#cauth').onchange();$('#cax').showModal()}catch(x){toast(x.message,1)}};
+    $('#ckey').textContent=keyLine(j.key);$('#cerr').textContent='';$('#cdel').hidden=!c;$('#cauth').onchange();$('#cax').showModal()}catch(x){toast(x.message,1)}}
 $('#cauth').onchange=()=>{const k=$('#cauth').value=='key';$('#ckb').hidden=!k;$('#cpw').hidden=k};$('#ccan').onclick=()=>$('#cax').close();
 $('#ccopy').onclick=async()=>{try{await copyText($('#ckey').textContent,$('#cax'));toast(t('srv.copied'))}catch{getSelection().selectAllChildren($('#ckey'))}};
-$('#cform').onsubmit=async e=>{e.preventDefault();const b=$('#csave'),g=S.guests.find(g=>g.id==ca),d={id:ca,host:$('#chost').value.trim(),port:+$('#cport').value,user:$('#cuser').value.trim(),auth:$('#cauth').value};
+$('#cform').onsubmit=async e=>{e.preventDefault();const b=$('#csave'),g=machine(ca),d={id:ca,host:$('#chost').value.trim(),port:+$('#cport').value,user:$('#cuser').value.trim(),auth:$('#cauth').value};
   b.disabled=true;b.textContent=t('srv.connecting');$('#cerr').textContent='';
   try{const r=await post('api/console',d);
     if(r.confirm){if(!await ask(t('srv.trust',{host:r.host}),t('srv.trust.text',{fp:r.confirm}),'',t('srv.trust.yes')))return;await post('api/console',{...d,fingerprint:r.confirm})}
-    $('#cax').close();await load();toast(t('con.saved',{name:g.name}))}catch(x){$('#cerr').textContent=x.message;$('#cerr').scrollIntoView({block:'nearest'})}
+    $('#cax').close();await load();if(caOpen)openConsole(d.id);else toast(t('con.saved',{name:g.name}))}catch(x){$('#cerr').textContent=x.message;$('#cerr').scrollIntoView({block:'nearest'})}
   finally{b.disabled=false;b.textContent=t('srv.connect')}};
-$('#cdel').onclick=async()=>{const g=S.guests.find(g=>g.id==ca);if(!g||!await ask(t('theme.ask',{name:t('con.title',{name:g.name})}),t('con.ask.remove'),'',t('con.remove')))return;
+$('#cdel').onclick=async()=>{const g=machine(ca);if(!g||!await ask(t('theme.ask',{name:t('con.title',{name:g.name})}),t('con.ask.remove'),'',t('con.remove')))return;
   try{await post('api/console/apagar',{id:ca});$('#cax').close();await load();toast(t('con.removed',{name:g.name}))}catch(x){toast(x.message,1)}};
 
 /* temas */

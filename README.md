@@ -9,7 +9,7 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Start, stop, and restart** the Docker containers inside LXC guests, one by one or a whole Compose project at a time. Services get the same buttons.
 - **Logs** of every container and service, in a window you can expand: newest lines first, earlier ones as you scroll up, new ones as they arrive, with copy and download.
 - **Compose files**: the YAML of each project, found through Docker's own labels and colored with your theme.
-- **Console**: a real terminal over SSH in a window you can expand, in the colors of your theme. You choose which containers and VMs have one, and whether they use the dashboard's key or a password typed each time. Remote machines use the connection they already have.
+- **Console**: a real terminal over SSH in a window you can expand, in the colors of your theme. The host and every running container and VM have the button; the first time, it asks for the SSH access, using the dashboard's key or a password typed each time. Remote machines use the connection they already have.
 - **Remote machines**, over SSH: a NAS, a cloud VM, a Mac, with or without Docker. They show the same CPU, RAM, disk, containers, and services as your guests, with the same buttons, plus the free space on every other local disk that's mounted, such as USB drives. If only one of your LXC guests can reach the machine (through a VPN, for example), the connection can go through that guest.
 - **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button.
 - **Your order**: group cards by CT, VM, and remote machine, and sort them by number or name.

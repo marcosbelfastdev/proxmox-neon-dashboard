@@ -368,7 +368,7 @@
  "con.copy": "Copiar a seleção, ou tudo",
  "con.copied": "Copiado.",
  "con.access": "Acesso à console",
- "con.access.text": "CTs e VMs com acesso SSH ganham um botão de console no cartão. As máquinas remotas já têm o botão: usam a conexão que você cadastrou.",
+ "con.access.text": "O host e todo CT e VM ligado têm um botão de console no cartão. Na primeira vez, ele pede o acesso SSH; você também pode configurar aqui. As máquinas remotas usam a conexão que você cadastrou.",
  "con.none": "sem acesso",
  "con.setup": "Configurar",
  "con.by.key": "chave",
@@ -386,5 +386,8 @@
  "set.i.consoles": "Acesso à console (sem senhas)",
  "err.console": "Confira o endereço, a porta e o usuário.",
  "err.conhost": "O painel não sabe o endereço desta máquina. Escreva-o.",
- "err.conlimit": "Já há {max} consoles abertas. Feche uma e tente de novo."
+ "err.conlimit": "Já há {max} consoles abertas. Feche uma e tente de novo.",
+ "con.first": "Configurar console",
+ "con.edit": "Editar acesso",
+ "con.host": "Host do Proxmox"
 }

@@ -960,7 +960,8 @@ def console_info(i):
 
 def console_server(c):
     """Destino do SSH. Sem endereço escrito, vale o que a máquina tem agora."""
-    g = next((g for g in state["guests"] if g["id"] == c["id"]), None)
+    # 0 é o próprio host
+    g = next((g for g in state["guests"] if g["id"] == c["id"]), None) if c["id"] else {"ip": "127.0.0.1"}
     if not g:
         raise Refuse("noserver")
     host = c["host"] or (g.get("ip") or "").split("/")[0]
@@ -970,7 +971,7 @@ def console_server(c):
 
 
 def console_action(path, d):
-    """Liga, altera ou tira a console de um CT ou VM."""
+    """Liga, altera ou tira a console de um CT, de uma VM ou do host (id 0)."""
     global consoles
     i = d.get("id")
     if type(i) is not int or (path.endswith("/apagar") and i not in consoles):
@@ -1196,7 +1197,7 @@ def restore_settings(d):
     hosts = {x["id"]: {"id": x["id"], **clean_server(x, "setfile"), "key": x["key"]} for x in hosts}
     access = d.get("consoles", [])
     if not isinstance(access, list) or len(access) > 1000 or not all(
-            isinstance(x, dict) and type(x.get("id")) is int and 0 < x["id"] < EXT
+            isinstance(x, dict) and type(x.get("id")) is int and 0 <= x["id"] < EXT
             and isinstance(x.get("key"), str) and KEY_RE.fullmatch(x["key"]) for x in access):
         raise Refuse("setfile")
     access = {x["id"]: {"id": x["id"], **clean_console(x, "setfile"), "key": x["key"]} for x in access}
@@ -1738,6 +1739,7 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 out = {**state, "reserved": dict(reserved)}
             out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"])} for g in out["guests"] + server_cards()]
+            out["node"] = {**out["node"], "console": console_info(0)}
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"]], "job": jobs.get(s["id"])} for s in stacks]
