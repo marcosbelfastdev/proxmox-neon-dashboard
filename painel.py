@@ -4,6 +4,7 @@
 Login pelos realms que o próprio Proxmox informa (PAM, PVE, LDAP, AD, OpenID...). Só entra quem
 tem permissão de administrar as VMs. Também lê e comanda servidores Docker de fora, por SSH. Config por variáveis de ambiente (ver README). Só biblioteca padrão.
 """
+import calendar
 import base64, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, shlex, ssl, subprocess, sys, threading, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -1184,6 +1185,69 @@ def service_action(vmid, name, action):
     inspect(vmid)
 
 
+LOG_MAX, LOG_BYTES = 16000, 2000000   # o que uma leitura pode trazer
+# $1 = docker ou service; $2 = nome; $3 = quantas linhas do fim; $4 = limite em bytes
+READ_LOG = r"""
+cut() { tail -c "$4" | tail -n "$3" | tr '\r' '\036'; }   # o Python trocaria \r por quebra de linha
+if [ "$1" = docker ]; then docker logs --timestamps --tail "$3" "$2" 2>&1 | cut "$@"; exit; fi
+if command -v journalctl >/dev/null 2>&1; then
+  j="journalctl -u $2.service -n $3 -o short-unix --no-pager -q"
+  if [ "$(id -u)" != 0 ] && sudo -n true 2>/dev/null; then j="sudo -n $j"; fi
+  $j 2>&1 | cut "$@"; exit
+fi
+command -v launchctl >/dev/null 2>&1 || { echo NOLOG; exit; }
+f=$(launchctl print "gui/$(id -u)/$2" 2>/dev/null | sed -n 's/^[[:space:]]*std\(out\|err\) path = //p' | sort -u)
+[ -n "$f" ] || for p in "$HOME/Library/LaunchAgents/$2.plist" "/Library/LaunchAgents/$2.plist"; do
+  [ -f "$p" ] && f=$(for k in StandardOutPath StandardErrorPath; do plutil -extract $k raw "$p" 2>/dev/null; done | grep '^/' | sort -u) && break; done
+n=0
+while IFS= read -r p; do [ -f "$p" ] && { n=1; cut "$@" < "$p"; }; done <<EOF
+$f
+EOF
+[ $n = 1 ] || echo NOLOG
+"""
+ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])|[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def log_line(kind, l):
+    """[hora em segundos ou None, texto]"""
+    t = None
+    if kind == "docker":
+        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z ?(.*)", l)
+        if m:
+            t, l = calendar.timegm(time.strptime(m[1], "%Y-%m-%dT%H:%M:%S")) + float(m[2] or 0), m[3]
+    else:
+        m = re.match(r"(\d{9,11}\.\d+) \S+ (.*)", l)   # journalctl -o short-unix: hora, máquina, texto
+        if m:
+            t, l = float(m[1]), m[2]
+    l = l.rstrip("\x1e").rsplit("\x1e", 1)[-1]   # barra de progresso: vale só o último estado
+    return [t, ANSI.sub("", l)[:4000]]
+
+
+def read_log(vmid, kind, name, n):
+    """As últimas `n` linhas de um container ou serviço que o painel conhece."""
+    known = {i["name"] for i in inner.get(vmid, {}).get("items", []) if i["kind"] == kind} | {
+        i["name"] for s in stacks for i in s["items"] if i["kind"] == kind and i["vmid"] == vmid}
+    if vmid not in inner or name not in known or not (NAME_RE if kind == "docker" else UNIT_RE).fullmatch(name):
+        raise Refuse("nocontainer" if kind == "docker" else "noservice")
+    n = min(max(n, 1), LOG_MAX)
+    r = run(vmid, "sh", "-c", READ_LOG, "sh", kind, name, str(n), str(LOG_BYTES), timeout=25)
+    if r.stdout.strip() == "NOLOG":
+        raise Refuse("nolog")
+    if r.returncode:
+        raise Refuse("item", detail=(r.stderr.strip() or str(r.returncode))[:300])
+    raw = r.stdout.split("\n")
+    if raw and not raw[-1]:
+        raw.pop()
+    lines = [log_line(kind, l) for l in raw]
+    if kind == "docker":   # saída normal e de erro chegam juntas, nem sempre na ordem
+        last = 0
+        for x in lines:
+            last = x[0] or last
+            x.append(last)
+        lines = [x[:2] for x in sorted(lines, key=lambda x: x[2])]
+    return {"lines": lines, "more": len(raw) >= n and n < LOG_MAX and len(r.stdout.encode()) < LOG_BYTES * .95}
+
+
 def project_action(vmid, name, action):
     """Projeto do Compose inteiro. Reiniciar só mexe nos que estão ligados: os parados continuam parados."""
     if not NAME_RE.match(name) or name not in {i["group"] for i in inner.get(vmid, {}).get("items", []) if i["kind"] == "docker"}:
@@ -1377,6 +1441,23 @@ class H(BaseHTTPRequestHandler):
                 return self.send(409, e.out)
             except subprocess.TimeoutExpired:
                 return self.send(504, {"error": "innertimeout"})
+        if path == "/api/log":
+            if not logged:
+                return self.send(401, {"error": "session"})
+            q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            try:
+                vmid, n = int(q["vmid"]), int(q["n"])
+                if q["kind"] not in ("docker", "service"):
+                    raise ValueError
+                name = q["name"]
+            except (KeyError, ValueError):
+                return self.send(400, {"error": "invalid"})
+            try:
+                return self.send(200, read_log(vmid, q["kind"], name, n))
+            except Refuse as e:
+                return self.send(409, e.out)
+            except subprocess.TimeoutExpired:
+                return self.send(504, {"error": "timeout"})
         f = WEB / (("index.html" if logged else "login.html") if path == "/" else path.lstrip("/"))
         if f.parent != WEB or not f.is_file() or (path != "/" and f.suffix == ".html"):
             return self.send(404, {"error": "notfound"})

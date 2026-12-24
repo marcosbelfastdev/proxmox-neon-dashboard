@@ -7,6 +7,7 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Live view** of CPU, RAM, disks, network, temperature, and fan, for the host and for each VM and container.
 - **Power buttons that match the state**: VMs can shut down, restart, suspend, hibernate, resume, or be forced to stop; LXC containers can start, stop, and restart. Buttons that make no sense right now aren't shown.
 - **Start, stop, and restart** the Docker containers inside LXC guests, one by one or a whole Compose project at a time. Services get the same buttons.
+- **Logs** of every container and service, in a window you can expand: newest lines first, earlier ones as you scroll up, new ones as they arrive, with copy and download.
 - **Remote machines**, over SSH: a NAS, a cloud VM, a Mac, with or without Docker. They show the same CPU, RAM, disk, containers, and services as your guests, with the same buttons, plus the free space on every other local disk that's mounted, such as USB drives. If only one of your LXC guests can reach the machine (through a VPN, for example), the connection can go through that guest.
 - **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button.
 - **Your order**: group cards by CT, VM, and remote machine, and sort them by number or name.
