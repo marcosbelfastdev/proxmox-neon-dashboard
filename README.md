@@ -23,7 +23,7 @@ Open the shell of your Proxmox VE host (in the Proxmox web page: your node, then
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/marcosbelfastdev/proxmox-neon-dashboard/main/install.sh)"
 ```
 
-It asks for the language, the address, and the port, and suggests an answer for each one. At the end it shows the link to open. The browser warns about the certificate if your Proxmox still uses its self-signed one.
+It shows menus for the language, the address, and the port, with an answer already suggested, and asks before it changes anything. In a terminal without `whiptail`, or with `TEXT=1`, it asks in plain text. At the end it shows the link to open. The browser warns about the certificate if your Proxmox still uses its self-signed one.
 
 **To update or remove it**, paste the same line again and choose.
 
@@ -72,7 +72,7 @@ Everything you customize is in `/var/lib/painel-pve/ajustes`. Back up that folde
 
 ## Uninstall
 
-Paste the install line again and choose to remove it. Your settings and the dashboard's SSH key stay in `/var/lib/painel-pve` until you delete that folder.
+Paste the install line again and choose to remove it. It asks whether to delete your settings too. If you keep them, they stay in `/var/lib/painel-pve`, with the options from `/etc/painel-pve.env` (without the API token), and a new install uses them.
 
 ## Notes
 
