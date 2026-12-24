@@ -1248,6 +1248,47 @@ def read_log(vmid, kind, name, n):
     return {"lines": lines, "more": len(raw) >= n and n < LOG_MAX and len(r.stdout.encode()) < LOG_BYTES * .95}
 
 
+# $1 = arquivo; $2 = limite em bytes. Se ele não está na máquina, procura nos containers que têm um volume nesse
+# caminho: gerenciadores como o Portainer guardam o Compose dentro do próprio volume.
+READ_COMPOSE = r"""
+if [ -f "$1" ]; then
+  if [ -r "$1" ]; then head -c "$2" "$1"; else sudo -n head -c "$2" "$1"; fi; exit
+fi
+docker ps -aq | while read -r c; do
+  docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$c" | while IFS= read -r d; do
+    case "$d" in ""|/) continue;; esac
+    case "$1" in "$d"/*) docker cp -L "$c:$1" - 2>/dev/null | tar -xOf - 2>/dev/null | head -c "$2";; esac
+  done
+done | head -c "$2"
+"""
+COMPOSE_BYTES = 500000
+
+
+def read_compose(vmid, name):
+    """Os arquivos do Compose de um projeto, no caminho que o próprio Docker guarda nos containers dele."""
+    if not NAME_RE.fullmatch(name) or name not in {i.get("group") for i in inner.get(vmid, {}).get("items", []) if i["kind"] == "docker"}:
+        raise Refuse("noproject")
+    r = run(vmid, "docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={name}", "--format",
+            '{{.Label "com.docker.compose.project.working_dir"}}|{{.Label "com.docker.compose.project.config_files"}}')
+    if r.returncode:
+        raise Refuse("docker", detail=(r.stderr.strip() or "?")[:300])
+    paths = []
+    for l in r.stdout.splitlines():
+        base, _, files = l.partition("|")
+        for f in files.split(","):
+            f = os.path.normpath(os.path.join(base or "/", f.strip())) if f.strip() else ""
+            if f.startswith("/") and f.lower().endswith((".yml", ".yaml")) and f not in paths:
+                paths.append(f)
+    out = []
+    for f in paths[:10]:
+        text = run(vmid, "sh", "-c", READ_COMPOSE, "sh", f, str(COMPOSE_BYTES)).stdout
+        if text.strip():
+            out.append({"path": f, "text": text})
+    if not out:
+        raise Refuse("nocompose", path=", ".join(paths) or "?")
+    return {"files": out, "missing": [f for f in paths if f not in {x["path"] for x in out}]}
+
+
 def project_action(vmid, name, action):
     """Projeto do Compose inteiro. Reiniciar só mexe nos que estão ligados: os parados continuam parados."""
     if not NAME_RE.match(name) or name not in {i["group"] for i in inner.get(vmid, {}).get("items", []) if i["kind"] == "docker"}:
@@ -1441,6 +1482,18 @@ class H(BaseHTTPRequestHandler):
                 return self.send(409, e.out)
             except subprocess.TimeoutExpired:
                 return self.send(504, {"error": "innertimeout"})
+        if path == "/api/compose":
+            if not logged:
+                return self.send(401, {"error": "session"})
+            q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            if not re.fullmatch(r"\d{1,10}", q.get("vmid", "")):
+                return self.send(400, {"error": "invalid"})
+            try:
+                return self.send(200, read_compose(int(q["vmid"]), q.get("project", "")))
+            except Refuse as e:
+                return self.send(409, e.out)
+            except subprocess.TimeoutExpired:
+                return self.send(504, {"error": "timeout"})
         if path == "/api/log":
             if not logged:
                 return self.send(401, {"error": "session"})

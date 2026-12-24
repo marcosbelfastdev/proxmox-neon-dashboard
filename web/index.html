@@ -97,10 +97,10 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .pwr{display:flex;align-items:center;flex:none}.head:has(.pwr){flex-wrap:wrap}.head:has(.pwr) .tog{flex:1 1 auto;max-width:100%}
 .ctl{display:flex;flex:none}
 /* icon buttons: just the drawing, no box; the clickable area is larger than the icon */
-.pwr button.b,.it .ctl button.b,.cpjh .ctl button.b,.it button.more,.sec button.b,.lgh button.b{display:grid;place-items:center;width:34px;min-height:36px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}.cpjh .ctl button.b{color:var(--gdim)}
-:is(.pwr,.it .ctl,.cpjh .ctl) button.b:hover:not(:disabled),.it button.more:hover,.sec button.b:hover,.lgh button.b:hover{color:var(--ink);background:none;border-color:transparent;box-shadow:none}
+.pwr button.b,.it .ctl button.b,.cpjh .ctl button.b,.it button.more,.cpjh button.more,.sec button.b,.lgh button.b{display:grid;place-items:center;width:34px;min-height:36px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}.cpjh :is(.ctl,.more).b,.cpjh .ctl button.b{color:var(--gdim)}
+:is(.pwr,.it .ctl,.cpjh .ctl) button.b:hover:not(:disabled),.it button.more:hover,.cpjh button.more:hover,.sec button.b:hover,.lgh button.b:hover{color:var(--ink);background:none;border-color:transparent;box-shadow:none}
 :is(.pwr,.it .ctl,.cpjh .ctl) button.b:disabled{opacity:.28}
-.pwr svg,.ctl svg,.sec button svg,.it button.more svg,.lgh svg,.ic{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.pwr svg{width:20px;height:20px}.ctl svg,.sec button svg,.it button.more svg{width:18px;height:18px}.lgh svg{width:20px;height:20px}
+.pwr svg,.ctl svg,.sec button svg,.it button.more svg,.cpjh button.more svg,.lgh svg,.ic{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.pwr svg{width:20px;height:20px}.ctl svg,.sec button svg,.it button.more svg,.cpjh button.more svg{width:18px;height:18px}.lgh svg{width:20px;height:20px}
 .cpjs{columns:360px;column-gap:18px}.body{grid-template-columns:minmax(0,1fr)}.body>div{min-width:0}
 .cpj{break-inside:avoid;margin:0 0 12px;border:1px solid var(--rule);border-radius:10px;min-width:0;overflow:hidden}
 .cpj .items{grid-template-columns:minmax(0,1fr);padding:0 11px 2px;border-top:1px solid var(--rule)}.cpj .it:last-child{border-bottom:0}.cpj .it .ic{display:none}
@@ -113,6 +113,9 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 #log[open]{display:flex;flex-direction:column;width:min(980px,calc(100vw - 28px));max-width:none;height:min(620px,calc(100dvh - 28px));padding:14px 16px 16px;overflow:hidden}#log.big{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:none}
 .lgh{display:flex;align-items:center;gap:2px;margin-bottom:10px}.lgh .t{flex:1;min-width:0}.lgh h3{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media(max-width:640px){.lgh{flex-wrap:wrap;justify-content:flex-end}.lgh .t{flex:1 0 100%}}.lgh button.b:disabled{opacity:.28}.lgh button[hidden]{display:none!important}
 #lg{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--sunk);font:400 12.5px/1.5 JB,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#lg time{color:var(--dim);margin-right:10px}#lg p{margin:0;color:var(--dim)}#lg:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
+#lg.y{white-space:pre;overflow-wrap:normal;tab-size:2;padding-left:0}.y .f{position:sticky;left:0;width:fit-content;padding:0 10px 6px;color:var(--ydim);white-space:normal;overflow-wrap:anywhere}.yf{counter-reset:l;width:max-content;min-width:100%}.yf+.yf{margin-top:16px}.y p{padding:0 10px}
+.y .l{counter-increment:l}.y .l::before{content:counter(l);display:inline-block;width:3.2em;margin-right:12px;padding-right:8px;text-align:right;color:var(--ydim);opacity:.65;border-right:1px solid var(--rule);user-select:none;-webkit-user-select:none}
+.yk{color:var(--ykey)}.ys{color:var(--ystr)}.yn{color:var(--ynum)}.yv{color:var(--yvar)}.yc{color:var(--ydim);font-style:italic}.yp{color:var(--ydim)}
 .lo{margin:4px 0 2px}
 .more{min-width:34px;padding:3px 8px!important}
 /* fixed: .card is relative, which would pin the menu to the page instead of the visible area */
@@ -345,7 +348,7 @@ const icon=k=>`<svg class="ic ${k}" viewBox="0 0 24 24" role="img" aria-label="$
 const menuBtn=(id,i)=>`<button class="b more" data-menu data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}" aria-haspopup="menu" data-tip="${esc(t('tip.menu'))}" aria-label="${esc(t('stack.menu',{name:i.name}))}">⋯</button>`;
 /* start, stop and restart: only the ones that make sense right now */
 const ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[k]}"/></svg>`;
-const CTL={copy:'M9.7 8h9.6A1.7 1.7 0 0 1 21 9.7v9.6a1.7 1.7 0 0 1-1.7 1.7H9.7A1.7 1.7 0 0 1 8 19.3V9.7A1.7 1.7 0 0 1 9.7 8M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4',save:'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12',edit:'M4 20h4L18.5 9.5a2.83 2.83 0 0 0-4-4L4 16zM13.5 6.5l4 4',log:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M9 9h1M9 13h6M9 17h6',grow:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',shrink:'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',close:'M6 6l12 12M18 6 6 18',down:'M12 5v14M6 13l6 6 6-6',choose:'M3.5 5.5 5 7l2.5-2.5M3.5 11.5 5 13l2.5-2.5M3.5 17.5 5 19l2.5-2.5M11 6h9M11 12h9M11 18h9',start:'M7 4.5v15L19.5 12z',stop:'M6 6h12v12H6z',restart:'M19.933 13.041a8 8 0 1 1-9.925-8.788c3.899-1 7.935 1.007 9.425 4.747M20 4v5h-5'};
+const CTL={yaml:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5',copy:'M9.7 8h9.6A1.7 1.7 0 0 1 21 9.7v9.6a1.7 1.7 0 0 1-1.7 1.7H9.7A1.7 1.7 0 0 1 8 19.3V9.7A1.7 1.7 0 0 1 9.7 8M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4',save:'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12',edit:'M4 20h4L18.5 9.5a2.83 2.83 0 0 0-4-4L4 16zM13.5 6.5l4 4',log:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M9 9h1M9 13h6M9 17h6',grow:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',shrink:'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',close:'M6 6l12 12M18 6 6 18',down:'M12 5v14M6 13l6 6 6-6',choose:'M3.5 5.5 5 7l2.5-2.5M3.5 11.5 5 13l2.5-2.5M3.5 17.5 5 19l2.5-2.5M11 6h9M11 12h9M11 18h9',start:'M7 4.5v15L19.5 12z',stop:'M6 6h12v12H6z',restart:'M19.933 13.041a8 8 0 1 1-9.925-8.788c3.899-1 7.935 1.007 9.425 4.747M20 4v5h-5'};
 const isLive=i=>i.on||i.st=='restarting'||i.st=='activating'||i.health=='paused';
 /* power buttons of a guest: only the ones that make sense in its current state */
 Object.assign(CTL,{resume:CTL.start,reboot:CTL.restart,shutdown:'M7 6a7.75 7.75 0 1 0 10 0M12 4v8',suspend:'M9 5v14M15 5v14',hibernate:'M12 3h.393a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z'});
@@ -361,17 +364,18 @@ function power(g){
     return`<button class="b" data-p="${a}" data-id="${g.id}" ${lk&&!d?'disabled':''} data-tip="${esc(ptip(g,a))}" aria-label="${x} ${esc(g.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[i]}"/></svg></button>`}).join('')}
 function ctl(id,name,can,b,key='c'){
   return`<div class="ctl">${['start','stop','restart'].filter(a=>can[a=='start'?0:1]).map(a=>{const x=esc(t(`action.c${a}`));return`<button class="b" data-${key}="${esc(name)}" data-id="${id}" data-a="${a}" data-tip="${x}" aria-label="${x} ${esc(name)}" ${b?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[a]}"/></svg></button>`}).join('')}</div>`}
+const ymlBtn=(id,p)=>`<button class="b more" data-yml="${esc(p)}" data-id="${id}" data-tip="${esc(t('yaml.open'))}" aria-haspopup="dialog" aria-label="${esc(t('yaml.title',{name:p}))}">${ic('yaml')}</button>`;
 const bkey=(id,k,n)=>id+(k=='service'?'/%':'/')+n;
-function itemRow(id,i,where){const c=!['gone','guestoff','reading','missing'].includes(i.st),b=busy.has(bkey(id,i.kind,i.name))||!!i.group&&busy.has(id+'/~'+i.group);
-  return`<div class="it" data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}">${icon(i.kind)}<i class="dot ${i.bad?'bad':i.on?'on':''}"></i><div class="t"><div title="${esc(i.image||i.name)}">${esc(i.name)}</div><div class="sub">${esc([where,b?t('action.wait'):svcStatus(i)].filter(Boolean).join(' · '))}</div></div>${c?ctl(id,i.name,[!isLive(i),isLive(i)],b)+`<button class="b more" data-log="${i.kind}" data-id="${id}" data-n="${esc(i.name)}" data-tip="${esc(t('log.open'))}" aria-haspopup="dialog" aria-label="${esc(t('log.title',{name:i.name}))}">${ic('log')}</button>`:''}${menuBtn(id,i)}</div>`}
+function itemRow(id,i,where,inGroup){const c=!['gone','guestoff','reading','missing'].includes(i.st),b=busy.has(bkey(id,i.kind,i.name))||!!i.group&&busy.has(id+'/~'+i.group);
+  return`<div class="it" data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}">${icon(i.kind)}<i class="dot ${i.bad?'bad':i.on?'on':''}"></i><div class="t"><div title="${esc(i.image||i.name)}">${esc(i.name)}</div><div class="sub">${esc([where,b?t('action.wait'):svcStatus(i)].filter(Boolean).join(' · '))}</div></div>${c?ctl(id,i.name,[!isLive(i),isLive(i)],b)+`<button class="b more" data-log="${i.kind}" data-id="${id}" data-n="${esc(i.name)}" data-tip="${esc(t('log.open'))}" aria-haspopup="dialog" aria-label="${esc(t('log.title',{name:i.name}))}">${ic('log')}</button>`+(i.group&&!inGroup?ymlBtn(id,i.group):''):''}${menuBtn(id,i)}</div>`}
 /* containers of the same Compose project stay together, with the same buttons for the whole project */
 const members=(g,p)=>g.inner.items.filter(i=>i.kind=='docker'&&i.group==p);
 function dockers(g,l){
-  const by=Map.groupBy(l,i=>i.group||''),row=i=>itemRow(g.id,i),multi=[...by].filter(([p,m])=>p&&m.length>1).sort((a,b)=>b[1].some(isLive)-a[1].some(isLive)||a[0].localeCompare(b[0]));
+  const by=Map.groupBy(l,i=>i.group||''),row=(i,g1)=>itemRow(g.id,i,'',g1),multi=[...by].filter(([p,m])=>p&&m.length>1).sort((a,b)=>b[1].some(isLive)-a[1].some(isLive)||a[0].localeCompare(b[0]));
   const loose=l.filter(i=>!multi.some(([p])=>p==i.group));
   return(multi.length?`<div class="cpjs">${multi.map(([p,m])=>{const on=m.filter(isLive).length,b=busy.has(g.id+'/~'+p),open=!shutP.has(g.id+'/'+p);
-    return`<div class="cpj" role="group" aria-label="${esc(t('compose.label',{name:p}))}"><div class="cpjh"><button class="tog gt" aria-expanded="${open}" data-gt="${esc(p)}" data-id="${g.id}"><i class="chev"></i>${icon('compose')}<i class="dot ${m.some(i=>i.bad)?'bad':on==m.length?'on':on?'part':''}"></i><div class="t"><h5 title="${esc(p)}">${esc(p)}</h5><div class="sub">${esc(b?t('action.wait'):t('compose.count',{on,n:m.length}))}</div></div></button>${ctl(g.id,p,[on<m.length,on>0],b||m.some(i=>busy.has(g.id+'/'+i.name)),'g')}</div>${open?`<div class="items">${m.map(row).join('')}</div>`:''}</div>`}).join('')}</div>`:'')
-    +(loose.length?(multi.length?`<p class="note lo">${esc(t('compose.loose'))}</p>`:'')+`<div class="items">${loose.map(row).join('')}</div>`:'')}
+    return`<div class="cpj" role="group" aria-label="${esc(t('compose.label',{name:p}))}"><div class="cpjh"><button class="tog gt" aria-expanded="${open}" data-gt="${esc(p)}" data-id="${g.id}"><i class="chev"></i>${icon('compose')}<i class="dot ${m.some(i=>i.bad)?'bad':on==m.length?'on':on?'part':''}"></i><div class="t"><h5 title="${esc(p)}">${esc(p)}</h5><div class="sub">${esc(b?t('action.wait'):t('compose.count',{on,n:m.length}))}</div></div></button>${ctl(g.id,p,[on<m.length,on>0],b||m.some(i=>busy.has(g.id+'/'+i.name)),'g')}${ymlBtn(g.id,p)}</div>${open?`<div class="items">${m.map(i=>row(i,1)).join('')}</div>`:''}</div>`}).join('')}</div>`:'')
+    +(loose.length?(multi.length?`<p class="note lo">${esc(t('compose.loose'))}</p>`:'')+`<div class="items">${loose.map(i=>row(i)).join('')}</div>`:'')}
 function items(g){
   const n=g.inner; if(g.type=='qemu')return'';
   if(!n)return`<p class="note">${esc(t('svc.reading'))}</p>`;
@@ -403,7 +407,7 @@ function guests(){
     el.className=`card ${sig[id]?'calm':''} ${on?hot?'hot':'':'off'} ${on&&open&&cnt>12?'wide':''}`;
     const k=JSON.stringify([on,open,doing.get(g.id),g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
     if(sig[id]!=k){el.classList.toggle('calm',!!sig[id]);sig[id]=k;
-      const f=document.activeElement,fk=el.contains(f)?(f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
+      const f=document.activeElement,fk=el.contains(f)?(f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.yml?`[data-yml="${CSS.escape(f.dataset.yml)}"]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
       el.innerHTML=`<div class="head"><button class="tog" aria-expanded="${open}" data-tog="${g.id}"><i class="chev"></i><i class="dot ${g.paused?'hold':on?'on':''}"></i><h3>${esc(g.name)}</h3><span class="sub">${ext?esc(t('srv.tag')):`${T} ${g.id}`}</span></button>
         ${ext?`<button class="b" data-srv="${g.id}">${esc(t('theme.edit'))}</button>`:`<div class="pwr">${power(g)}</div>`}</div>`+
       (!open?'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'))}${ring('RAM',0,t('host.ram'))}</div>`}${barH('d',t('guest.disk'))}${g.volumes?.length?`<div class="vols"><h4>${esc(t('guest.volumes'))} <span>${nf(g.volumes.length,0)}</span></h4>${g.volumes.map(v=>barH('v:'+v.name,v.name)).join('')}</div>`:''}<div class="meta" style="margin-top:12px"></div></div><div>${items(g)}</div></div>`
@@ -450,6 +454,7 @@ async function post(url,body){
 for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   if('menu'in b.dataset){const r=b.getBoundingClientRect();return openMenu(b.dataset,r.right,r.bottom+4)}
+  if(b.dataset.yml)return openYaml(+b.dataset.id,b.dataset.yml);
   if(b.dataset.log)return openLog(+b.dataset.id,b.dataset.log,b.dataset.n);
   if(b.dataset.s)return stackDo(b.dataset.s,b.dataset.sid);
   if(b.dataset.srv)return editServer(S.guests.find(g=>g.id==b.dataset.srv));
@@ -482,7 +487,7 @@ $('#bx').onclick=async()=>{try{await post('api/sair',{})}catch(x){return toast(x
 /* logs: opens on the newest lines, older ones come in while scrolling up, new ones while the view is at the end */
 let lg=null;const LG=$('#lg'),atEnd=()=>LG.scrollHeight-LG.scrollTop-LG.clientHeight<30;
 const stamp=s=>{const d=new Date(s*1000),day=d.toDateString()!=new Date().toDateString()?d.toLocaleDateString(I.lang,{day:'2-digit',month:'2-digit'})+' ':'';return`<time datetime="${d.toISOString()}">${esc(day+d.toLocaleTimeString(I.lang))}</time>`};
-function logHead(){$('#lgd').hidden=atEnd();$('#lgs').textContent=lg.err?'':lg.lines?t(lg.busy>1?'log.older':atEnd()?'log.live':'log.paused',{n:nf(lg.lines.length,0)}):''}
+function logHead(){if(lg.yaml)return;$('#lgd').hidden=atEnd();$('#lgs').textContent=lg.err?'':lg.lines?t(lg.busy>1?'log.older':atEnd()?'log.live':'log.paused',{n:nf(lg.lines.length,0)}):''}
 async function readLog(n){const me=lg;if(me.busy)return;const end=atEnd()||!me.lines,first=!me.lines,older=n>me.n;me.busy=older?2:1;if(!first)logHead();
   try{const r=await fetch('api/log?'+new URLSearchParams({vmid:me.id,kind:me.kind,name:me.name,n}),{cache:'no-store'}),j=await r.json();if(lg!=me)return;if(!r.ok)throw Error(errText(j));
     const k=j.lines.length+JSON.stringify(j.lines.at(-1)||0)+JSON.stringify(j.lines[0]||0);me.n=n;me.more=j.more;me.err=0;
@@ -491,18 +496,49 @@ async function readLog(n){const me=lg;if(me.busy)return;const end=atEnd()||!me.l
   finally{me.busy=0;if(lg==me)logHead()}
   if(!me.err)olderLog()}
 function olderLog(){if(lg?.lines&&lg.more&&!lg.busy&&LG.scrollTop<120)readLog(Math.min(lg.n*3,16000))}
-function openLog(id,kind,name){lg={id,kind,name,n:200,busy:0};const me=lg,g=S.guests.find(g=>g.id==id);$('#lgt').textContent=t('log.title',{name})+' · '+(id>=1e9?where(id):where(id,g?.name));
-  for(const[b,k,x]of[['#lgd','down','log.end'],['#lgy','copy','log.copy'],['#lgw','save','log.save'],['#lgc','close','theme.close']]){$(b).innerHTML=ic(k);$(b).dataset.tip=t(x);$(b).setAttribute('aria-label',t(x))}
+function logButtons(copy,save){for(const[b,k,x]of[['#lgd','down','log.end'],['#lgy','copy',copy],['#lgw','save',save],['#lgc','close','theme.close']]){$(b).innerHTML=ic(k);$(b).dataset.tip=t(x);$(b).setAttribute('aria-label',t(x))}}
+/* Compose file: the same window as the logs, with the YAML colored */
+async function openYaml(id,name){const me=lg={yaml:1,id,name},g=S.guests.find(g=>g.id==id);$('#lgt').textContent=t('yaml.title',{name})+' · '+(id>=1e9?where(id):where(id,g?.name));logButtons('yaml.copy','yaml.save');
+  LG.className='y';LG.setAttribute('role','region');LG.setAttribute('aria-labelledby','lgt');logSize(localStorage.getItem('log')=='1');LG.innerHTML=`<p>${esc(t('yaml.reading'))}</p>`;$('#lgs').textContent='';$('#lgd').hidden=true;$('#log').showModal();LG.focus();LG.scrollTop=0;
+  try{const r=await fetch('api/compose?'+new URLSearchParams({vmid:id,project:name}),{cache:'no-store'}),j=await r.json();if(lg!=me)return;if(!r.ok)throw Error(errText(j));
+    const many=j.files.length>1;me.text=j.files.map(f=>(many?`# ${f.path}\n`:'')+f.text.replace(/\n*$/,'\n')).join('\n---\n');$('#lgs').textContent=many?t('yaml.files',{n:nf(j.files.length,0)}):j.files[0].path;
+    LG.innerHTML=j.files.map(f=>`<div class="yf">${many?`<div class="f">${esc(f.path)}</div>`:''}${yamlHTML(f.text)}</div>`).join('')+j.missing.map(p=>`<p>${esc(t('yaml.missing',{path:p}))}</p>`).join('');LG.scrollTop=0}
+  catch(x){if(lg==me)LG.innerHTML=`<p style="white-space:normal">${esc(x.message)}</p>`}}
+/* small YAML highlighter: keys, strings, numbers and booleans, ${variables}, anchors and tags, block text, comments */
+function yamlHTML(src){let block=-1,quote='',flow=0;
+  const span=(c,x)=>x?`<span class="${c}">${esc(x)}</span>`:'',vars=(c,x)=>x.split(/(\$\$|\$\{[^}]*\}|\$[A-Za-z_]\w*)/).map((p,i)=>i%2&&p!='$$'?span('yv',p):c?span(c,p):esc(p)).join('');
+  const endQuote=(l,i,q)=>{for(;i<l.length;i++){if(q=='"'&&l[i]=='\\')i++;else if(l[i]==q){if(q=="'"&&l[i+1]==q)i++;else return i+1}}return-1};
+  return src.replace(/\r/g,'').replace(/\n+$/,'').split('\n').map(l=>{let o='',i=0,start=true,col=l.search(/\S/);
+    if(block>=0){if(col<0||col>block)return`<div class="l">${vars('ys',l)||' '}</div>`;block=-1}
+    if(quote){const e=endQuote(l,0,quote);if(e<0)return`<div class="l">${vars('ys',l)||' '}</div>`;o=vars('ys',l.slice(0,e));i=e;quote='';start=false}
+    else if(/^(---|\.\.\.)(\s|$)/.test(l)){o=span('yp',l.slice(0,3));i=3}
+    while(i<l.length){const r=l.slice(i),c=r[0];let m;
+      if(m=r.match(/^\s+/)){o+=m[0];i+=m[0].length;continue}
+      if(c=='#'&&(!i||/\s/.test(l[i-1]))){o+=span('yc',r);break}
+      if(start&&/^-(\s|$)/.test(r)){col=i;o+=span('yp','-');i++;continue}
+      if((start||flow)&&(m=r.match(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#&*!|>'"%@`{}[\],][^#{}[\],]*?)(\s*:)(?=\s|$)/))){if(start)col=i;o+=span('yk',m[1])+span('yp',m[2]);i+=m[0].length;start=false;continue}
+      if(c=='"'||c=="'"){const e=endQuote(l,i+1,c);if(e<0){quote=c;o+=vars('ys',r);break}o+=vars('ys',l.slice(i,e));i=e;start=false;continue}
+      if(!flow&&(m=r.match(/^([|>][-+\d]*)\s*(#.*)?$/))){block=Math.max(col,0);if(start&&!i)block=-1;o+=span('yp',m[1])+(m[2]?' '+span('yc',m[2]):'');break}
+      if(m=r.match(/^([&*][^\s,[\]{}]+|![^\s,[\]{}]*)/)){o+=span('yn',m[0]);i+=m[0].length;continue}
+      if('[{'.includes(c)){flow++;o+=span('yp',c);i++;start=false;continue}
+      if(flow&&']},'.includes(c)){if(c!=',')flow--;o+=span('yp',c);i++;continue}
+      m=r.match(flow?/^(?:\$\{[^}]*\}|(?!\s#)[^,[\]{}])+/:/^(?:(?!\s#).)+/);const x=m?m[0]:c,z=x.trimEnd();
+      o+=/^(true|false|yes|no|on|off|null|~|[-+]?(\d[\d_]*)(\.\d+)?(e[-+]?\d+)?|0x[\da-f]+)$/i.test(z)?span('yn',z):vars('',z);o+=x.slice(z.length);i+=x.length;start=false}
+    return`<div class="l">${o||' '}</div>`}).join('')}
+function openLog(id,kind,name){LG.className='';LG.setAttribute('role','log');lg={id,kind,name,n:200,busy:0};const me=lg,g=S.guests.find(g=>g.id==id);$('#lgt').textContent=t('log.title',{name})+' · '+(id>=1e9?where(id):where(id,g?.name));
+  logButtons('log.copy','log.save');
   logSize(localStorage.getItem('log')=='1');LG.innerHTML=`<p>${esc(t('log.reading'))}</p>`;$('#lgs').textContent='';$('#lgd').hidden=true;$('#log').showModal();LG.focus();readLog(200);
   (async()=>{while(lg==me){await new Promise(r=>setTimeout(r,3000));if(lg==me&&!document.hidden&&!me.busy&&!(me.err&&!me.lines)&&atEnd()&&!String(getSelection()))await readLog(me.n)}})()}
-function logSize(big){const end=atEnd(),x=t(big?'log.shrink':'log.grow'),b=$('#lgx');$('#log').classList.toggle('big',big);b.innerHTML=ic(big?'shrink':'grow');b.dataset.tip=x;b.setAttribute('aria-label',x);b.setAttribute('aria-pressed',big);localStorage.setItem('log',big?'1':'');if(end)LG.scrollTop=LG.scrollHeight}
+function logSize(big){const end=atEnd(),x=t(big?'log.shrink':'log.grow'),b=$('#lgx');$('#log').classList.toggle('big',big);b.innerHTML=ic(big?'shrink':'grow');b.dataset.tip=x;b.setAttribute('aria-label',x);b.setAttribute('aria-pressed',big);localStorage.setItem('log',big?'1':'');if(end&&!lg?.yaml)LG.scrollTop=LG.scrollHeight}
 /* plain text, with the full date on every line that has one */
 const logText=l=>l.map(([s,x])=>{if(!s)return x;const d=new Date(s*1000);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,19).replace('T',' ')+' '+x}).join('\n')+'\n';
 async function copyText(x){try{await navigator.clipboard.writeText(x)}catch{const a=document.createElement('textarea');a.value=x;a.style.cssText='position:fixed;opacity:0';$('#log').append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw Error(t('log.nocopy'))}}
-$('#lgy').onclick=async()=>{hideTip();if(!lg?.lines?.length)return toast(t('log.empty'),1);const n=lg.lines.length;try{await copyText(logText(lg.lines));toast(t('log.copied',{n:nf(n,0)}))}catch(x){toast(x.message,1)}};
-$('#lgw').onclick=async()=>{hideTip();const me=lg,b=$('#lgw');b.disabled=true;
+function saveText(x,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([x],{type:'text/plain'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
+$('#lgy').onclick=async()=>{hideTip();if(lg.yaml){if(lg.text)try{await copyText(lg.text);toast(t('yaml.copied'))}catch(x){toast(x.message,1)}return}
+  if(!lg?.lines?.length)return toast(t('log.empty'),1);const n=lg.lines.length;try{await copyText(logText(lg.lines));toast(t('log.copied',{n:nf(n,0)}))}catch(x){toast(x.message,1)}};
+$('#lgw').onclick=async()=>{hideTip();const me=lg,b=$('#lgw');if(me.yaml)return me.text&&saveText(me.text,me.name.replace(/[^\w.-]+/g,'_')+'.yaml');b.disabled=true;
   try{const r=await fetch('api/log?'+new URLSearchParams({vmid:me.id,kind:me.kind,name:me.name,n:16000}),{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));if(!j.lines.length)throw Error(t('log.empty'));
-    const a=document.createElement('a'),d=new Date;a.href=URL.createObjectURL(new Blob([logText(j.lines)],{type:'text/plain'}));a.download=me.name.replace(/[^\w.-]+/g,'_')+'-'+new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16).replace(/[T:]/g,'-')+'.log';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);toast(t(j.more?'log.savedpart':'log.saved',{n:nf(j.lines.length,0)}))
+    const d=new Date;saveText(logText(j.lines),me.name.replace(/[^\w.-]+/g,'_')+'-'+new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16).replace(/[T:]/g,'-')+'.log');toast(t(j.more?'log.savedpart':'log.saved',{n:nf(j.lines.length,0)}))
   }catch(x){toast(x.message,1)}finally{b.disabled=false}};
 $('#lgx').onclick=()=>{hideTip();logSize(!$('#log').classList.contains('big'));olderLog()};$('#lgc').onclick=()=>$('#log').close();$('#lgd').onclick=()=>{hideTip();LG.scrollTop=LG.scrollHeight};
 $('#log').onclose=()=>{lg=null;LG.textContent='';hideTip()};LG.onscroll=()=>{if(lg?.lines){logHead();olderLog()}};
@@ -539,12 +575,12 @@ onhashchange=()=>{if(S){draw();scrollTo(0,0)}};
 $('#tabs').onclick=e=>{const b=e.target.closest('.tb');if(b)location.hash=b.dataset.view};
 function stacksView(){
   const sg=JSON.stringify([S.stacks,[...busy],I.lang]);if(sg==stackSig)return;stackSig=sg;
-  const f=document.activeElement,fk=$('#sgrid').contains(f)?[f.dataset.s,f.dataset.sid,f.dataset.c,f.dataset.n,f.dataset.id,f.dataset.log].join():null;
+  const f=document.activeElement,fk=$('#sgrid').contains(f)?[f.dataset.s,f.dataset.sid,f.dataset.c,f.dataset.n,f.dataset.id,f.dataset.log,f.dataset.yml].join():null;
   $('#sgrid').innerHTML=S.stacks.map(s=>{const on=s.items.filter(i=>i.on).length,n=s.items.length,j=s.job,r=j?.running;
     return`<article class="card ${on?'':'off'}"><div class="head"><i class="dot ${!n||!on?'':on==n?'on':'bad'}"></i><div class="snt"><h3 class="sn" title="${esc(s.name)}">${esc(s.name)}</h3><div class="sub">${esc(t('stack.count',{on:nf(on,0),n:nf(n,0)}))}</div></div><div class="pwr">${[['start',n&&on<n,'stack.start'],['stop',on,'stack.stop'],['edit',1,'stack.edit']].filter(x=>x[1]).map(([a,,k])=>`<button class="b" data-s="${a}" data-sid="${s.id}" data-tip="${esc(t('tip.'+k))}" aria-label="${esc(t(k)+': '+s.name)}" ${r?'disabled':''}>${ic(a)}</button>`).join('')}</div></div>
     ${r?`<p class="note" role="status">${esc(t(j.action=='start'?'stack.starting':'stack.stopping',{done:nf(j.done,0),n:nf(j.total,0)}))}</p>`:''}${j&&!r?j.errors.map(x=>`<p class="note err">${esc(x.name+': '+errText(x))}</p>`).join(''):''}
     ${n?`<div class="items">${s.items.map(i=>itemRow(i.vmid,i,where(i.vmid,i.guest))).join('')}</div>`:`<p class="note">${esc(t('stack.none'))}</p>`}</article>`}).join('')||`<p class="note">${esc(t('stack.empty'))}</p>`;
-  if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log].join()==fk)?.focus();
+  if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log,b.dataset.yml].join()==fk)?.focus();
   layout()}
 function jobsDone(){for(const id of watching){const s=S.stacks.find(s=>s.id==id);if(s?.job?.running)continue;watching.delete(id);
   if(s?.job){const e=s.job.errors.length;toast(e?t('stack.errors',{name:s.name,n:nf(e,0)}):t(s.job.action=='start'?'stack.started':'stack.stopped',{name:s.name}),e)}}}

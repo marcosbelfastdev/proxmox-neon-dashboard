@@ -49,6 +49,9 @@ function applyTheme(t){
     bline:mix(cool,t.text,.18),face:face(cool,1),faced:btn(cool,.3),bshade:`0 1px 3px ${shade},inset 0 1px 0 ${light?white(.8):white(.35)}`,btext:light?'none':'0 1px 1px rgba(0,0,0,.67)',
     bhalo:`0 0 6px ${h(1)},0 0 16px ${h(.6)},inset 0 1px 0 ${light?white(.9):white(.45)}`,dline:mix(t.high,t.text,.18),dface:face(t.high,1.15),dhalo:`0 0 6px ${hi(1)},0 0 16px ${hi(.6)},inset 0 1px 0 ${white(.45)}`,
     title:`0 0 18px ${alpha(t.low,.6*g*(light?.4:1))}`,errink:mix(t.off,t.text,light?.35:.68),errbg:alpha(mix(t.panel,t.off,.2),.9),veil:light?alpha(t.text,.45):alpha(mix(t.bg,'#000000',.5),.8)};
+  /* YAML colors: the theme's own, pulled toward the text color until they are readable */
+  const onSunk=c=>{let k=0;while(k<1&&contrast(mix(c,t.text,k),v.sunk)<4.6)k+=.05;return mix(c,t.text,Math.min(k,1))};
+  v.ykey=onSunk(t.low);v.ystr=onSunk(t.on);v.ynum=onSunk(t.mid);v.yvar=onSunk(mix(t.mid,'#ff9a3c',.7));v.ydim=onSunk(dim);
   const s=document.documentElement.style;for(const k in v)s.setProperty('--'+k,v[k]);
   s.colorScheme=light?'light':'dark';document.querySelector('meta[name=theme-color]').content=t.bg}
 function rememberTheme(t){localStorage.setItem('tema',JSON.stringify(t));applyTheme(t)}
