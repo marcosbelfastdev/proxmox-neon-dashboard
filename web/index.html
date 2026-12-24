@@ -128,7 +128,8 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .err{color:var(--errink)}
 #alert{margin:0 0 16px;padding:10px 14px;border:1px solid var(--red);border-radius:10px;background:var(--errbg)}
 dialog{color:var(--ink);max-width:min(470px,calc(100vw - 28px));padding:22px;margin:auto}
-dialog.card{background:var(--glass),var(--pop)}
+/* fixed: .card is relative, which would pin the dialog to the top of the page instead of the visible area */
+dialog.card{position:fixed;inset:0;height:fit-content;max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain;background:var(--glass),var(--pop)}
 dialog::backdrop{background:var(--veil)}
 dialog h3{font-size:17px;margin-bottom:10px}
 dialog p{margin:0 0 12px}
