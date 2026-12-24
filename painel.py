@@ -9,7 +9,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 E = os.environ
 DATA = Path(E.get("DATA_DIR", "/var/lib/painel-pve"))
@@ -179,9 +179,12 @@ def poll_pve():
                     v = r["vmid"]
                     used, total = (r.get("disk", 0), r.get("maxdisk", 0)) if r["type"] == "lxc" \
                         else vm_disk.get(v, (None, r.get("maxdisk", 0)))
-                    on = r["status"] == "running"
+                    # uma VM suspensa vem com o estado do QEMU ("paused"...): segue ligada, ocupando a RAM
+                    qmp = r["status"] if r["type"] == "qemu" and r["status"] not in ("running", "stopped", "unknown") else None
+                    on = r["status"] == "running" or bool(qmp)
                     guests.append({
-                        "id": v, "type": r["type"], "name": r.get("name", str(v)), "status": r["status"],
+                        "id": v, "type": r["type"], "name": r.get("name", str(v)), "status": "running" if on else r["status"],
+                        "paused": qmp, "canResume": qmp in RESUMABLE, "canHibernate": r["type"] == "qemu" and on and can_hibernate(v),
                         "lock": r.get("lock"), "cpu": r.get("cpu", 0), "cpus": r.get("maxcpu", 0),
                         "mem": r.get("mem", 0), "maxmem": r.get("maxmem", 0),
                         # sem dados do convidado, o PVE devolve a memória do processo no host
@@ -415,7 +418,7 @@ def poll_inner():
     with ThreadPoolExecutor(5) as ex:
         while True:
             with lock:
-                on = [(g["id"], g["type"]) for g in state["guests"] if g["status"] == "running"]
+                on = [(g["id"], g["type"]) for g in state["guests"] if g["status"] == "running" and not g.get("paused")]
             for v in {v for v in inner if v < EXT} - {i for i, _ in on}:
                 inner.pop(v, None)
             jobs = [ex.submit(inspect, i) for i, t in on if t == "lxc"]
@@ -657,6 +660,14 @@ elif command -v sw_vers >/dev/null 2>&1; then
   echo "X|up|$(( $(date +%s) - $(sysctl -n kern.boottime | sed 's/^{ sec = \([0-9]*\).*/\1/') ))"
 fi
 { df -Pk /System/Volumes/Data 2>/dev/null || df -Pk /; } | sed -n '$s/^/X|df|/p'
+# discos montados além do principal; os de rede ficam de fora (um servidor fora do ar travaria a leitura)
+if [ -d /System/Volumes/Data ]; then
+  ro=$(mount | sed -n 's/^\(\/dev\/[^ ]*\) on .*read-only.*/\1/p')
+  df -Pkl | awk -v ro="$ro" 'BEGIN{n=split(ro,a,"\n"); for(i=1;i<=n;i++) r[a[i]]=1} /^\/dev\// && / \/Volumes\// && !($1 in r)' | sed 's/^/X|vol|/'
+else
+  { df -Pkl 2>/dev/null || df -Pk; } | awk '/^\/dev\// && !/^\/dev\/(loop|fuse)/ && $6!="/" && $6 !~ /^\/(boot|efi)/ && !s[$1]++ {print "X|vol|" $0} $6=="/"{s[$1]=1}'
+  command -v zfs >/dev/null 2>&1 && zfs list -Hp -d0 -t filesystem -o name,used,avail 2>/dev/null | awk -F'\t' '{printf "X|vol|zfs %.0f %.0f %.0f x %s\n", ($2+$3)/1024, $2/1024, $3/1024, $1}'
+fi
 echo SYSTEMD
 """ + REMOTE_UNITS + "echo FIM\n"
 # $1 = start, stop ou restart; $2 = nome do serviço
@@ -751,7 +762,7 @@ def read_stats(vmid, lines):
         if l.startswith("X|"):
             _, k, v = l.split("|", 2)
             x[k.rstrip(":")] = v
-    out = {"cpu": None, "cpus": 0, "mem": None, "maxmem": 0, "disk": None, "maxdisk": 0, "uptime": 0, "os": ""}
+    out = {"cpu": None, "cpus": 0, "mem": None, "maxmem": 0, "disk": None, "maxdisk": 0, "uptime": 0, "os": "", "volumes": []}
     out.update(cpus=int(x.get("cpus") or 0), os=x.get("os", ""))
     if "cpu" in x:
         out["cpu"] = min(1, float(x["cpu"]))
@@ -772,6 +783,11 @@ def read_stats(vmid, lines):
     f = x.get("df", "").split()
     if len(f) >= 6:
         out.update(maxdisk=int(f[-5]) * 1024, disk=int(f[-4]) * 1024)
+    for l in lines:
+        v = l[6:].split(None, 5) if l.startswith("X|vol|") else []
+        if len(v) == 6 and all(n.isdigit() for n in v[1:4]) and int(v[1]):
+            out["volumes"].append({"name": v[5].removeprefix("/Volumes/"), "total": int(v[1]) * 1024, "free": int(v[3]) * 1024})
+    out["volumes"] = sorted(out["volumes"], key=lambda d: d["name"].lower())[:40]
     return out
 
 
@@ -803,7 +819,7 @@ def inspect_server(vmid):
 
 
 def server_cards():
-    blank = {"status": "reading", "cpu": None, "cpus": 0, "mem": None, "maxmem": 0, "disk": None, "maxdisk": 0, "uptime": 0, "error": None}
+    blank = {"status": "reading", "cpu": None, "cpus": 0, "mem": None, "maxmem": 0, "disk": None, "maxdisk": 0, "uptime": 0, "volumes": [], "error": None}
     return [{**blank, **server_info.get(i, {}), "id": i, "type": "docker", "name": s["name"], "ip": s["host"],
              "port": s["port"], "user": s["user"], "via": s.get("via"), "lock": None, "memHost": False} for i, s in list(servers.items())]
 
@@ -1061,25 +1077,87 @@ def login_openid(code, state):
     return d["username"]
 
 
+RESUMABLE = ("paused", "suspended", "prelaunch", "io-error")   # estados do QEMU de que o `resume` tira a VM
+POWER = {"lxc": ("start", "shutdown", "reboot"),
+         "qemu": ("start", "shutdown", "reboot", "suspend", "resume", "hibernate", "stop")}
+
+
+def can_hibernate(vmid):
+    """O estado de um dispositivo PCI repassado não pode ser salvo em disco."""
+    try:
+        conf = Path(f"/etc/pve/qemu-server/{vmid}.conf").read_text().split("\n[", 1)[0]
+    except OSError:
+        return False
+    return not re.search(r"^hostpci\d+:", conf, re.M)
+
+
+def hibernate(vmid):
+    # Como root e fora do serviço do painel: o token não precisa de permissão para criar discos,
+    # e reiniciar o painel não interrompe a gravação da RAM.
+    done = []
+
+    def go():
+        r = subprocess.run(["systemd-run", "--quiet", "--collect", "--wait", "--pipe", "qm", "suspend", str(vmid), "--todisk", "1"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+        done.append(r)
+        if r.returncode:
+            print(f"hibernar vmid={vmid}: {r.stderr.strip()[-300:]}", flush=True)
+        wake.set()
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    th.join(4)   # erro de configuração ou de espaço aparece logo; a gravação segue sozinha
+    if done and done[0].returncode:
+        raise Refuse("proxmox", detail=((done[0].stderr.strip().splitlines() or ["?"])[-1])[:300])
+
+
+def abort_reboot(vmid):
+    """Um reinício que a VM ignora segura a trava dela; o `stop` do Proxmox só cancela sozinho os desligamentos."""
+    for t in pve("GET", f"/nodes/{NODE}/tasks?vmid={vmid}&source=active&typefilter=qmreboot"):
+        try:
+            pve("DELETE", f"/nodes/{NODE}/tasks/{quote(t['upid'], safe='')}")
+        except PveError as e:   # tarefa de outro usuário, ou que terminou agora
+            print(f"cancelar reinício vmid={vmid}: {e}", flush=True)
+
+
 def guest_action(vmid, action):
     with lock:
         g = next((g for g in state["guests"] if g["id"] == vmid), None)
     if not g:
         raise Refuse("noguest")
+    if action not in POWER[g["type"]]:
+        raise Refuse("action")
     base = f"/nodes/{NODE}/{g['type']}/{vmid}"
     cur = pve("GET", base + "/status/current")  # estado real, não o do cache
     lk = cur.get("lock")
     if lk and not (lk == "suspended" and action == "start"):
         raise Refuse("locked", lock=lk)
     running = cur["status"] == "running"
+    paused = running and cur.get("qmpstatus", "running") != "running"
+    if action == "start" and paused:
+        action = "resume"
     if action == "start":
-        if running and cur.get("qmpstatus", "running") != "running":
-            action = "resume"
-        elif running:
+        if running:
             raise Refuse("running")
     elif not running:
         raise Refuse("stopped")
-    pve("POST", f"{base}/status/{action}")
+    elif action == "resume":
+        if not paused:
+            raise Refuse("running")
+    elif paused and action != "stop":
+        raise Refuse("paused")
+    if action == "hibernate":
+        return hibernate(vmid)
+    data = {}
+    if g["type"] == "lxc" and action == "shutdown":
+        data = {"timeout": 180, "forceStop": 1}   # encerra normalmente; só força se o sistema não responder em 3 minutos
+    if action == "stop":
+        abort_reboot(vmid)
+        try:   # vale também com um desligamento em andamento que a VM ignora
+            return pve("POST", base + "/status/stop", {"overrule-shutdown": 1})
+        except PveError as e:
+            if e.status != 400:   # Proxmox antigo não conhece a opção
+                raise
+    pve("POST", f"{base}/status/{action}", data)
 
 
 def container_action(vmid, name, action):
@@ -1381,7 +1459,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(400, {"error": "invalid"})
         code, out = 200, {"ok": True}
         try:
-            if self.path == "/api/guest" and action in ("start", "shutdown"):
+            if self.path == "/api/guest" and action in POWER["qemu"]:
                 guest_action(vmid, action)
             elif self.path == "/api/container" and action in ("start", "stop", "restart") and isinstance(name, str):
                 container_action(vmid, name, action)

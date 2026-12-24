@@ -5,8 +5,9 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 ![Dashboard with example data](docs/screenshot.png)
 
 - **Live view** of CPU, RAM, disks, network, temperature, and fan, for the host and for each VM and container.
-- **Start and shut down** VMs and containers (LXC), and start, stop, and restart the Docker containers inside LXC guests, one by one or a whole Compose project at a time. Services get the same buttons.
-- **Remote machines**, over SSH: a NAS, a cloud VM, a Mac, with or without Docker. They show the same CPU, RAM, disk, containers, and services as your guests, with the same buttons. If only one of your LXC guests can reach the machine (through a VPN, for example), the connection can go through that guest.
+- **Power buttons that match the state**: VMs can shut down, restart, suspend, hibernate, resume, or be forced to stop; LXC containers can start, stop, and restart. Buttons that make no sense right now aren't shown.
+- **Start, stop, and restart** the Docker containers inside LXC guests, one by one or a whole Compose project at a time. Services get the same buttons.
+- **Remote machines**, over SSH: a NAS, a cloud VM, a Mac, with or without Docker. They show the same CPU, RAM, disk, containers, and services as your guests, with the same buttons, plus the free space on every other local disk that's mounted, such as USB drives. If only one of your LXC guests can reach the machine (through a VPN, for example), the connection can go through that guest.
 - **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button.
 - **Your order**: group cards by CT, VM, and remote machine, and sort them by number or name.
 - **Reserved vs. real**: how much RAM and disk you've promised to guests compared with what the host has.
@@ -78,4 +79,4 @@ Paste the install line again and choose to remove it. It asks whether to delete 
 
 Code comments and some internal names are in Portuguese. Issues and pull requests in English or Portuguese are welcome.
 
-[MIT license](LICENSE). The fonts Orbitron and JetBrains Mono use the SIL Open Font License, and the icons come from Material Design Icons (see `licenses/`). Not affiliated with Proxmox Server Solutions GmbH.
+[MIT license](LICENSE). The fonts Orbitron and JetBrains Mono use the SIL Open Font License, and some icons come from Tabler Icons, under the MIT license (see `licenses/`). Not affiliated with Proxmox Server Solutions GmbH.

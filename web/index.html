@@ -94,15 +94,22 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 #set .acts{display:flex;gap:10px;margin-top:16px}#set .acts .b{min-height:40px}
 .gh{grid-column:1/-1;margin:10px 0 -4px;font:600 15px Orbitron,sans-serif;color:var(--ink)}
 .gh small{margin-left:9px;font:13px JB,monospace;color:var(--dim)}
-.ctl{display:flex;gap:4px;flex:none}.it .ctl button.b{display:grid;place-items:center;width:32px;padding:0}.ctl svg{width:17px;height:17px;fill:currentColor}.it .ctl button.b:disabled{opacity:.28}
+.pwr{display:flex;align-items:center;flex:none}.head:has(.pwr){flex-wrap:wrap}.head:has(.pwr) .tog{flex:1 1 auto;max-width:100%}
+.ctl{display:flex;flex:none}
+/* icon buttons: just the drawing, no box; the clickable area is larger than the icon */
+.pwr button.b,.it .ctl button.b,.cpjh .ctl button.b,.it button.more,.sec button.b{display:grid;place-items:center;width:34px;min-height:36px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}.cpjh .ctl button.b{color:var(--gdim)}
+:is(.pwr,.it .ctl,.cpjh .ctl) button.b:hover:not(:disabled),.it button.more:hover,.sec button.b:hover{color:var(--ink);background:none;border-color:transparent;box-shadow:none}
+:is(.pwr,.it .ctl,.cpjh .ctl) button.b:disabled{opacity:.28}
+.pwr svg,.ctl svg,.sec button svg,.ic{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.pwr svg{width:20px;height:20px}.ctl svg,.sec button svg{width:18px;height:18px}
 .cpjs{columns:360px;column-gap:18px}
 .cpj{break-inside:avoid;margin:0 0 12px;border:1px solid var(--rule);border-radius:10px;min-width:0;overflow:hidden}
 .cpj .items{grid-template-columns:minmax(0,1fr);padding:0 11px 2px;border-top:1px solid var(--rule)}.cpj .it:last-child{border-bottom:0}.cpj .it .ic{display:none}
 .cpjh{display:flex;align-items:center;gap:8px;min-height:50px;padding:2px 11px 2px 7px;background:var(--group)}.cpjh .sub{color:var(--gdim)}.cpjh .chev{border-color:var(--gdim)}
-.gt{gap:7px;min-height:44px}.gt:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}.ic.compose{fill:var(--cyan)}
+.gt{gap:7px;min-height:44px}.gt:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}.ic.compose{color:var(--cyan)}
 .cpjh .t{flex:1;min-width:0}.cpjh h5{margin:0;font:700 13px JB,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cpjh .ctl button.b{display:grid;place-items:center;width:32px;min-height:32px;padding:0}.cpjh .ctl button.b:disabled{opacity:.28}
-.dot.part{background:linear-gradient(90deg,var(--green) 50%,var(--red) 50%)}
+.dot.hold{background:var(--amber,#e0a030)}.dot.part{background:linear-gradient(90deg,var(--green) 50%,var(--red) 50%)}
+.vols{margin-top:14px}.vols h4{margin:0 0 6px;font-size:13px}.vols h4 span{color:var(--dim);font-weight:400}.vols .row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.vols .row span:last-child{flex:none}
+#tip{position:fixed;inset:auto;margin:0;max-width:min(280px,calc(100vw - 16px));padding:6px 10px;border:1px solid var(--bline);border-radius:7px;background:var(--bar,var(--sunk));color:var(--ink);font:400 12.5px JB,monospace;line-height:1.4;pointer-events:none}
 .lo{margin:4px 0 2px}
 .more{min-width:34px;padding:3px 8px!important}
 /* fixed: .card is relative, which would pin the menu to the page instead of the visible area */
@@ -126,9 +133,8 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .sec:first-child{margin-top:0}
 .sec h4{display:flex;align-items:center;gap:8px;margin:0;font:700 13px JB,monospace}
 .sec h4 span{color:var(--dim);font-weight:400}
-.sec button.b{min-height:30px;padding:3px 10px;font-weight:400}
-.ic{width:18px;height:18px;flex:none;fill:var(--violet)}
-.ic.docker{fill:var(--cyan)}
+.ic{width:18px;height:18px;flex:none;color:var(--violet)}
+.ic.docker{color:var(--cyan)}
 #svc[open]{display:flex;flex-direction:column;width:min(620px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px)}
 #sq{width:100%;margin-top:12px;padding:9px 11px;font:16px JB,monospace;color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:8px}
 #sl{overflow:auto;overscroll-behavior:contain;min-height:120px;flex:1 1 420px;margin:10px -10px 0;padding:0 10px;scrollbar-width:thin}
@@ -242,6 +248,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <h4 data-t="srv.key"></h4><p class="note" data-t="srv.key.text"></p><pre id="hkey" tabindex="0"></pre><button class="b" type="button" id="hcopy" data-t="srv.copy"></button>
     <p class="note err" id="herr" role="alert"></p></form>
   <div class="acts"><button class="b danger" id="hdel" data-t="srv.delete"></button><button class="b" id="hcan" data-t="action.cancel"></button><button class="b" form="hform" id="hsave" data-t="srv.connect"></button></div></dialog>
+<div id="tip" popover="manual" role="tooltip"></div>
 <div id="toast" role="status" popover="manual" hidden></div>
 <script src="i18n.js"></script>
 <script>
@@ -273,10 +280,10 @@ function setG(root,id,p,txt,detail,co=col(p)){
   g.querySelector('text').textContent=txt; g.querySelector('b').textContent=detail;
   g.querySelector('svg').setAttribute('aria-label',`${g.querySelector('.lbl').firstChild.textContent} ${txt}, ${detail}`)}
 const barH=(id,l)=>`<div class="bar" data-b="${esc(id)}"><div class="row"><span>${esc(l)}</span><span></span></div><div class="track"><div class="fill" style="clip-path:inset(0 100% 0 0 round 6px)"></div></div></div>`;
-function setB(root,id,u,T){
+function setB(root,id,u,T,free){
   const b=root.querySelector(`[data-b="${CSS.escape(id)}"]`); if(!b)return;
   const p=pc(u??0,T),k=u==null,raw=T?(u??0)/T*100:0;
-  b.querySelector('.row span:last-child').textContent=k?t('size.total',{total:size(T)}):`${t('size.of',{used:size(u),total:size(T)})} · ${pct(raw)}`;b.classList.toggle('over',raw>100);
+  b.querySelector('.row span:last-child').textContent=k?t('size.total',{total:size(T)}):`${free==null?t('size.of',{used:size(u),total:size(T)}):t('size.free',{free:size(free),total:size(T)})} · ${pct(raw)}`;b.classList.toggle('over',raw>100);
   b.querySelector('.track').hidden=k;
   requestAnimationFrame(()=>b.querySelector('.fill').style.clipPath=`inset(0 ${100-p}% 0 0 round 6px)`);
   b.querySelector('.track').style.filter=`drop-shadow(0 0 calc(${2+p/12}px*var(--glow)) ${col(p)})`}
@@ -327,14 +334,27 @@ function chart(){
 function svcStatus(i){
   const s=i.st=='raw'?i.status:t('svc.'+i.st,i.n?{time:unit(i.n,i.unit),ago:ago(i.n,i.unit)}:{});
   return i.health?t('svc.'+i.health,{status:s}):s}
-const ICON={compose:'M12,16L19.36,10.27L21,9L12,2L3,9L4.63,10.27M12,18.54L4.62,12.81L3,14.07L12,21.07L21,14.07L19.37,12.8L12,18.54Z',docker:'M21.81 10.25C21.75 10.21 21.25 9.82 20.17 9.82C19.89 9.82 19.61 9.85 19.33 9.9C19.12 8.5 17.95 7.79 17.9 7.76L17.61 7.59L17.43 7.86C17.19 8.22 17 8.63 16.92 9.05C16.72 9.85 16.84 10.61 17.25 11.26C16.76 11.54 15.96 11.61 15.79 11.61H2.62C2.28 11.61 2 11.89 2 12.24C2 13.39 2.18 14.54 2.58 15.62C3.03 16.81 3.71 17.69 4.58 18.23C5.56 18.83 7.17 19.17 9 19.17C9.79 19.17 10.61 19.1 11.42 18.95C12.54 18.75 13.62 18.36 14.61 17.79C15.43 17.32 16.16 16.72 16.78 16C17.83 14.83 18.45 13.5 18.9 12.35H19.09C20.23 12.35 20.94 11.89 21.33 11.5C21.59 11.26 21.78 10.97 21.92 10.63L22 10.39L21.81 10.25M3.85 11.24H5.61C5.69 11.24 5.77 11.17 5.77 11.08V9.5C5.77 9.42 5.7 9.34 5.61 9.34H3.85C3.76 9.34 3.69 9.41 3.69 9.5V11.08C3.7 11.17 3.76 11.24 3.85 11.24M6.28 11.24H8.04C8.12 11.24 8.2 11.17 8.2 11.08V9.5C8.2 9.42 8.13 9.34 8.04 9.34H6.28C6.19 9.34 6.12 9.41 6.12 9.5V11.08C6.13 11.17 6.19 11.24 6.28 11.24M8.75 11.24H10.5C10.6 11.24 10.67 11.17 10.67 11.08V9.5C10.67 9.42 10.61 9.34 10.5 9.34H8.75C8.67 9.34 8.6 9.41 8.6 9.5V11.08C8.6 11.17 8.66 11.24 8.75 11.24M11.19 11.24H12.96C13.04 11.24 13.11 11.17 13.11 11.08V9.5C13.11 9.42 13.05 9.34 12.96 9.34H11.19C11.11 9.34 11.04 9.41 11.04 9.5V11.08C11.04 11.17 11.11 11.24 11.19 11.24M6.28 9H8.04C8.12 9 8.2 8.91 8.2 8.82V7.25C8.2 7.16 8.13 7.09 8.04 7.09H6.28C6.19 7.09 6.12 7.15 6.12 7.25V8.82C6.13 8.91 6.19 9 6.28 9M8.75 9H10.5C10.6 9 10.67 8.91 10.67 8.82V7.25C10.67 7.16 10.61 7.09 10.5 7.09H8.75C8.67 7.09 8.6 7.15 8.6 7.25V8.82C8.6 8.91 8.66 9 8.75 9M11.19 9H12.96C13.04 9 13.11 8.91 13.11 8.82V7.25C13.11 7.16 13.04 7.09 12.96 7.09H11.19C11.11 7.09 11.04 7.15 11.04 7.25V8.82C11.04 8.91 11.11 9 11.19 9M11.19 6.72H12.96C13.04 6.72 13.11 6.65 13.11 6.56V5C13.11 4.9 13.04 4.83 12.96 4.83H11.19C11.11 4.83 11.04 4.89 11.04 5V6.56C11.04 6.64 11.11 6.72 11.19 6.72M13.65 11.24H15.41C15.5 11.24 15.57 11.17 15.57 11.08V9.5C15.57 9.42 15.5 9.34 15.41 9.34H13.65C13.57 9.34 13.5 9.41 13.5 9.5V11.08C13.5 11.17 13.57 11.24 13.65 11.24',service:'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z'};
+/* thin line icons, drawn with a stroke; docker, service, and some of the actions come from Tabler Icons (MIT) */
+const ICON={compose:'M12 4 4 8l8 4 8-4-8-4M4 12l8 4 8-4M4 16l8 4 8-4',docker:'M22 12.54c-1.804-.345-2.701-1.08-3.523-2.94-.487.69-1.102 1.568-.92 2.4.028.238-.32 1-.557 1H3c0 5.208 3.164 7 6.196 7 4.124.022 7.828-1.376 9.854-5 1.146-.101 2.296-1.505 2.95-2.46M5 10h3v3H5zM8 10h3v3H8zM11 10h3v3h-3zM8 7h3v3H8zM11 7h3v3h-3zM11 4h3v3h-3z',service:'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37 1 .608 2.296.07 2.572-1.065M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0'};
 const icon=k=>`<svg class="ic ${k}" viewBox="0 0 24 24" role="img" aria-label="${esc(t('kind.'+k))}"><title>${esc(t('kind.'+k))}</title><path d="${ICON[k]}"/></svg>`;
-const menuBtn=(id,i)=>`<button class="b more" data-menu data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}" aria-haspopup="menu" aria-label="${esc(t('stack.menu',{name:i.name}))}">⋯</button>`;
+const menuBtn=(id,i)=>`<button class="b more" data-menu data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}" aria-haspopup="menu" data-tip="${esc(t('tip.menu'))}" aria-label="${esc(t('stack.menu',{name:i.name}))}">⋯</button>`;
 /* start, stop and restart: always in the same place; only the ones that make sense right now can be clicked */
-const CTL={start:'M8,5.14V19.14L19,12.14L8,5.14Z',stop:'M18,18H6V6H18V18Z',restart:'M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z'};
+const CTL={choose:'M3.5 5.5 5 7l2.5-2.5M3.5 11.5 5 13l2.5-2.5M3.5 17.5 5 19l2.5-2.5M11 6h9M11 12h9M11 18h9',start:'M7 4.5v15L19.5 12z',stop:'M6 6h12v12H6z',restart:'M19.933 13.041a8 8 0 1 1-9.925-8.788c3.899-1 7.935 1.007 9.425 4.747M20 4v5h-5'};
 const isLive=i=>i.on||i.st=='restarting'||i.st=='activating'||i.health=='paused';
+/* power buttons of a guest: only the ones that make sense in its current state */
+Object.assign(CTL,{resume:CTL.start,reboot:CTL.restart,shutdown:'M7 6a7.75 7.75 0 1 0 10 0M12 4v8',suspend:'M9 5v14M15 5v14',hibernate:'M12 3h.393a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z'});
+const doing=new Map;   // guest id → action this page is waiting for
+const powers=g=>g.status!='running'?[g.lock=='suspended'?'resume':'start']:g.type=='lxc'?['shutdown','reboot']:g.paused?[...(g.canResume?['resume']:[]),'stop']:['shutdown','reboot','suspend',...(g.canHibernate?['hibernate']:[]),'stop'];
+const pname=(g,a)=>t(g.type=='lxc'&&a=='shutdown'?'action.cstop':a=='reboot'?'action.crestart':'action.'+a);
+const ptip=(g,a)=>['start','resume'].includes(a)?pname(g,a):t(g.type=='lxc'&&a=='shutdown'?'tip.shutdown.ct':'tip.'+a);
+function power(g){
+  const d=doing.get(g.id),lk=g.lock&&g.lock!='suspended';
+  /* a VM may ignore a shutdown request, so forcing it stays available while waiting */
+  const l=d?g.type=='qemu'&&['shutdown','reboot'].includes(d)&&g.status=='running'?['stop']:[]:powers(g);
+  return(d?`<span class="sub wait">${esc(t('action.wait'))}</span>`:'')+l.map(a=>{const x=esc(pname(g,a)),i=g.type=='lxc'&&a=='shutdown'?'stop':a;
+    return`<button class="b" data-p="${a}" data-id="${g.id}" ${lk&&!d?'disabled':''} data-tip="${esc(ptip(g,a))}" aria-label="${x} ${esc(g.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[i]}"/></svg></button>`}).join('')}
 function ctl(id,name,can,b,key='c'){
-  return`<div class="ctl">${['start','stop','restart'].map(a=>{const x=esc(t(`action.c${a}`));return`<button class="b" data-${key}="${esc(name)}" data-id="${id}" data-a="${a}" title="${x}" aria-label="${x} ${esc(name)}" ${b||!can[a=='start'?0:1]?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[a]}"/></svg></button>`}).join('')}</div>`}
+  return`<div class="ctl">${['start','stop','restart'].map(a=>{const x=esc(t(`action.c${a}`));return`<button class="b" data-${key}="${esc(name)}" data-id="${id}" data-a="${a}" data-tip="${x}" aria-label="${x} ${esc(name)}" ${b||!can[a=='start'?0:1]?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[a]}"/></svg></button>`}).join('')}</div>`}
 const bkey=(id,k,n)=>id+(k=='service'?'/%':'/')+n;
 function itemRow(id,i,where){const c=!['gone','guestoff','reading','missing'].includes(i.st),b=busy.has(bkey(id,i.kind,i.name))||!!i.group&&busy.has(id+'/~'+i.group);
   return`<div class="it" data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}">${icon(i.kind)}<i class="dot ${i.bad?'bad':i.on?'on':''}"></i><div class="t"><div title="${esc(i.image||i.name)}">${esc(i.name)}</div><div class="sub">${esc([where,b?t('action.wait'):svcStatus(i)].filter(Boolean).join(' · '))}</div></div>${c?ctl(id,i.name,[!isLive(i),isLive(i)],b):''}${menuBtn(id,i)}</div>`}
@@ -351,7 +371,7 @@ function items(g){
   if(!n)return`<p class="note">${esc(t('svc.reading'))}</p>`;
   const row=i=>itemRow(g.id,i);
   const sec=(k,title,extra)=>{const l=n.items.filter(i=>i.kind==k);return !l.length&&!extra?'':`<div class="sec"><h4>${icon(k)}${esc(t(title))} <span>${nf(l.length,0)}</span></h4>${extra||''}</div>`+(l.length?k=='docker'?dockers(g,l):`<div class="items">${l.map(row).join('')}</div>`:`<p class="note">${esc(t(n.custom?'svc.nochoice':'svc.none'))}</p>`)};
-  return(n.error?`<p class="note err">${esc(errText(n.error))}</p>`:'')+sec('docker','kind.dockers')+(n.systemd===false?'':sec('service','kind.services',`<button class="b" data-svc="${g.id}" aria-label="${esc(t('svc.choose')+': '+g.name)}">${esc(t('svc.choose'))}</button>`))}
+  return(n.error?`<p class="note err">${esc(errText(n.error))}</p>`:'')+sec('docker','kind.dockers')+(n.systemd===false?'':sec('service','kind.services',`<button class="b" data-svc="${g.id}" data-tip="${esc(t('svc.choose'))}" aria-haspopup="dialog" aria-label="${esc(t('svc.choose')+': '+g.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL.choose}"/></svg></button>`))}
 /* ordem dos cartões */
 const ORDER={group:'none',sort:'id',running:true},okOrder=o=>o&&['none','ct','vm','docker'].includes(o.group)&&['id','name'].includes(o.sort)&&typeof o.running=='boolean';
 let order=ORDER;try{const o=JSON.parse(localStorage.getItem('ordem'));if(okOrder(o))order=o}catch{}
@@ -370,24 +390,23 @@ function guests(){
   arranged().forEach((g,ix)=>{
     if(g.head){const id='gh-'+g.head;seen.add(id);let h=document.getElementById(id);if(!h){h=document.createElement('h3');h.id=id;h.className='gh';grid.append(h)}
       const x=esc(t('order.g.'+g.head))+`<small>${nf(g.n,0)}</small>`;if(h.innerHTML!=x)h.innerHTML=x;if(grid.children[ix]!==h)grid.insertBefore(h,grid.children[ix]);return}
-    const on=g.status=='running',ext=g.type=='docker',T=g.type=='lxc'?'CT':'VM',id='g'+g.id,open=!shut.has(g.id),b=busy.has(''+g.id);seen.add(id);
+    const on=g.status=='running',ext=g.type=='docker',T=g.type=='lxc'?'CT':'VM',id='g'+g.id,open=!shut.has(g.id);seen.add(id);
     let el=document.getElementById(id); if(!el){el=document.createElement('article');el.id=id;grid.append(el)}
     if(grid.children[ix]!==el)grid.insertBefore(el,grid.children[ix]);
     const cnt=g.inner?.items.length||0,mp=pc(g.mem,g.maxmem),hot=on&&(g.cpu>=.85||(mp>=85&&!g.memHost)||pc(g.disk??0,g.maxdisk)>=85);
     el.className=`card ${sig[id]?'calm':''} ${on?hot?'hot':'':'off'} ${on&&open&&cnt>12?'wide':''}`;
-    const k=JSON.stringify([on,open,b,g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
+    const k=JSON.stringify([on,open,doing.get(g.id),g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
     if(sig[id]!=k){el.classList.toggle('calm',!!sig[id]);sig[id]=k;
-      const f=document.activeElement,fk=el.contains(f)?(f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':'[data-p]'):null;
-      const susp=g.lock=='suspended',lk=g.lock&&!susp;
-      el.innerHTML=`<div class="head"><button class="tog" aria-expanded="${open}" data-tog="${g.id}"><i class="chev"></i><i class="dot ${on?'on':''}"></i><h3>${esc(g.name)}</h3><span class="sub">${ext?esc(t('srv.tag')):`${T} ${g.id}`}</span></button>
-        ${ext?`<button class="b" data-srv="${g.id}">${esc(t('theme.edit'))}</button>`:`<button class="b" data-p="${on?'shutdown':'start'}" data-id="${g.id}" ${b||lk?'disabled':''}>${b?t('action.wait'):t(on?'action.shutdown':'action.start')}</button>`}</div>`+
-      (!open?'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'))}${ring('RAM',0,t('host.ram'))}</div>`}${barH('d',t('guest.disk'))}<div class="meta" style="margin-top:12px"></div></div><div>${items(g)}</div></div>`
+      const f=document.activeElement,fk=el.contains(f)?(f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
+      el.innerHTML=`<div class="head"><button class="tog" aria-expanded="${open}" data-tog="${g.id}"><i class="chev"></i><i class="dot ${g.paused?'hold':on?'on':''}"></i><h3>${esc(g.name)}</h3><span class="sub">${ext?esc(t('srv.tag')):`${T} ${g.id}`}</span></button>
+        ${ext?`<button class="b" data-srv="${g.id}">${esc(t('theme.edit'))}</button>`:`<div class="pwr">${power(g)}</div>`}</div>`+
+      (!open?'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'))}${ring('RAM',0,t('host.ram'))}</div>`}${barH('d',t('guest.disk'))}${g.volumes?.length?`<div class="vols"><h4>${esc(t('guest.volumes'))} <span>${nf(g.volumes.length,0)}</span></h4>${g.volumes.map(v=>barH('v:'+v.name,v.name)).join('')}</div>`:''}<div class="meta" style="margin-top:12px"></div></div><div>${items(g)}</div></div>`
         :`<div class="body"><div class="meta"></div></div>`);
       if(el.classList.contains('calm')){const a=el.querySelectorAll('.arc,.fill');a.forEach(x=>x.classList.add('new'));setTimeout(()=>a.forEach(x=>x.classList.remove('new')),400)}
       if(fk)el.querySelector(fk)?.focus()}
     if(open){const m=el.querySelector('.meta'),lk=g.lock&&g.lock!='suspended'?[t('guest.lock',{lock:g.lock})]:[];
-      if(on){if(g.cpu!=null){setG(el,'CPU',g.cpu*100,pct(g.cpu*100,g.cpu<.1?1:0),t('guest.vcpu',{n:g.cpus}));setG(el,'RAM',mp,pct(mp),t('size.of',{used:size(g.mem),total:size(g.maxmem)}),g.memHost?'var(--dim)':undefined)}setB(el,'d',g.disk,g.maxdisk)}
-      m.innerHTML=(ext?[...(on?[g.uptime?t('guest.up',{time:up(g.uptime)}):'',g.os]:[g.error?errText(g.error):t('top.connecting')]),g.ip,g.via?t('srv.through',{guest:where(g.via,S.guests.find(x=>x.id==g.via)?.name)}):'',...(on&&g.cpu==null?[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)})]:[])]:[on?t('guest.up',{time:up(g.uptime)}):g.lock=='suspended'?t('guest.hibernated'):t('guest.stopped'),g.ip,...(on?[]:[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)}),t('guest.disksize',{size:size(g.maxdisk)})]),...(g.memHost?[t('guest.memhost')]:[]),...lk]).filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}
+      if(on){if(g.cpu!=null){setG(el,'CPU',g.cpu*100,pct(g.cpu*100,g.cpu<.1?1:0),t('guest.vcpu',{n:g.cpus}));setG(el,'RAM',mp,pct(mp),t('size.of',{used:size(g.mem),total:size(g.maxmem)}),g.memHost?'var(--dim)':undefined)}setB(el,'d',g.disk,g.maxdisk);for(const v of g.volumes||[])setB(el,'v:'+v.name,v.total-v.free,v.total,v.free)}
+      m.innerHTML=(ext?[...(on?[g.uptime?t('guest.up',{time:up(g.uptime)}):'',g.os]:[g.error?errText(g.error):t('top.connecting')]),g.ip,g.via?t('srv.through',{guest:where(g.via,S.guests.find(x=>x.id==g.via)?.name)}):'',...(on&&g.cpu==null?[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)})]:[])]:[g.paused?t(g.canResume?'guest.paused':'guest.halted',{state:g.paused}):on?t('guest.up',{time:up(g.uptime)}):g.lock=='suspended'?t('guest.hibernated'):t('guest.stopped'),g.ip,...(on?[]:[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)}),t('guest.disksize',{size:size(g.maxdisk)})]),...(g.memHost?[t('guest.memhost')]:[]),...lk]).filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}
   });
   [...grid.children].forEach(e=>{if(!seen.has(e.id)){e.remove();delete sig[e.id]}});layout()}
 
@@ -402,10 +421,20 @@ async function load(){let got=false;
     if(S.error||age>30){live(false,t('top.stale'));alertBox(t('alert.stale')+(S.error?` (${S.error})`:''))}
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
   }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
-function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';if(v=='stacks')stacksView();else if(v)layout();else{host();chart();guests()}head();jobsDone()}
+function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';if(v=='stacks')stacksView();else if(v)layout();else{host();chart();guests()}head();jobsDone();if(tipOf&&!tipOf.isConnected)hideTip()}
 langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 document.addEventListener('visibilitychange',()=>document.hidden||load());
 
+/* label that says what an icon button does: on hover, or when it gets keyboard focus; never on touch */
+const tip=$('#tip');let tipOf=null;
+function hideTip(){if(tipOf){tipOf=null;tip.hidePopover()}}
+function showTip(b){if(b==tipOf)return;hideTip();tipOf=b;tip.textContent=b.dataset.tip;tip.showPopover();
+  const r=b.getBoundingClientRect(),w=tip.getBoundingClientRect(),y=r.top-w.height-4;
+  tip.style.left=Math.max(8,Math.min(r.left+r.width/2-w.width/2,document.documentElement.clientWidth-w.width-8))+'px';tip.style.top=(y<$('header.top').getBoundingClientRect().bottom?r.bottom+4:y)+'px'}
+document.addEventListener('pointerover',e=>{if(e.pointerType=='touch')return;const b=e.target.closest?.('[data-tip]');b?showTip(b):hideTip()});
+document.addEventListener('focusin',e=>{const b=e.target.closest('[data-tip]');b&&b.matches(':focus-visible')?showTip(b):hideTip()});
+for(const n of['focusout','pointerdown','scroll'])document.addEventListener(n,hideTip,true);
+document.addEventListener('keydown',e=>{if(e.key=='Escape')hideTip()});document.documentElement.addEventListener('pointerleave',hideTip);
 let tt;function toast(m,e){const x=$('#toast');x.textContent=m;x.className=e?'e':'';x.hidden=false;x.hidePopover();x.showPopover();clearTimeout(tt);tt=setTimeout(()=>{x.hidden=true;x.hidePopover()},e?9000:4500)}
 function ask(title,text,warn,yes){return new Promise(res=>{const d=$('#dlg');$('#dt').textContent=title;$('#dp').textContent=text;$('#dw').textContent=warn||'';$('#dw').hidden=!warn;$('#dy').textContent=yes;
   let ok=false;$('#dy').onclick=()=>{ok=true;d.close()};$('#dn').onclick=()=>d.close();d.onclose=()=>res(ok);d.showModal();$('#dn').focus()})}
@@ -428,14 +457,19 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
     try{await post(sv?'api/service':'api/container',{vmid:id,container:c,action:a});toast(t(`toast.c${a}`,{name:c}))}catch(x){toast(`${c}: ${x.message}`,1)}
     busy.delete(k);return load()}
   const a=b.dataset.p;
-  if(a=='shutdown'&&!await ask(t('ask.shutdown',{guest:who}),t('ask.shutdown.text'),I.d['warn.'+id],t('action.shutdown')))return;
-  busy.add(''+id);guests();
-  try{await post('api/guest',{vmid:id,action:a});toast(t(a=='start'?'toast.starting':'toast.stopping',{guest:who}));
-    const want=a=='start'?'running':'stopped';
-    for(let i=0;i<45&&S.guests.find(g=>g.id==id)?.status!=want;i++){await new Promise(r=>setTimeout(r,2000));await load()}
-    const ok=S.guests.find(g=>g.id==id)?.status==want;toast(t(!ok?'toast.slow':a=='start'?'toast.started':'toast.stopped',{guest:who}),!ok)
-  }catch(x){toast(`${who}: ${x.message}`,1)}
-  busy.delete(''+id);guests()});
+  if(!['start','resume'].includes(a)&&!await ask(t('ask.'+(a=='shutdown'&&g.type=='lxc'?'stop':a=='reboot'?'restart':a=='stop'?'poweroff':a),{guest:who,name:who}),t(a=='stop'?'ask.poweroff.text':`ask.${a}.text`+(a=='shutdown'&&g.type=='lxc'?'.ct':'')),I.d['warn.'+id]||'',pname(g,a)))return;
+  const now=()=>S.guests.find(g=>g.id==id)||{},boot=()=>S.now-(now().uptime||0),b0=boot(),job=a,ct=g.type=='lxc';
+  const done={start:()=>now().status=='running'&&!now().paused,resume:()=>now().status=='running'&&!now().paused,shutdown:()=>now().status=='stopped',stop:()=>now().status=='stopped',
+    suspend:()=>now().paused,hibernate:()=>now().status=='stopped'&&now().lock=='suspended',reboot:()=>now().status=='running'&&now().uptime&&boot()>b0+5}[a];
+  doing.set(id,job);guests();
+  try{await post('api/guest',{vmid:id,action:a=='resume'&&g.status!='running'?'start':a});toast(t('toast.p.'+a,{guest:who}));
+    const tries=a=='hibernate'?450:ct||a=='reboot'?100:45;let idle=0;
+    for(let i=0;i<tries&&!done()&&doing.get(id)==job;i++){await new Promise(r=>setTimeout(r,2000));await load();
+      if(a=='hibernate'&&now().status=='running'&&!now().lock&&++idle>15)break}   // the save ended without hibernating
+    if(doing.get(id)!=job)return;   // replaced by a forced stop
+    const ok=done();toast(t(ok?'toast.d.'+a:'toast.slow',{guest:who}),!ok)
+  }catch(x){if(doing.get(id)==job)toast(`${who}: ${x.message}`,1)}
+  if(doing.get(id)==job)doing.delete(id);guests()});
 
 $('#bx').onclick=async()=>{try{await post('api/sair',{})}catch(x){return toast(x.message,1)}location.reload()};
 /* whole Compose project; restarting leaves stopped containers alone, starting says which ones will start */
