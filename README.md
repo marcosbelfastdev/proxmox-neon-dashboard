@@ -9,12 +9,13 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Start, stop, and restart** the Docker containers inside LXC guests, one by one or a whole Compose project at a time. Services get the same buttons.
 - **Logs** of every container and service, in a window you can expand: newest lines first, earlier ones as you scroll up, new ones as they arrive, with copy and download.
 - **Compose files**: the YAML of each project, found through Docker's own labels and colored with your theme.
+- **Console**: a real terminal over SSH in a window you can expand, in the colors of your theme. You choose which containers and VMs have one, and whether they use the dashboard's key or a password typed each time. Remote machines use the connection they already have.
 - **Remote machines**, over SSH: a NAS, a cloud VM, a Mac, with or without Docker. They show the same CPU, RAM, disk, containers, and services as your guests, with the same buttons, plus the free space on every other local disk that's mounted, such as USB drives. If only one of your LXC guests can reach the machine (through a VPN, for example), the connection can go through that guest.
 - **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button.
 - **Your order**: group cards by CT, VM, and remote machine, and sort them by number or name.
 - **Reserved vs. real**: how much RAM and disk you've promised to guests compared with what the host has.
 - **Sign-in with your Proxmox realms**: PAM, PVE, LDAP, AD, and OpenID.
-- **20 themes and an editor**, English and Brazilian Portuguese, and one file to download or restore all your settings.
+- **32 themes in seven styles, and an editor**, English and Brazilian Portuguese, and one file to download or restore all your settings.
 
 The server is one Python file that uses only the standard library. There is nothing to build and no database.
 
@@ -40,6 +41,7 @@ It has been running on one Proxmox VE 9 host. The install script itself has only
 - **Don't expose it to the internet.** By default it only answers private networks (`ALLOWED_NETS`) and only for the address in `HOST`.
 - Only Proxmox users with `VM.Audit`, `VM.PowerMgmt`, and `VM.Console` on `/vms` can sign in. Accounts with two-factor authentication in Proxmox can't sign in with a password yet; use OpenID for those.
 - **Remote machines:** the dashboard has its own SSH key in `/var/lib/painel-pve/ssh`. Whoever holds that key can run commands on the machines you add, as the user you chose. To start and stop services on Linux, that user must be root or have passwordless `sudo` for `systemctl`. On a Mac, the dashboard handles only that user's own services, and only while the user is logged in. The key isn't part of the settings file you download.
+- **Console:** anyone who can sign in to the dashboard can open the consoles you set up, as the SSH user you chose. Passwords are typed in the console and never stored. If you added a remote machine before the console existed, change `restrict` to `restrict,pty` on the dashboard's line in its `authorized_keys`.
 
 ## Configuration
 
@@ -81,4 +83,4 @@ Paste the install line again and choose to remove it. It asks whether to delete 
 
 Code comments and some internal names are in Portuguese. Issues and pull requests in English or Portuguese are welcome.
 
-[MIT license](LICENSE). The fonts Orbitron and JetBrains Mono use the SIL Open Font License, and some icons come from Tabler Icons, under the MIT license (see `licenses/`). Not affiliated with Proxmox Server Solutions GmbH.
+[MIT license](LICENSE). The fonts Orbitron and JetBrains Mono use the SIL Open Font License, and some icons come from Tabler Icons and the terminal is xterm.js, both under the MIT license (see `licenses/`). Not affiliated with Proxmox Server Solutions GmbH.

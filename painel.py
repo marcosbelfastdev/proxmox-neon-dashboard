@@ -5,7 +5,7 @@ Login pelos realms que o próprio Proxmox informa (PAM, PVE, LDAP, AD, OpenID...
 tem permissão de administrar as VMs. Também lê e comanda servidores Docker de fora, por SSH. Config por variáveis de ambiente (ver README). Só biblioteca padrão.
 """
 import calendar
-import base64, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, shlex, ssl, subprocess, sys, threading, time
+import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, ssl, struct, subprocess, sys, termios, threading, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -451,6 +451,9 @@ def read_themes():
         return []
 
 
+LOOKS = ("glass", "flat", "round", "serif", "bold", "terminal", "blueprint")
+
+
 def clean_theme(d, tid):
     """Tema só com os campos conhecidos, todos conferidos."""
     if not isinstance(d, dict):
@@ -460,7 +463,8 @@ def clean_theme(d, tid):
     if not (isinstance(name, str) and 0 < len(name.strip()) <= 40 and type(glow) is int and 0 <= glow <= 150
             and all(isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) for v in colors.values())):
         raise Refuse("theme")
-    return {"id": tid, "name": name.strip(), **colors, "glow": glow, "fx": d.get("fx") is True}
+    return {"id": tid, "name": name.strip(), **colors, "glow": glow, "fx": d.get("fx") is True,
+            "look": d["look"] if d.get("look") in LOOKS else "glass"}
 
 
 def theme_action(path, d):
@@ -928,6 +932,232 @@ def server_action(path, d):
     return {"ok": True, "id": s["id"]}
 
 
+# Console: SSH de dentro do painel. As máquinas remotas usam o acesso que já têm; CT e VM, só depois de alguém configurar. Nenhuma senha é guardada: ou entra a chave
+# do painel, ou o próprio ssh pede a senha na tela da console.
+CONSOLES_FILE = SETTINGS / "consoles.json"
+MAX_CONSOLES = 12             # abertas ao mesmo tempo
+try:
+    consoles = {c["id"]: c for c in json.loads(CONSOLES_FILE.read_text())}
+except FileNotFoundError:
+    consoles = {}
+console_slots = threading.BoundedSemaphore(MAX_CONSOLES)
+
+
+def clean_console(d, code="console"):
+    host, port, user = d.get("host"), d.get("port"), d.get("user")
+    if not (isinstance(host, str) and (not host.strip() or HOST_RE.fullmatch(host.strip())) and type(port) is int and 0 < port < 65536
+            and isinstance(user, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9._-]{0,63}", user.strip()) and d.get("auth") in ("key", "password")):
+        raise Refuse(code)
+    return {"host": host.strip(), "port": port, "user": user.strip(), "auth": d["auth"]}
+
+
+def console_info(i):
+    """O que a tela precisa saber da console de uma máquina; None quando não há acesso."""
+    if i in servers:
+        return {"auth": "key"}
+    return {k: v for k, v in consoles[i].items() if k != "key"} if i in consoles else None
+
+
+def console_server(c):
+    """Destino do SSH. Sem endereço escrito, vale o que a máquina tem agora."""
+    g = next((g for g in state["guests"] if g["id"] == c["id"]), None)
+    if not g:
+        raise Refuse("noserver")
+    host = c["host"] or (g.get("ip") or "").split("/")[0]
+    if not HOST_RE.fullmatch(host or ""):
+        raise Refuse("conhost")
+    return {"id": f"c{c['id']}", "host": host, "port": c["port"], "user": c["user"], "key": c.get("key")}
+
+
+def console_action(path, d):
+    """Liga, altera ou tira a console de um CT ou VM."""
+    global consoles
+    i = d.get("id")
+    if type(i) is not int or (path.endswith("/apagar") and i not in consoles):
+        raise Refuse("noserver")
+    if path.endswith("/apagar"):
+        with lock:
+            new = {k: v for k, v in consoles.items() if k != i}
+            write_private(CONSOLES_FILE, list(new.values()))
+            consoles = new
+        (SSH / f"known-c{i}").unlink(missing_ok=True)
+        return {"ok": True}
+    c = {"id": i, **clean_console(d)}
+    s = console_server(c)
+    public_key()
+    c["key"] = s["key"] = scan_key(s)
+    fp = fingerprint(c["key"])
+    if c["key"] != (consoles.get(i) or {}).get("key"):
+        if d.get("fingerprint") is None:
+            return {"confirm": fp, "host": s["host"]}
+        if d["fingerprint"] != fp:
+            raise Refuse("sshkey")
+    if c["auth"] == "key":
+        try:
+            ssh_run(s, "true")       # 255 = não entrou; qualquer outra resposta é da máquina, já do lado de dentro
+        except subprocess.TimeoutExpired:
+            raise Refuse("sshhost", detail="timeout")
+        finally:
+            close_ssh(s)
+    with lock:
+        new = {**consoles, i: c}
+        write_private(CONSOLES_FILE, list(new.values()))
+        consoles = new
+    return {"ok": True}
+
+
+def console_cmd(s, auth):
+    o = {"BatchMode": "no", "ControlMaster": "no", "ControlPath": "none", "NumberOfPasswordPrompts": 3, "LogLevel": "ERROR", "ClearAllForwardings": "yes",
+         "PreferredAuthentications": "publickey" if auth == "key" else "password,keyboard-interactive"}
+    # no ssh vale a primeira opção que aparece; `-e none` desliga os comandos do próprio ssh (~C abriria túneis pelo host)
+    return ["ssh", "-F", "/dev/null", "-tt", "-e", "none", *(x for k, v in o.items() for x in ("-o", f"{k}={v}")),
+            *(a for a in ssh_args(s)[3:] if a != "-T"), "--", s["host"]]
+
+
+class WebSocket:
+    """O necessário do RFC 6455, numa thread só: a conexão TLS não aceita ler e escrever ao mesmo tempo em duas."""
+    MAX = 1 << 20
+
+    def __init__(self, sock):
+        self.sock, self.buf, self.parts, self.kind = sock, b"", b"", 0
+
+    def send(self, op, data=b""):
+        n = len(data)
+        head = bytes([0x80 | op]) + (bytes([n]) if n < 126 else b"\x7e" + struct.pack(">H", n) if n < 65536 else b"\x7f" + struct.pack(">Q", n))
+        self.sock.sendall(head + data)
+
+    def waiting(self):
+        return bool(getattr(self.sock, "pending", int)())
+
+    def read(self):
+        """O que chegou, como [(tipo, dados)]; None quando a conexão acabou."""
+        self.sock.settimeout(0)
+        try:
+            new = self.sock.recv(65536)
+        except (BlockingIOError, ssl.SSLWantReadError):   # chegou só parte de um registro TLS
+            return []
+        finally:
+            self.sock.settimeout(20)
+        if not new:
+            return None
+        self.buf += new
+        out = []
+        while len(self.buf) >= 6:
+            b, n, i = self.buf, self.buf[1] & 127, 2
+            if n == 126:
+                n, i = struct.unpack(">H", b[2:4])[0], 4
+            elif n == 127:
+                if len(b) < 10:
+                    break
+                n, i = struct.unpack(">Q", b[2:10])[0], 10
+            if not b[1] & 128 or n > self.MAX or len(self.parts) > self.MAX:
+                return None
+            if len(b) < i + 4 + n:
+                break
+            key, data, op = b[i:i + 4], b[i + 4:i + 4 + n], b[0] & 15
+            data = (int.from_bytes(data, "big") ^ int.from_bytes((key * (n // 4 + 1))[:n], "big")).to_bytes(n, "big")
+            self.buf = b[i + 4 + n:]
+            if op >= 8:
+                out.append((op, data))
+                continue
+            self.kind, self.parts = op or self.kind, self.parts + data
+            if b[0] & 128:
+                out.append((self.kind, self.parts))
+                self.parts = b""
+        return out
+
+
+def set_size(fd, d):
+    cols, rows = d.get("cols"), d.get("rows")
+    if type(cols) is int and type(rows) is int and 1 < cols <= 1000 and 1 < rows <= 1000:
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+
+def run_console(ws, cmd, size, still):
+    """Liga o ssh à conexão até um dos dois acabar. `still` diz se quem abriu ainda pode estar aqui."""
+    fd, tty = os.openpty()
+    proc = None
+    try:
+        set_size(fd, size)
+        # setsid -c dá um terminal próprio ao ssh; é nele que o pedido de senha aparece
+        proc = subprocess.Popen(["setsid", "-c", *cmd], stdin=tty, stdout=tty, stderr=tty, env={
+            "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "TERM": "xterm-256color", "LANG": "C.UTF-8"})
+        os.close(tty)
+        tty = None
+        os.set_blocking(fd, False)
+        todo, seen, asked, checked = b"", time.time(), time.time(), time.time()
+        while True:
+            # dados já decifrados pelo TLS não aparecem no select
+            r = [ws.sock] if ws.waiting() else select.select([ws.sock, fd], [fd] if todo else [], [], 5)[0]
+            now = time.time()
+            if fd in r:
+                try:
+                    data = os.read(fd, 65536)
+                except BlockingIOError:
+                    data = None
+                except OSError:      # o ssh terminou
+                    data = b""
+                if data == b"":
+                    try:
+                        code = proc.wait(5)
+                    except subprocess.TimeoutExpired:
+                        code = None
+                    ws.send(1, json.dumps({"exit": code}).encode())
+                    ws.send(8, struct.pack(">H", 1000))
+                    return "fim"
+                if data:
+                    ws.send(2, data)
+            if ws.sock in r:
+                got = ws.read()
+                if got is None:
+                    return "janela fechada"
+                seen = now
+                for op, data in got:
+                    if op == 2:
+                        todo += data
+                    elif op == 1:
+                        try:
+                            d = json.loads(data)
+                        except ValueError:
+                            d = None
+                        if isinstance(d, dict):
+                            set_size(fd, d)
+                    elif op == 9:
+                        ws.send(10, data)
+                    elif op == 8:
+                        return "janela fechada"
+                if len(todo) > 4 * ws.MAX:
+                    return "entrada demais"
+            if todo:
+                try:
+                    todo = todo[os.write(fd, todo[:4096]):]
+                except BlockingIOError:
+                    pass
+                except OSError:
+                    todo = b""
+            if now - asked > 20:
+                ws.send(9)
+                asked = now
+            if now - seen > 70:
+                return "sem resposta"
+            if now - checked > 15:
+                checked = now
+                if not still():
+                    ws.send(1, json.dumps({"error": "session"}).encode())
+                    ws.send(8, struct.pack(">H", 1008))
+                    return "login encerrado"
+    finally:
+        if tty is not None:
+            os.close(tty)
+        os.close(fd)                 # o ssh recebe SIGHUP
+        if proc:
+            try:
+                proc.wait(3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
 NOTES_FILE = SETTINGS / "avisos.json"   # avisos do usuário antes de desligar: {"101" ou "101/container" ou "*/container": {idioma: texto}}
 
 
@@ -944,7 +1174,7 @@ def notes(code):
 def restore_settings(d):
     """Restaura temas e escolhas de serviços de um arquivo. Tudo ou nada: um item inválido recusa o arquivo inteiro.
     Temas, stacks e servidores que não estão no arquivo ficam; as escolhas de serviços passam a ser exatamente as do arquivo (se ele as tiver)."""
-    global chosen, stacks, servers
+    global chosen, stacks, servers, consoles
     new, services, groups = d.get("themes"), d.get("services"), d.get("stacks", [])
     if not isinstance(new, list) or len(new) > MAX_THEMES or not (services is None or isinstance(services, dict) and len(services) <= 500):
         raise Refuse("setfile")
@@ -964,6 +1194,12 @@ def restore_settings(d):
             and isinstance(x.get("key"), str) and KEY_RE.fullmatch(x["key"]) for x in hosts):
         raise Refuse("setfile")
     hosts = {x["id"]: {"id": x["id"], **clean_server(x, "setfile"), "key": x["key"]} for x in hosts}
+    access = d.get("consoles", [])
+    if not isinstance(access, list) or len(access) > 1000 or not all(
+            isinstance(x, dict) and type(x.get("id")) is int and 0 < x["id"] < EXT
+            and isinstance(x.get("key"), str) and KEY_RE.fullmatch(x["key"]) for x in access):
+        raise Refuse("setfile")
+    access = {x["id"]: {"id": x["id"], **clean_console(x, "setfile"), "key": x["key"]} for x in access}
     with lock:
         merged = {**{x["id"]: x for x in stacks}, **groups}
         if len(merged) > MAX_STACKS:
@@ -982,6 +1218,10 @@ def restore_settings(d):
             allhosts = {**servers, **hosts}
             write_private(SERVERS_FILE, list(allhosts.values()))
             servers = allhosts
+        if access:
+            access = {**consoles, **access}
+            write_private(CONSOLES_FILE, list(access.values()))
+            consoles = access
         if groups:
             write_private(STACKS_FILE, list(merged.values()))
             stacks = list(merged.values())
@@ -1426,6 +1666,46 @@ class H(BaseHTTPRequestHandler):
             self.send(403, {"error": "denied"})
         return ok
 
+    def console(self, user):
+        """Abre a console de uma máquina por WebSocket."""
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        # um WebSocket não passa pelo CORS: a origem tem de ser o próprio painel
+        if self.headers.get("Upgrade", "").lower() != "websocket" or not key or urlsplit(self.headers.get("Origin", "")).netloc != self.headers.get("Host"):
+            return self.send(403, {"error": "denied"})
+        if not user:
+            return self.send(401, {"error": "session"})
+        self.close_connection = True
+        self.protocol_version = "HTTP/1.1"
+        self.send_response(101)
+        for k, v in (("Upgrade", "websocket"), ("Connection", "Upgrade"),
+                     ("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode())):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.flush()
+        ws = WebSocket(self.connection)
+        q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+        num = {k: int(q[k]) if re.fullmatch(r"\d{1,10}", q.get(k, "")) else 0 for k in ("vmid", "cols", "rows")}
+        i, how = num["vmid"], "recusada"
+        busy = not console_slots.acquire(blocking=False)
+        try:
+            if busy:
+                raise Refuse("conlimit", max=MAX_CONSOLES)
+            if not console_info(i):
+                raise Refuse("noserver")
+            s = servers.get(i) or console_server(consoles[i])
+            print(f"console usuario={user!r} id={i} ssh={s['user']}@{s['host']}:{s['port']} ip={self.client_address[0]} aberta", flush=True)
+            sess = self.session
+            how = run_console(ws, console_cmd(s, console_info(i)["auth"]), num, lambda: sess()[1] == user and console_info(i))
+        except Refuse as e:
+            ws.send(1, json.dumps(e.out, ensure_ascii=False).encode())
+            ws.send(8, struct.pack(">H", 1000))
+        except OSError as e:
+            how = type(e).__name__
+        finally:
+            if not busy:
+                console_slots.release()
+            print(f"console usuario={user!r} id={num['vmid']} encerrada: {how}", flush=True)
+
     def do_GET(self):
         if not self.allowed():
             return
@@ -1457,7 +1737,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(401, {"error": "session"})
             with lock:
                 out = {**state, "reserved": dict(reserved)}
-            out["guests"] = [{**g, "inner": inner.get(g["id"])} for g in out["guests"] + server_cards()]
+            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"])} for g in out["guests"] + server_cards()]
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"]], "job": jobs.get(s["id"])} for s in stacks]
@@ -1472,7 +1752,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/preferencias":
             return self.send(200, read_prefs().get(logged) or {}) if logged else self.send(401, {"error": "session"})
         if path == "/api/ajustes":
-            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values())}) if logged else self.send(401, {"error": "session"})
+            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values()), "consoles": list(consoles.values())}) if logged else self.send(401, {"error": "session"})
         if re.fullmatch(r"/api/services/\d{1,10}", path):
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -1494,6 +1774,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(409, e.out)
             except subprocess.TimeoutExpired:
                 return self.send(504, {"error": "timeout"})
+        if path == "/api/console":
+            return self.console(logged)
         if path == "/api/log":
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -1551,6 +1833,13 @@ class H(BaseHTTPRequestHandler):
             try:
                 out = server_action(self.path, d)
                 print(f"acao usuario={user!r} servidor={d.get('name')!r} id={d.get('id')} acao={self.path!r} resultado={out}", flush=True)
+                return self.send(200, out)
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path in ("/api/console", "/api/console/apagar"):
+            try:
+                out = console_action(self.path, d)
+                print(f"acao usuario={user!r} id={d.get('id')} acao={self.path!r} ssh={d.get('user')!r} por={d.get('auth')!r} resultado={out}", flush=True)
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)

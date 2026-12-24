@@ -20,7 +20,29 @@ const THEMES=[
 {id:'sakura',name:'Sakura',bg:'#fbe9ef',panel:'#fffafc',text:'#3d2230',halo:'#f29bb8',low:'#c2497a',mid:'#7a5cc4',high:'#d11f3f',on:'#2a8f5c',off:'#d11f3f',glow:45,fx:false},
 {id:'mint',name:'Mint',bg:'#e2f3ec',panel:'#fbfffd',text:'#15302a',halo:'#57c7a3',low:'#0f8268',mid:'#2f6fc0',high:'#c9364f',on:'#1f9455',off:'#c9364f',glow:45,fx:false},
 {id:'paper',name:'Paper',bg:'#efe6d3',panel:'#fbf6ea',text:'#3a2f22',halo:'#c9a66b',low:'#2e7d5b',mid:'#4a6fa5',high:'#b3261e',on:'#4d7f2a',off:'#b3261e',glow:25,fx:false},
-{id:'solarized',name:'Solarized Light',bg:'#e9e2cd',panel:'#fdf6e3',text:'#2f434b',halo:'#6db3d9',low:'#1f78b8',mid:'#7a5fb8',high:'#cb2f6f',on:'#5f7a00',off:'#d1302b',glow:35,fx:false}];
+{id:'solarized',name:'Solarized Light',bg:'#e9e2cd',panel:'#fdf6e3',text:'#2f434b',halo:'#6db3d9',low:'#1f78b8',mid:'#7a5fb8',high:'#cb2f6f',on:'#5f7a00',off:'#d1302b',glow:35,fx:false},
+{id:'blueprint',name:'Blueprint',bg:'#123a70',panel:'#174682',text:'#f1f7ff',halo:'#cfe3ff',low:'#a9d6ff',mid:'#ffd670',high:'#ffab9b',on:'#93f2b8',off:'#ffb3a6',glow:0,fx:false,look:'blueprint'},
+{id:'amber',name:'Amber Terminal',bg:'#0b0600',panel:'#150c00',text:'#ffc56b',halo:'#ff9d00',low:'#ffb000',mid:'#ffd98a',high:'#ff6b35',on:'#d3e36a',off:'#ff5a36',glow:35,fx:false,look:'terminal'},
+{id:'contrast',name:'High Contrast',bg:'#000000',panel:'#000000',text:'#ffffff',halo:'#ffffff',low:'#ffe600',mid:'#00e5ff',high:'#ff7aff',on:'#00ff66',off:'#ff7070',glow:0,fx:false,look:'bold'},
+{id:'burgundy',name:'Burgundy',bg:'#26050e',panel:'#430f1e',text:'#ffeadd',halo:'#d9a566',low:'#f0bd7c',mid:'#ff9fb0',high:'#ff7468',on:'#a9d99a',off:'#ff8a80',glow:20,fx:false,look:'serif'},
+{id:'forest',name:'Forest',bg:'#12251b',panel:'#1e3a2b',text:'#f3f1dd',halo:'#8cba74',low:'#c3dc82',mid:'#e8bd62',high:'#f48b68',on:'#8fe39a',off:'#ff9a86',glow:10,fx:false,look:'round'},
+{id:'lagoon',name:'Lagoon',bg:'#0a666d',panel:'#084a50',text:'#f2fffb',halo:'#5fe0d2',low:'#ffd48f',mid:'#8ff0e2',high:'#ffa28c',on:'#a4f5a0',off:'#ffb3a3',glow:15,fx:false,look:'round'},
+{id:'newsprint',name:'Newsprint',bg:'#e9e7e1',panel:'#f7f6f2',text:'#1a1a1a',halo:'#1a1a1a',low:'#333333',mid:'#77706a',high:'#a3121f',on:'#1f6b3a',off:'#a3121f',glow:0,fx:false,look:'serif'},
+{id:'swiss',name:'Swiss',bg:'#ffffff',panel:'#ffffff',text:'#0a0a0a',halo:'#0a0a0a',low:'#0047c2',mid:'#0a0a0a',high:'#d9000d',on:'#007a3d',off:'#d9000d',glow:0,fx:false,look:'bold'},
+{id:'pocket',name:'Pocket 8-bit',bg:'#a7b56b',panel:'#c9d49a',text:'#1c2a10',halo:'#3d5423',low:'#3b5a1c',mid:'#6b4d0c',high:'#8c1838',on:'#1f6114',off:'#96201d',glow:0,fx:false,look:'terminal'},
+{id:'terracotta',name:'Terracotta',bg:'#e59c7a',panel:'#fbefe4',text:'#3a1a10',halo:'#a8452a',low:'#0b5c5e',mid:'#ad4524',high:'#a3123e',on:'#2f7a35',off:'#b3202c',glow:0,fx:false,look:'flat'},
+{id:'lavender',name:'Lavender',bg:'#cfc2f7',panel:'#ffffff',text:'#281c52',halo:'#8a68f5',low:'#6236e0',mid:'#c42f86',high:'#cf2150',on:'#18804f',off:'#cf2150',glow:20,fx:false,look:'round'},
+{id:'citrus',name:'Citrus',bg:'#ffd23f',panel:'#fffdf3',text:'#2c2300',halo:'#e07b00',low:'#b94e00',mid:'#2e7429',high:'#c2183c',on:'#2e7429',off:'#c2183c',glow:0,fx:false,look:'flat'}];
+/* the shape of a theme, apart from its colors: corners, fonts, frame, and background. No `look` = the original glass */
+const SANS='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',MONO='JB,ui-monospace,Menlo,monospace',lines=(c,s,w=1)=>`linear-gradient(${c} ${w}px,transparent ${w}px) 0 0/${s}px ${s}px,linear-gradient(90deg,${c} ${w}px,transparent ${w}px) 0 0/${s}px ${s}px`;
+const LOOKS={
+glass:{r:14,rb:8,tf:'Orbitron,sans-serif',bf:MONO},
+flat:{r:6,rb:5,tf:SANS,bf:SANS,tw:750},
+round:{r:26,rb:17,tf:'ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",'+SANS,bf:SANS,tw:700,bg:(t,a)=>`radial-gradient(${a(t.halo,.2)} 2px,transparent 2.5px) 0 0/26px 26px`},
+serif:{r:2,rb:2,tf:'"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif',bf:'Georgia,"Times New Roman",serif',tw:700,double:1},
+bold:{r:0,rb:0,tf:'"Helvetica Neue",Helvetica,Arial,sans-serif',bf:'"Helvetica Neue",Helvetica,Arial,sans-serif',tw:800,w:2},
+terminal:{r:0,rb:0,tf:MONO,bf:MONO,tw:700,bg:(t,a)=>`repeating-linear-gradient(0deg,${a(t.text,.055)} 0 1px,transparent 1px 3px)`},
+blueprint:{r:0,rb:0,tf:MONO,bf:MONO,tw:700,dash:1,bg:(t,a)=>lines(a(t.text,.15),120)+','+lines(a(t.text,.07),24)}};
 const COLORS=['bg','panel','text','halo','low','mid','high','on','off'];
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const alpha=(h,a)=>`rgba(${rgb(h)},${Math.min(1,Math.max(0,a)).toFixed(3)})`;
@@ -31,6 +53,7 @@ const isLight=t=>lum(t.panel)>.35;
 /* reduz a mistura até o texto ficar legível (4,5:1), se der */
 const least=(k,make,read)=>{while(k>.05&&read(make(k))<4.55)k-=.03;return make(k)};
 let theme=THEMES[0];
+let termTheme;   // colors for the console window
 function applyTheme(t){
   theme=t;const light=isLight(t),g=t.glow/100,h=a=>alpha(t.halo,a*g),hi=a=>alpha(t.high,a*g),white=a=>`rgba(255,255,255,${a})`;
   const cool=mix(t.halo,t.mid,.5),btn=(c,a)=>mix(t.panel,c,a),dim=least(light?.3:.38,k=>mix(t.text,t.panel,k),c=>Math.min(contrast(c,t.panel),contrast(c,t.bg))),shade=light?alpha(mix(t.text,t.halo,.2),.22):'rgba(0,0,0,.6)';
@@ -52,6 +75,18 @@ function applyTheme(t){
   /* YAML colors: the theme's own, pulled toward the text color until they are readable */
   const onSunk=c=>{let k=0;while(k<1&&contrast(mix(c,t.text,k),v.sunk)<4.6)k+=.05;return mix(c,t.text,Math.min(k,1))};
   v.ykey=onSunk(t.low);v.ystr=onSunk(t.on);v.ynum=onSunk(t.mid);v.yvar=onSunk(mix(t.mid,'#ff9a3c',.7));v.ydim=onSunk(dim);
+  /* terminal: the usual sixteen colors, leaning toward the theme */
+  const on=c=>onSunk(c),up=c=>mix(on(c),t.text,.25),yel=mix(t.mid,'#e8b93a',.7),blu=mix(t.halo,'#4d8dff',.6),mgt=mix(t.high,'#c678dd',.6),cya=mix(t.low,'#35c4d0',.6),gry=mix(v.sunk,t.text,.55);
+  termTheme={background:v.sunk,foreground:t.text,cursor:t.low,cursorAccent:v.sunk,selectionBackground:mix(v.sunk,t.halo,.45),black:light?t.text:mix(v.sunk,t.text,.28),red:on(t.off),green:on(t.on),yellow:on(yel),blue:on(blu),magenta:on(mgt),cyan:on(cya),white:light?gry:mix(t.text,v.sunk,.15),
+    brightBlack:gry,brightRed:up(t.off),brightGreen:up(t.on),brightYellow:up(yel),brightBlue:up(blu),brightMagenta:up(mgt),brightCyan:up(cya),brightWhite:t.text};
+  const name=LOOKS[t.look]?t.look:'glass',k=LOOKS[name];
+  Object.assign(v,{r:k.r+'px',rb:k.rb+'px',tf:k.tf,bf:k.bf,tw:k.tw||600,tw2:k.tw||800,ls:name=='glass'?'.06em':'0',cb:`${k.double?3:k.w||1}px ${k.double?'double':k.dash?'dashed':'solid'}`,pat:lines(v.grid,44)});
+  if(name!='glass'){   /* solid surfaces: no glass, no gradients, no colored light in the background */
+    const soft=t.glow?`0 0 ${Math.round(t.glow/3)}px ${h(.5)}`:'none',lift=name=='round'?`0 6px 18px ${shade}`:'none',btn1=mix(t.panel,t.halo,light?.1:.16);
+    Object.assign(v,{pat:k.bg?k.bg(t,alpha):'none',aura1:'transparent',aura2:'transparent',aura3:'transparent',glass:'linear-gradient(transparent,transparent)',panel:t.panel,pop:t.panel,bar:t.bg,line:alpha(t.halo,k.w||k.double?1:.7),
+      halo:lift!='none'?lift:soft,halo2:lift!='none'?lift:soft,hot:`0 0 0 1px ${t.high}`,offhalo:lift,title:t.glow&&name=='terminal'?`0 0 8px ${h(1)}`:'none',
+      face:`linear-gradient(${btn1},${btn1})`,faced:mix(t.panel,t.halo,.3),bshade:'none',btext:'none',bhalo:`0 0 0 1px ${v.ring}`,dface:`linear-gradient(${mix(t.panel,t.high,.14)},${mix(t.panel,t.high,.14)})`,dhalo:`0 0 0 1px ${t.high}`})}
+  document.documentElement.dataset.look=name;
   const s=document.documentElement.style;for(const k in v)s.setProperty('--'+k,v[k]);
   s.colorScheme=light?'light':'dark';document.querySelector('meta[name=theme-color]').content=t.bg}
 function rememberTheme(t){localStorage.setItem('tema',JSON.stringify(t));applyTheme(t)}
