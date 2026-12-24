@@ -1022,6 +1022,31 @@ def container_action(vmid, name, action):
     inspect(vmid)
 
 
+def project_action(vmid, name, action):
+    """Projeto do Compose inteiro. Reiniciar só mexe nos que estão ligados: os parados continuam parados."""
+    if not NAME_RE.match(name) or name not in {i["group"] for i in inner.get(vmid, {}).get("items", []) if i["kind"] == "docker"}:
+        raise Refuse("noproject")
+    r = run(vmid, "docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={name}",
+            "--format", '{{.Names}}|{{.State}}|{{.Label "com.docker.compose.service"}}')
+    rows = [l.split("|", 2) for l in r.stdout.splitlines() if l.count("|") == 2]
+    if r.returncode or not rows:
+        raise Refuse("docker", detail=(r.stderr.strip() or "?")[:300])
+    live = [x for x in rows if x[1] in ("running", "restarting", "paused")]
+    todo = [x for x in rows if x not in live] if action == "start" else live
+    if not todo:
+        raise Refuse("projrunning" if action == "start" else "projstopped")
+    if run(vmid, "docker", "compose", "version").returncode == 0:   # o Compose respeita a ordem de dependência
+        cmd = ["docker", "compose", "-p", name, action, *(sorted({x[2] for x in todo}) if action == "restart" else [])]
+    else:
+        cmd = ["docker", action, *(x[0] for x in todo)]
+    try:
+        r = run(vmid, *cmd, timeout=300)
+        if r.returncode:
+            raise Refuse("docker", detail=((r.stderr.strip().splitlines() or [str(r.returncode)])[-1])[:300])
+    finally:
+        inspect(vmid)
+
+
 class H(BaseHTTPRequestHandler):
     server_version, sys_version, timeout = "painel", "", 30
 
@@ -1274,8 +1299,10 @@ class H(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/guest" and action in ("start", "shutdown"):
                 guest_action(vmid, action)
-            elif self.path == "/api/container" and action in ("start", "stop") and isinstance(name, str):
+            elif self.path == "/api/container" and action in ("start", "stop", "restart") and isinstance(name, str):
                 container_action(vmid, name, action)
+            elif self.path == "/api/project" and action in ("start", "stop", "restart") and isinstance(name, str):
+                project_action(vmid, name, action)
             else:
                 code, out = 400, {"error": "action"}
         except Refuse as e:

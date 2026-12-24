@@ -74,10 +74,10 @@ h2 small{font:400 12.5px JB,monospace;letter-spacing:0;color:var(--dim);margin-l
 button.danger{border-color:var(--dline);background:var(--dface)}
 button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dhalo)}
 
-.items{display:grid;gap:2px 22px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));align-content:start}
+.items{display:grid;gap:2px 22px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));align-content:start}
 .it{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 0;border-bottom:1px solid var(--rule);min-width:0}
 .it .t{flex:1;min-width:0}
-.it .t div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .t div{overflow-wrap:anywhere}
 .it .dot{width:9px;height:9px}
 .it button.b{min-height:30px;padding:3px 10px;font-weight:400}
 .bar2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:30px 0 12px}
@@ -90,8 +90,18 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .ord input{width:18px;height:18px;accent-color:var(--cyan)}
 .gh{grid-column:1/-1;margin:10px 0 -4px;font:600 15px Orbitron,sans-serif;color:var(--ink)}
 .gh small{margin-left:9px;font:13px JB,monospace;color:var(--dim)}
+.ctl{display:flex;gap:4px;flex:none}.it .ctl button.b{display:grid;place-items:center;width:32px;padding:0}.ctl svg{width:17px;height:17px;fill:currentColor}.it .ctl button.b:disabled{opacity:.28}
+.cpjs{columns:360px;column-gap:18px}
+.cpj{break-inside:avoid;margin:0 0 12px;border:1px solid var(--rule);border-radius:10px;padding:2px 11px 4px;min-width:0}
+.cpj .items{grid-template-columns:minmax(0,1fr)}.cpj .it:last-child{border-bottom:0}.cpj .it .ic{display:none}
+.cpjh{display:flex;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--rule)}
+.cpjh .t{flex:1;min-width:0}.cpjh h5{margin:0;font:700 13px JB,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cpjh .ctl button.b{display:grid;place-items:center;width:34px;min-height:32px;padding:0}.cpjh .ctl button.b:disabled{opacity:.28}
+.dot.part{background:linear-gradient(90deg,var(--green) 50%,var(--red) 50%)}
+.lo{margin:4px 0 2px}
 .more{min-width:34px;padding:3px 8px!important}
-#menu{margin:0;inset:auto;padding:7px;min-width:210px;max-width:min(320px,calc(100vw - 20px));max-height:60vh;overflow:auto;color:var(--ink);background:var(--glass),var(--pop)}
+/* fixed: .card is relative, which would pin the menu to the page instead of the visible area */
+#menu{position:fixed;margin:0;inset:auto;padding:7px;min-width:210px;max-width:min(320px,calc(100vw - 20px));max-height:min(60vh,calc(100dvh - 20px));overflow:auto;overscroll-behavior:contain;color:var(--ink);background:var(--glass),var(--pop)}
 #menu p{margin:4px 9px 6px;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
 #menu button{all:unset;box-sizing:border-box;display:flex;gap:9px;width:100%;min-height:38px;align-items:center;padding:6px 9px;border-radius:7px;cursor:pointer;font-size:13.5px;overflow-wrap:anywhere}
 #menu button:hover,#menu button:focus{background:var(--rule)}
@@ -311,13 +321,26 @@ function svcStatus(i){
 const ICON={docker:'M21.81 10.25C21.75 10.21 21.25 9.82 20.17 9.82C19.89 9.82 19.61 9.85 19.33 9.9C19.12 8.5 17.95 7.79 17.9 7.76L17.61 7.59L17.43 7.86C17.19 8.22 17 8.63 16.92 9.05C16.72 9.85 16.84 10.61 17.25 11.26C16.76 11.54 15.96 11.61 15.79 11.61H2.62C2.28 11.61 2 11.89 2 12.24C2 13.39 2.18 14.54 2.58 15.62C3.03 16.81 3.71 17.69 4.58 18.23C5.56 18.83 7.17 19.17 9 19.17C9.79 19.17 10.61 19.1 11.42 18.95C12.54 18.75 13.62 18.36 14.61 17.79C15.43 17.32 16.16 16.72 16.78 16C17.83 14.83 18.45 13.5 18.9 12.35H19.09C20.23 12.35 20.94 11.89 21.33 11.5C21.59 11.26 21.78 10.97 21.92 10.63L22 10.39L21.81 10.25M3.85 11.24H5.61C5.69 11.24 5.77 11.17 5.77 11.08V9.5C5.77 9.42 5.7 9.34 5.61 9.34H3.85C3.76 9.34 3.69 9.41 3.69 9.5V11.08C3.7 11.17 3.76 11.24 3.85 11.24M6.28 11.24H8.04C8.12 11.24 8.2 11.17 8.2 11.08V9.5C8.2 9.42 8.13 9.34 8.04 9.34H6.28C6.19 9.34 6.12 9.41 6.12 9.5V11.08C6.13 11.17 6.19 11.24 6.28 11.24M8.75 11.24H10.5C10.6 11.24 10.67 11.17 10.67 11.08V9.5C10.67 9.42 10.61 9.34 10.5 9.34H8.75C8.67 9.34 8.6 9.41 8.6 9.5V11.08C8.6 11.17 8.66 11.24 8.75 11.24M11.19 11.24H12.96C13.04 11.24 13.11 11.17 13.11 11.08V9.5C13.11 9.42 13.05 9.34 12.96 9.34H11.19C11.11 9.34 11.04 9.41 11.04 9.5V11.08C11.04 11.17 11.11 11.24 11.19 11.24M6.28 9H8.04C8.12 9 8.2 8.91 8.2 8.82V7.25C8.2 7.16 8.13 7.09 8.04 7.09H6.28C6.19 7.09 6.12 7.15 6.12 7.25V8.82C6.13 8.91 6.19 9 6.28 9M8.75 9H10.5C10.6 9 10.67 8.91 10.67 8.82V7.25C10.67 7.16 10.61 7.09 10.5 7.09H8.75C8.67 7.09 8.6 7.15 8.6 7.25V8.82C8.6 8.91 8.66 9 8.75 9M11.19 9H12.96C13.04 9 13.11 8.91 13.11 8.82V7.25C13.11 7.16 13.04 7.09 12.96 7.09H11.19C11.11 7.09 11.04 7.15 11.04 7.25V8.82C11.04 8.91 11.11 9 11.19 9M11.19 6.72H12.96C13.04 6.72 13.11 6.65 13.11 6.56V5C13.11 4.9 13.04 4.83 12.96 4.83H11.19C11.11 4.83 11.04 4.89 11.04 5V6.56C11.04 6.64 11.11 6.72 11.19 6.72M13.65 11.24H15.41C15.5 11.24 15.57 11.17 15.57 11.08V9.5C15.57 9.42 15.5 9.34 15.41 9.34H13.65C13.57 9.34 13.5 9.41 13.5 9.5V11.08C13.5 11.17 13.57 11.24 13.65 11.24',service:'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z'};
 const icon=k=>`<svg class="ic ${k}" viewBox="0 0 24 24" role="img" aria-label="${esc(t('kind.'+k))}"><title>${esc(t('kind.'+k))}</title><path d="${ICON[k]}"/></svg>`;
 const menuBtn=(id,i)=>`<button class="b more" data-menu data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}" aria-haspopup="menu" aria-label="${esc(t('stack.menu',{name:i.name}))}">⋯</button>`;
-function itemRow(id,i,where){const c=i.kind=='docker'&&!['gone','guestoff','reading'].includes(i.st),k=id+'/'+i.name,b=busy.has(k);
-  return`<div class="it" data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}">${icon(i.kind)}<i class="dot ${i.bad?'bad':i.on?'on':''}"></i><div class="t"><div title="${esc(i.image||i.name)}">${esc(i.name)}</div><div class="sub">${esc([where,svcStatus(i)].filter(Boolean).join(' · '))}</div></div>${c?`<button class="b" data-c="${esc(i.name)}" data-id="${id}" data-a="${i.on?'stop':'start'}" aria-label="${t(i.on?'action.cstop':'action.cstart')} ${esc(i.name)}" ${b?'disabled':''}>${b?t('action.wait'):t(i.on?'action.cstop':'action.cstart')}</button>`:''}${menuBtn(id,i)}</div>`}
+/* start, stop and restart: always in the same place; only the ones that make sense right now can be clicked */
+const CTL={start:'M8,5.14V19.14L19,12.14L8,5.14Z',stop:'M18,18H6V6H18V18Z',restart:'M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z'};
+const isLive=i=>i.on||i.st=='restarting'||i.health=='paused';
+function ctl(id,name,can,b,key='c'){
+  return`<div class="ctl">${['start','stop','restart'].map(a=>{const x=esc(t(`action.c${a}`));return`<button class="b" data-${key}="${esc(name)}" data-id="${id}" data-a="${a}" title="${x}" aria-label="${x} ${esc(name)}" ${b||!can[a=='start'?0:1]?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[a]}"/></svg></button>`}).join('')}</div>`}
+function itemRow(id,i,where){const c=i.kind=='docker'&&!['gone','guestoff','reading'].includes(i.st),b=busy.has(id+'/'+i.name)||!!i.group&&busy.has(id+'/~'+i.group);
+  return`<div class="it" data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}">${icon(i.kind)}<i class="dot ${i.bad?'bad':i.on?'on':''}"></i><div class="t"><div title="${esc(i.image||i.name)}">${esc(i.name)}</div><div class="sub">${esc([where,b?t('action.wait'):svcStatus(i)].filter(Boolean).join(' · '))}</div></div>${c?ctl(id,i.name,[!isLive(i),isLive(i)],b):''}${menuBtn(id,i)}</div>`}
+/* containers of the same Compose project stay together, with the same buttons for the whole project */
+const members=(g,p)=>g.inner.items.filter(i=>i.kind=='docker'&&i.group==p);
+function dockers(g,l){
+  const by=Map.groupBy(l,i=>i.group||''),row=i=>itemRow(g.id,i),multi=[...by].filter(([p,m])=>p&&m.length>1).sort((a,b)=>b[1].some(isLive)-a[1].some(isLive)||a[0].localeCompare(b[0]));
+  const loose=l.filter(i=>!multi.some(([p])=>p==i.group));
+  return(multi.length?`<div class="cpjs">${multi.map(([p,m])=>{const on=m.filter(isLive).length,b=busy.has(g.id+'/~'+p);
+    return`<div class="cpj" role="group" aria-label="${esc(t('compose.label',{name:p}))}"><div class="cpjh"><i class="dot ${m.some(i=>i.bad)?'bad':on==m.length?'on':on?'part':''}"></i><div class="t"><h5 title="${esc(p)}">${esc(p)}</h5><div class="sub">${esc(b?t('action.wait'):t('compose.count',{on,n:m.length}))}</div></div>${ctl(g.id,p,[on<m.length,on>0],b||m.some(i=>busy.has(g.id+'/'+i.name)),'g')}</div><div class="items">${m.map(row).join('')}</div></div>`}).join('')}</div>`:'')
+    +(loose.length?(multi.length?`<p class="note lo">${esc(t('compose.loose'))}</p>`:'')+`<div class="items">${loose.map(row).join('')}</div>`:'')}
 function items(g){
   const n=g.inner; if(g.type=='qemu')return'';
   if(!n)return`<p class="note">${esc(t('svc.reading'))}</p>`;
   const row=i=>itemRow(g.id,i);
-  const sec=(k,title,extra)=>{const l=n.items.filter(i=>i.kind==k);return !l.length&&!extra?'':`<div class="sec"><h4>${icon(k)}${esc(t(title))} <span>${nf(l.length,0)}</span></h4>${extra||''}</div>`+(l.length?`<div class="items">${l.map(row).join('')}</div>`:`<p class="note">${esc(t(n.custom?'svc.nochoice':'svc.none'))}</p>`)};
+  const sec=(k,title,extra)=>{const l=n.items.filter(i=>i.kind==k);return !l.length&&!extra?'':`<div class="sec"><h4>${icon(k)}${esc(t(title))} <span>${nf(l.length,0)}</span></h4>${extra||''}</div>`+(l.length?k=='docker'?dockers(g,l):`<div class="items">${l.map(row).join('')}</div>`:`<p class="note">${esc(t(n.custom?'svc.nochoice':'svc.none'))}</p>`)};
   return(n.error?`<p class="note err">${esc(errText(n.error))}</p>`:'')+sec('docker','kind.dockers')+(n.systemd===false?'':sec('service','kind.services',`<button class="b" data-svc="${g.id}" aria-label="${esc(t('svc.choose')+': '+g.name)}">${esc(t('svc.choose'))}</button>`))}
 /* ordem dos cartões */
 const ORDER={group:'none',sort:'id',running:true},okOrder=o=>o&&['none','ct','vm','docker'].includes(o.group)&&['id','name'].includes(o.sort)&&typeof o.running=='boolean';
@@ -341,7 +364,7 @@ function guests(){
     el.className=`card ${sig[id]?'calm':''} ${on?hot?'hot':'':'off'} ${on&&open&&cnt>12?'wide':''}`;
     const k=JSON.stringify([on,open,b,g.name,g.lock,g.cpu==null,on&&g.inner,[...busy].filter(x=>x.startsWith(g.id+'/'))]);
     if(sig[id]!=k){el.classList.toggle('calm',!!sig[id]);sig[id]=k;
-      const f=document.activeElement,fk=el.contains(f)?(f.dataset.c?`[data-c="${CSS.escape(f.dataset.c)}"]`:f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':'[data-p]'):null;
+      const f=document.activeElement,fk=el.contains(f)?(f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`[data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':'[data-p]'):null;
       const susp=g.lock=='suspended',lk=g.lock&&!susp;
       el.innerHTML=`<div class="head"><button class="tog" aria-expanded="${open}" data-tog="${g.id}"><i class="chev"></i><i class="dot ${on?'on':''}"></i><h3>${esc(g.name)}</h3><span class="sub">${ext?'Docker':`${T} ${g.id}`}</span></button>
         ${ext?`<button class="b" data-srv="${g.id}">${esc(t('theme.edit'))}</button>`:`<button class="b" data-p="${on?'shutdown':'start'}" data-id="${g.id}" ${b||lk?'disabled':''}>${b?t('action.wait'):t(on?'action.shutdown':'action.start')}</button>`}</div>`+
@@ -384,10 +407,11 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   if(b.dataset.svc)return pickServices(+b.dataset.svc);
   if(b.dataset.tog){const id=+b.dataset.tog;shut.has(id)?shut.delete(id):shut.add(id);localStorage.setItem('fechados',JSON.stringify([...shut]));return guests()}
   const id=+b.dataset.id,g=S.guests.find(g=>g.id==id),who=where(id,g.name),c=b.dataset.c;
+  if(b.dataset.g)return projectDo(g,b.dataset.g,b.dataset.a);
   if(c){const a=b.dataset.a,k=id+'/'+c,guests=draw;
-    if(a=='stop'&&!await ask(t('ask.stop',{name:c}),t('ask.stop.text',{guest:who}),I.d[`warn.${id}/${c}`]||I.d[`warn.${id}/*`]||I.d['warn.*/'+c]||'',t('action.cstop')))return;
+    if(a!='start'&&!await ask(t(`ask.${a}`,{name:c}),t(`ask.${a}.text`,{guest:who}),I.d[`warn.${id}/${c}`]||I.d[`warn.${id}/*`]||I.d['warn.*/'+c]||'',t(`action.c${a}`)))return;
     busy.add(k);guests();
-    try{await post('api/container',{vmid:id,container:c,action:a});toast(t(a=='stop'?'toast.cstop':'toast.cstart',{name:c}))}catch(x){toast(`${c}: ${x.message}`,1)}
+    try{await post('api/container',{vmid:id,container:c,action:a});toast(t(`toast.c${a}`,{name:c}))}catch(x){toast(`${c}: ${x.message}`,1)}
     busy.delete(k);return load()}
   const a=b.dataset.p;
   if(a=='shutdown'&&!await ask(t('ask.shutdown',{guest:who}),t('ask.shutdown.text'),I.d['warn.'+id],t('action.shutdown')))return;
@@ -400,6 +424,13 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   busy.delete(''+id);guests()});
 
 $('#bx').onclick=async()=>{try{await post('api/sair',{})}catch(x){return toast(x.message,1)}location.reload()};
+/* whole Compose project; restarting leaves stopped containers alone, starting says which ones will start */
+async function projectDo(g,p,a){const id=g.id,m=members(g,p),l=m.filter(i=>isLive(i)!=(a=='start')).map(i=>i.name),k=id+'/~'+p;
+  const w=[...new Set([I.d[`warn.${id}/*`],...l.flatMap(c=>[I.d[`warn.${id}/${c}`],I.d['warn.*/'+c]])].filter(Boolean))].join(' ');
+  if((a!='start'||l.length<m.length)&&!await ask(t(`compose.${a}`,{name:p}),t(`compose.${a}.text`,{names:names(l),guest:where(id,g.name)}),a=='start'?'':w,t(`action.c${a}`)))return;
+  busy.add(k);draw();
+  try{await post('api/project',{vmid:id,container:p,action:a});toast(t(`toast.c${a}`,{name:p}))}catch(x){toast(`${p}: ${x.message}`,1)}
+  busy.delete(k);return load()}
 /* escolha dos serviços que aparecem no cartão */
 let pick=null;
 async function pickServices(id){const g=S.guests.find(g=>g.id==id);
@@ -445,7 +476,7 @@ function openMenu(d,x,y){const it={vmid:+d.id,kind:d.k,name:d.n},m=$('#menu');
     const h=s.items.some(i=>sameItem(i,it));
     try{await post('api/stacks',{id:s.id,name:s.name,items:h?s.items.filter(i=>!sameItem(i,it)).map(bare):[...s.items.map(bare),it]});await load();toast(t(h?'stack.removed':'stack.added',{item:it.name,name:s.name}))}catch(x){toast(x.message,1)}};
   m.onkeydown=e=>{const l=[...m.querySelectorAll('button')],k={ArrowDown:1,ArrowUp:-1}[e.key];if(k){e.preventDefault();l[(l.indexOf(document.activeElement)+k+l.length)%l.length].focus()}};
-  m.showPopover();const r=m.getBoundingClientRect();m.style.left=Math.max(10,Math.min(x,innerWidth-r.width-10))+'px';m.style.top=Math.max(10,Math.min(y,innerHeight-r.height-10))+'px';m.querySelector('button').focus()}
+  m.showPopover();const r=m.getBoundingClientRect();m.style.left=Math.max(10,Math.min(x,innerWidth-r.width-10))+'px';m.style.top=Math.max(10,Math.min(y,innerHeight-r.height-10))+'px';m.querySelector('button').focus({preventScroll:true})}
 for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('contextmenu',e=>{const r=e.target.closest('.it');if(r){e.preventDefault();openMenu(r.dataset,e.clientX,e.clientY)}});
 /* criar e editar */
 let sd=null;
