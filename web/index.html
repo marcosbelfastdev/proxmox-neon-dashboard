@@ -85,7 +85,7 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .tabs{display:flex;gap:5px;margin-bottom:18px;padding:0 8px;border-bottom:1px solid var(--bline)}
 .tb{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:42px;padding:6px 22px;font:700 13.5px var(--bf);color:var(--dim);white-space:nowrap;border:1px solid var(--soft);border-bottom:0;border-radius:var(--rb) var(--rb) 0 0;background:var(--sunk)}
 .tb:hover{color:var(--ink)}.tb:focus-visible{outline:2px solid var(--ring);outline-offset:-4px}.tb[aria-pressed=true]{color:var(--ink);background:var(--bg);border-color:var(--bline);box-shadow:inset 0 3px 0 var(--ring);margin-bottom:-1px}
-@media(max-width:640px){.tabs{gap:4px;padding:0}.tb{flex:1 1 0;min-height:44px;padding:6px 4px}}
+@media(max-width:640px){.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:0}.tb{min-height:44px;padding:6px 4px}.tb:nth-child(-n+2){border-bottom:1px solid var(--soft);border-radius:var(--rb);margin-bottom:0!important}}
 .bar2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:30px 0 12px}
 .bar2 h2{margin:0;flex:1 1 auto}
 .snt{flex:1;min-width:0}.sn{font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -109,6 +109,17 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .cpjh .t{flex:1;min-width:0}.cpjh h5{margin:0;font:700 13px var(--bf);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dot.hold{background:var(--amber,#e0a030)}.dot.part{background:linear-gradient(90deg,var(--green) 50%,var(--red) 50%)}
 .vols{margin-top:14px}.vols h4{margin:0 0 6px;font-size:13px}.vols h4 span{color:var(--dim);font-weight:400}.vols .row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.vols .row span:last-child{flex:none}
+.lbl .hwb,.meta .hwb{all:unset;box-sizing:border-box;display:inline-grid;place-items:center;width:30px;height:30px;margin:-8px -4px -8px 1px;vertical-align:middle;border-radius:var(--rb);cursor:pointer;color:var(--dim)}.hwb:hover{color:var(--ink)}.hwb svg{display:inline-block!important;margin:0!important;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.g .lbl:has(.hwb) b{display:inline}
+p.nx{margin:14px 0 4px;padding:8px 11px;border:1px dashed var(--bline);border-radius:var(--rb);background:var(--sunk);overflow-wrap:anywhere}.nx b{color:var(--ink)}
+#sched{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 16px;padding:9px 14px;border:1px solid var(--bline);border-radius:var(--rb);background:var(--sunk)}#sched span{flex:1 1 240px}
+:is(#hwd,#rbd) .f{display:block;font-size:12.5px;margin-bottom:12px}:is(#hwd,#rbd) :is(input[type=number],input[type=datetime-local],select){display:block;width:100%;min-height:42px;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}:is(#hwd,#rbd) .acts{flex-wrap:wrap}#hwu{margin-right:auto}
+#hwd[open],#rbd[open]{width:min(520px,calc(100vw - 28px));max-width:none}#hwt{font-size:15px;color:var(--ink);margin:2px 0 8px}#rbd fieldset{border:0;margin:0 0 6px;padding:0}#rbd legend{padding:0;font-size:12.5px;color:var(--dim)}#rbd .ck{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}#rbd .ck input{width:18px;height:18px;margin:0;accent-color:var(--cyan)}#rbw{margin:0 0 12px;padding-left:15px}#rbw p{margin:0 0 6px}
+.half{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+/* cards that can be dragged into another order */
+.pwr button.grip,.bo button.grip{touch-action:none;cursor:grab}[data-key] .head,.bo{user-select:none;-webkit-user-select:none}.canmove .head,.canmove .bo{cursor:grab}.moving,.moving *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}.held{opacity:.45;outline:2px dashed var(--ring);outline-offset:3px}
+#ghost{position:fixed;z-index:9;left:0;top:0;pointer-events:none;max-width:260px;padding:9px 14px;border:1px solid var(--ring);border-radius:var(--rb);background:var(--pop);color:var(--ink);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:var(--halo)}
+#bgrid{display:grid;gap:12px 14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}#bnote{margin:-4px 0 14px}
+#bgrid .card{padding:0;scroll-margin:110px 0 40px}.bo{display:flex;align-items:center;gap:11px;padding:11px 8px 11px 14px}.bo .num{flex:none;min-width:1.7em;font-size:19px;text-align:right;color:var(--cyan)}.bo .t{flex:1;min-width:0}.bo h3{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bo button.grip{display:grid;place-items:center;width:36px;min-height:40px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}.bo button.grip:hover{color:var(--ink);box-shadow:none}.grip svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
 #tip{position:fixed;inset:auto;margin:0;max-width:min(280px,calc(100vw - 16px));padding:6px 10px;border:1px solid var(--bline);border-radius:var(--rb);background:var(--bar,var(--sunk));color:var(--ink);font:400 12.5px var(--bf);line-height:1.4;pointer-events:none}
 #log[open],#con[open]{display:flex;flex-direction:column;width:min(980px,calc(100vw - 28px));max-width:none;height:min(620px,calc(100dvh - 28px));padding:14px 16px 16px;overflow:hidden}:is(#log,#con).big{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:none}
 .lgh{display:flex;align-items:center;gap:2px;margin-bottom:10px}.lgh .t{flex:1;min-width:0}.lgh h3{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media(max-width:640px){.lgh{flex-wrap:wrap;justify-content:flex-end}.lgh .t{flex:1 0 100%}}.lgh button.b:disabled{opacity:.28}.lgh button[hidden]{display:none!important}
@@ -204,7 +215,8 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <div class="live"><i class="dot" id="ldot"></i><span id="ltxt"></span><button class="b" id="bm" aria-expanded="false" aria-controls="tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="tools" id="tools"><select id="lang"></select><span id="who"></span><button class="b" id="bt" data-t="theme.button"></button><button class="b" id="bx" data-t="top.signout"></button></div></div>
   </header>
   <p id="alert" role="alert" hidden></p>
-  <nav class="tabs" id="tabs"><button class="tb" data-view="" data-t="view.machines"></button><button class="tb" data-view="stacks" data-t="view.stacks"></button><button class="tb" data-view="settings" data-t="set.button"></button></nav>
+  <div id="sched" role="status" hidden><span></span><button class="b" id="scx" data-t="node.cancel"></button></div>
+  <nav class="tabs" id="tabs"><button class="tb" data-view="" data-t="view.machines"></button><button class="tb" data-view="stacks" data-t="view.stacks"></button><button class="tb" data-view="boot" data-t="view.boot"></button><button class="tb" data-view="settings" data-t="set.button"></button></nav>
   <section class="host" aria-label="Host">
     <div class="card"><div class="hh"><h3 id="hn"></h3><div class="pwr" id="hc"></div></div><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
       <div class="lbl rs" data-t="host.reserved"></div><div id="rs"></div><p class="note" id="rn"></p></div>
@@ -213,13 +225,15 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <div class="card"><div class="lbl" data-t="host.storage"></div><div id="st"></div></div>
   </section>
   <div class="bar2"><h2><span data-t="guests.title" id="vt"></span><small id="count"></small></h2>
-    <button class="b" id="hnew" data-t="srv.new"></button><button class="b" id="snew" data-t="stack.new"></button></div>
+    <button class="b" id="hnew" data-t="srv.new"></button><button class="b" id="snew" data-t="stack.new"></button><button class="b" id="bundo" data-t="boot.undo"></button><button class="b" id="bsave" data-t="boot.save"></button></div>
   <section class="grid" id="grid"></section>
   <section class="grid" id="sgrid" hidden></section>
+  <section id="vboot" hidden><p class="note" id="bnote"><span data-t="boot.text"></span> <span id="bhow" data-t="boot.how"></span></p><div id="bgrid"></div></section>
   <section id="vset" hidden>
     <div class="card" id="ord"><h3 data-t="set.layout"></h3><p class="note" data-t="set.layout.text"></p>
       <label class="f"><span data-t="order.group"></span><select id="og"><option value="none" data-t="order.none"></option><option value="ct" data-t="order.ct"></option><option value="vm" data-t="order.vm"></option><option value="docker" data-t="order.docker"></option></select></label>
       <label class="f"><span data-t="order.sort"></span><select id="os"><option value="id" data-t="order.id"></option><option value="name" data-t="order.name"></option></select></label>
+      <label class="f"><span data-t="order.stacks"></span><select id="ost"><option value="manual" data-t="order.s.manual"></option><option value="name" data-t="order.s.name"></option></select></label>
       <label class="ck"><input type="checkbox" id="or"><span data-t="order.running"></span></label></div>
     <div class="card" id="cset"><h3 data-t="con.access"></h3><p class="note" data-t="con.access.text"></p><div id="cl"></div></div>
     <div class="card" id="set"><h3 data-t="set.backup"></h3><p class="note" data-t="set.text"></p>
@@ -229,6 +243,18 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 </main>
 <dialog class="card" id="dlg"><h3 id="dt"></h3><p id="dp"></p><p class="w" id="dw"></p>
   <div class="acts"><button class="b" id="dn" data-t="action.cancel"></button><button class="b danger" id="dy"></button></div></dialog>
+<dialog class="card" id="hwd" aria-labelledby="hwh"><h3 id="hwh"></h3>
+  <form id="hwf"><div class="half"><label class="f" id="hwsl"><span data-t="hw.sockets"></span><input type="number" id="hws" min="1" step="1" required inputmode="numeric"></label>
+    <label class="f"><span id="hwcl"></span><input type="number" id="hwc" min="1" step="1" required inputmode="numeric"></label></div>
+    <p id="hwt" role="status"></p><p class="note" id="hwn"></p><p class="note err" id="hwe" role="alert"></p></form>
+  <div class="acts"><button class="b" id="hwu" data-t="hw.undo"></button><button class="b" id="hwx" data-t="action.cancel"></button><button class="b" form="hwf" id="hwy" data-t="theme.save"></button></div></dialog>
+<dialog class="card" id="rbd" aria-labelledby="rbh"><h3 id="rbh"></h3><p data-t="node.text"></p><div class="w" id="rbw"></div>
+  <form id="rbf"><fieldset><legend data-t="node.when"></legend>
+    <label class="ck"><input type="radio" name="rb" value="now"><span data-t="node.now"></span></label><label class="ck"><input type="radio" name="rb" value="in"><span data-t="node.in"></span></label><label class="ck"><input type="radio" name="rb" value="at"><span data-t="node.at"></span></label></fieldset>
+    <div class="half" id="rbi"><label class="f"><span data-t="node.amount"></span><input type="number" id="rbn" min="1" max="999" step="1" inputmode="numeric"></label><label class="f"><span data-t="node.unit"></span><select id="rbu"><option value="60" data-t="node.min"></option><option value="3600" data-t="node.hours"></option></select></label></div>
+    <label class="f" id="rba"><span data-t="node.date"></span><input type="datetime-local" id="rbt"></label>
+    <p class="note" id="rbs" role="status"></p><p class="note err" id="rbe" role="alert"></p></form>
+  <div class="acts"><button class="b" id="rbx" data-t="action.cancel"></button><button class="b danger" form="rbf" id="rby"></button></div></dialog>
 <dialog class="card" id="themes"><h3 data-t="theme.title"></h3>
   <div id="tpick"><div id="tlist"></div><div class="acts"><button class="b" id="tnew" data-t="theme.new"></button><button class="b" id="tmod" data-t="theme.edit"></button><button class="b" id="tclose" data-t="theme.close"></button></div></div>
   <form id="tedit" hidden><label class="f"><span data-t="theme.name"></span><input type="text" id="tname" maxlength="40" required autocomplete="off"></label>
@@ -287,12 +313,12 @@ let S=null, busy=new Set(), sig={};
 const fresh=!localStorage.getItem('tema');   // navegador que nunca abriu o painel
 let shut=new Set(JSON.parse(localStorage.getItem('fechados')||'[]')),shutP=new Set(JSON.parse(localStorage.getItem('projetos')||'[]'));   // cards and Compose groups ("108/name") the user collapsed
 
-function ring(id,p,label,detail,sz=104){
+function ring(id,p,label,detail,sz=104,more=''){
   const r=42,c=2*Math.PI*r;
   return `<div class="g" data-g="${id}"><svg width="${sz}" height="${sz}" viewBox="0 0 100 100" role="img" aria-label="${label}">
   <circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--track)" stroke-width="9"/>
   <circle class="arc" cx="50" cy="50" r="${r}" fill="none" stroke-width="9" stroke-linecap="round" transform="rotate(-90 50 50)" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-c="${c}"/>
-  <text x="50" y="57" font-size="20"></text></svg><div class="lbl">${label}<b></b></div></div>`}
+  <text x="50" y="57" font-size="20"></text></svg><div class="lbl">${label}${more?'<br>':''}<b></b>${more}</div></div>`}
 function semi(id,label,sz=128){
   const c=Math.PI*42;
   return `<div class="g" data-g="${id}"><svg width="${sz}" height="${sz*.78}" viewBox="0 0 100 78" role="img" aria-label="${label}">
@@ -316,7 +342,7 @@ function setB(root,id,u,T,free){
 
 function host(){
   const n=S.node; if(!n.name)return;
-  $('#hn').textContent=n.name;const hc=conBtn(machine(0));if(sig.hc!=hc){sig.hc=hc;$('#hc').innerHTML=hc}
+  $('#hn').textContent=n.name;const hc=conBtn(machine(0))+(S.can?.restart?`<button class="b" data-reboot data-tip="${esc(t('node.tip'))}" aria-haspopup="dialog" aria-label="${esc(t('node.restart'))}">${ic('restart')}</button>`:'');if(sig.hc!=hc){sig.hc=hc;$('#hc').innerHTML=hc}
   if(!$('#hg').children.length){
     $('#hg').innerHTML=ring('CPU',0,t('host.cpu'),'',116)+ring('RAM',0,t('host.ram'),'',116)+(n.temp!=null?semi('temp',t('host.temp')):'');
     $('#hs').innerHTML=[t('host.uptime'),t('host.running'),t('host.load'),...(n.fan?[t('host.fan',{max:nf(n.fan[1]/60,0)})]:[])].map(l=>`<div><div class="num"></div><div class="lbl">${l}</div></div>`).join('')}
@@ -371,11 +397,11 @@ const ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[k]}"/></
 const CTL={console:'M8 9l3 3-3 3M13 15h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2',yaml:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5',copy:'M9.7 8h9.6A1.7 1.7 0 0 1 21 9.7v9.6a1.7 1.7 0 0 1-1.7 1.7H9.7A1.7 1.7 0 0 1 8 19.3V9.7A1.7 1.7 0 0 1 9.7 8M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4',save:'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12',edit:'M4 20h4L18.5 9.5a2.83 2.83 0 0 0-4-4L4 16zM13.5 6.5l4 4',log:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M9 9h1M9 13h6M9 17h6',grow:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',shrink:'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',close:'M6 6l12 12M18 6 6 18',down:'M12 5v14M6 13l6 6 6-6',choose:'M3.5 5.5 5 7l2.5-2.5M3.5 11.5 5 13l2.5-2.5M3.5 17.5 5 19l2.5-2.5M11 6h9M11 12h9M11 18h9',start:'M7 4.5v15L19.5 12z',stop:'M6 6h12v12H6z',restart:'M19.933 13.041a8 8 0 1 1-9.925-8.788c3.899-1 7.935 1.007 9.425 4.747M20 4v5h-5'};
 const isLive=i=>i.on||i.st=='restarting'||i.st=='activating'||i.health=='paused';
 /* power buttons of a guest: only the ones that make sense in its current state */
-Object.assign(CTL,{resume:CTL.start,reboot:CTL.restart,shutdown:'M7 6a7.75 7.75 0 1 0 10 0M12 4v8',suspend:'M9 5v14M15 5v14',hibernate:'M12 3h.393a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z'});
+Object.assign(CTL,{resume:CTL.start,reboot:CTL.restart,shutdown:'M7 6a7.75 7.75 0 1 0 10 0M12 4v8',suspend:'M9 5v14M15 5v14',wake:'M7 4.5v15L19.5 12zM9.8 3v18M13.6 3v18',grip:'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',hibernate:'M12 3h.393a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z'});
 const doing=new Map;   // guest id → action this page is waiting for
 const powers=g=>g.status!='running'?[g.lock=='suspended'?'resume':'start']:g.type=='lxc'?['shutdown','reboot']:g.paused?[...(g.canResume?['resume']:[]),'stop']:['shutdown','reboot','suspend',...(g.canHibernate?['hibernate']:[]),'stop'];
 const pname=(g,a)=>t(g.type=='lxc'&&a=='shutdown'?'action.cstop':a=='reboot'?'action.crestart':'action.'+a);
-const ptip=(g,a)=>['start','resume'].includes(a)?pname(g,a):t(g.type=='lxc'&&a=='shutdown'?'tip.shutdown.ct':'tip.'+a);
+const ptip=(g,a)=>a=='resume'&&g.status!='running'?t('tip.wake'):['start','resume'].includes(a)?pname(g,a):t(g.type=='lxc'&&a=='shutdown'?'tip.shutdown.ct':'tip.'+a);
 /* the Proxmox host itself has id 0 */
 const machine=id=>+id?S.guests.find(g=>g.id==id):{id:0,name:S.node.name,type:'host',status:'running',ip:'127.0.0.1',console:S.node.console};
 const conBtn=g=>{const x=t(g.console?'con.open':'con.first');return g.status=='running'&&!g.paused&&(g.console||g.type!='docker')?`<button class="b${g.console?'':' unset'}" data-con="${g.id}" data-tip="${esc(x)}" aria-haspopup="dialog" aria-label="${esc(x+' '+g.name)}">${ic('console')}</button>`:''};
@@ -383,7 +409,7 @@ function power(g){
   const d=doing.get(g.id),lk=g.lock&&g.lock!='suspended';
   /* a VM may ignore a shutdown request, so forcing it stays available while waiting */
   const l=d?g.type=='qemu'&&['shutdown','reboot'].includes(d)&&g.status=='running'?['stop']:[]:powers(g);
-  return(d?`<span class="sub wait">${esc(t('action.wait'))}</span>`:'')+conBtn(g)+l.map(a=>{const x=esc(pname(g,a)),i=g.type=='lxc'&&a=='shutdown'?'stop':a;
+  return(d?`<span class="sub wait">${esc(t('action.wait'))}</span>`:'')+conBtn(g)+l.map(a=>{const x=esc(pname(g,a)),i=g.type=='lxc'&&a=='shutdown'?'stop':a=='resume'&&g.status!='running'?'wake':a;
     return`<button class="b" data-p="${a}" data-id="${g.id}" ${lk&&!d?'disabled':''} data-tip="${esc(ptip(g,a))}" aria-label="${x} ${esc(g.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[i]}"/></svg></button>`}).join('')}
 function ctl(id,name,can,b,key='c'){
   return`<div class="ctl">${['start','stop','restart'].filter(a=>can[a=='start'?0:1]).map(a=>{const x=esc(t(`action.c${a}`));return`<button class="b" data-${key}="${esc(name)}" data-id="${id}" data-a="${a}" data-tip="${x}" aria-label="${x} ${esc(name)}" ${b?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[a]}"/></svg></button>`}).join('')}</div>`}
@@ -405,17 +431,77 @@ function items(g){
   const row=i=>itemRow(g.id,i);
   const sec=(k,title,extra)=>{const l=n.items.filter(i=>i.kind==k);return !l.length&&!extra?'':`<div class="sec"><h4>${icon(k)}${esc(t(title))} <span>${nf(l.length,0)}</span></h4>${extra||''}</div>`+(l.length?k=='docker'?dockers(g,l):`<div class="items">${l.map(row).join('')}</div>`:`<p class="note">${esc(t(n.custom?'svc.nochoice':'svc.none'))}</p>`)};
   return(n.error?`<p class="note err">${esc(errText(n.error))}</p>`:'')+sec('docker','kind.dockers')+(n.systemd===false?'':sec('service','kind.services',`<button class="b" data-svc="${g.id}" data-tip="${esc(t('svc.choose'))}" aria-haspopup="dialog" aria-label="${esc(t('svc.choose')+': '+g.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL.choose}"/></svg></button>`))}
+/* cores and sockets: the pencil beside the number, and what is saved but only applies after the VM is off */
+const hwBtn=g=>S.can?.cpu&&g.hw&&!g.lock?`<button class="hwb" data-hw="${g.id}" data-tip="${esc(t(g.type=='qemu'?'hw.edit.vm':'hw.edit'))}" aria-haspopup="dialog" aria-label="${esc(t(g.type=='qemu'?'hw.edit.vm':'hw.edit')+': '+g.name)}">${ic('edit')}</button>`:'';
+const hwNext=g=>{const x=g.hw?.next;return x?`<p class="note nx"><b>${esc(t('hw.next',{sockets:nf(x.sockets),cores:nf(x.cores),n:nf(x.sockets*x.cores)}))}</b><br>${esc(t('hw.next.text',{sockets:nf(g.hw.sockets),cores:nf(g.hw.cores)}))}</p>`:''};
+let hw=null;
+function openHw(id){const g=S.guests.find(g=>g.id==id);if(!g?.hw)return;hideTip();const vm=g.type=='qemu',x=g.hw.next||g.hw;hw={id,vm,on:g.status=='running',now:g.hw,max:S.node.cpus,name:where(id,g.name)};
+  $('#hwh').textContent=t('hw.title',{guest:hw.name});$('#hwsl').hidden=!vm;$('#hws').disabled=!vm;$('#hws').value=x.sockets||1;$('#hwc').value=x.cores||S.node.cpus;$('#hws').max=$('#hwc').max=hw.max;$('#hwcl').textContent=t(vm?'hw.cores.vm':'hw.cores');
+  $('#hwu').hidden=!g.hw.next;$('#hwe').textContent='';$('#hwn').textContent=t(!hw.on?'hw.start':vm?'hw.later':'hw.now');hwTotal();$('#hwd').showModal();$(vm?'#hws':'#hwc').select()}
+function hwTotal(){const n=(hw.vm?+$('#hws').value:1)*+$('#hwc').value,ok=Number.isInteger(n)&&n>0&&n<=hw.max;$('#hwt').textContent=n>hw.max?t('hw.over',{n:nf(n),max:nf(hw.max)}):ok?t('hw.total',{n:nf(n),max:nf(hw.max)}):'';$('#hwt').classList.toggle('err',n>hw.max);$('#hwy').disabled=!ok}
+async function saveHw(cores,sockets){const h=hw,bs=[$('#hwy'),$('#hwu')];bs.forEach(b=>b.disabled=true);$('#hwe').textContent='';
+  try{await post('api/cpu',{vmid:h.id,cores,...(h.vm?{sockets}:{})});$('#hwd').close();await load();toast(t(S.guests.find(g=>g.id==h.id)?.hw?.next?'hw.saved.later':'hw.saved',{guest:h.name}))}
+  catch(x){$('#hwe').textContent=x.message}finally{bs[1].disabled=false;hwTotal()}}
+$('#hwf').oninput=hwTotal;$('#hwf').onsubmit=e=>{e.preventDefault();saveHw(+$('#hwc').value,+$('#hws').value)};$('#hwu').onclick=()=>saveHw(hw.now.cores,hw.now.sockets);$('#hwx').onclick=()=>$('#hwd').close();
+/* restarting the Proxmox host: now, after a while, or on a date */
+const until=s=>{const m=Math.max(1,Math.round((s-Date.now()/1000)/60)),[n,u]=m<60?[m,'minute']:m<2880?[Math.round(m/60),'hour']:[Math.round(m/1440),'day'];return new Intl.RelativeTimeFormat(I.lang).format(n,u)};
+const moment=s=>new Date(s*1000).toLocaleString(I.lang,{weekday:'long',day:'numeric',month:'long',hour:new Intl.DateTimeFormat(I.lang,{hour:'numeric'}).resolvedOptions().hour12?'numeric':'2-digit',minute:'2-digit'});
+const localISO=s=>new Date(s*1000-new Date(s*1000).getTimezoneOffset()*6e4).toISOString().slice(0,16);
+function sched(){const r=S.restart;$('#sched').hidden=!r;if(r){const x=t('node.scheduled',{time:moment(r.at),in:until(r.at),user:r.user}),e=$('#sched span');if(e.textContent!=x)e.textContent=x;$('#scx').hidden=!S.can?.restart}}
+function openRestart(){hideTip();const on=S.guests.filter(g=>g.type!='docker'&&g.status=='running'),say=(k,l)=>l.length?`<p>${esc(t(k,{names:names(l.map(g=>g.name)),n:nf(l.length)}))}</p>`:'';
+  $('#rbh').textContent=t('node.title',{name:S.node.name});$('#rbw').innerHTML=say('node.stops',on)+say('node.manual',on.filter(g=>!g.boot?.onboot))+say('node.paused',on.filter(g=>g.paused))+say('node.busy',S.guests.filter(g=>g.lock&&g.lock!='suspended'));$('#rbw').hidden=!$('#rbw').innerHTML;
+  $('#rbf').reset();$('#rbf').rb.value='now';$('#rbn').value=30;const n=Date.now()/1000,d=new Date;d.setDate(d.getDate()+(d.getHours()>=4?1:0));d.setHours(4,30,0,0);$('#rbt').min=localISO(n+60);$('#rbt').value=localISO(d/1000);$('#rbe').textContent='';rbShow();$('#rbd').showModal();$('#rbx').focus()}
+const rbAt=()=>{const k=$('#rbf').rb.value;return k=='now'?null:k=='in'?Math.round(Date.now()/1000+$('#rbn').value*$('#rbu').value):Math.round(new Date($('#rbt').value)/1000)};
+function rbShow(){const k=$('#rbf').rb.value,at=rbAt(),ok=k=='now'||at>Date.now()/1000+30;$('#rbi').hidden=k!='in';$('#rba').hidden=k!='at';$('#rby').textContent=t(k=='now'?'node.do':'node.schedule');$('#rby').disabled=!ok;
+  $('#rbs').textContent=[k!='now'&&ok?t('node.will',{time:moment(at),in:until(at)}):k!='now'?t('err.when'):'',S.restart&&k!='now'?t('node.replace',{time:moment(S.restart.at)}):''].filter(Boolean).join(' ')}
+$('#rbf').oninput=rbShow;$('#rbx').onclick=()=>$('#rbd').close();
+$('#rbf').onsubmit=async e=>{e.preventDefault();const at=rbAt(),b=$('#rby');b.disabled=true;$('#rbe').textContent='';
+  try{await post('api/host/reiniciar',{at});$('#rbd').close();toast(at?t('node.set',{time:moment(at)}):t('node.going'));if(at)await load()}catch(x){$('#rbe').textContent=x.message}finally{b.disabled=false}};
+$('#scx').onclick=async()=>{const b=$('#scx');b.disabled=true;try{await post('api/host/cancelar',{});await load();toast(t('node.cancelled'))}catch(x){toast(x.message,1)}finally{b.disabled=false}};
+/* drag cards into another order: with the mouse, from anywhere on `area`; by touch, from the handle; with the keyboard, arrows on the handle */
+let moving=false;
+const grip=(name,tip)=>`<button class="b grip" data-tip="${esc(t(tip))}" aria-label="${esc(t('drag.handle',{name}))}">${ic('grip')}</button>`;
+function sortable(grid,area,done){let d=null;const keys=()=>[...grid.children].map(c=>c.dataset.key).filter(Boolean);
+  const end=ok=>{if(!d)return;const{c,on,was,ghost,timer}=d;d=null;if(!on)return;clearInterval(timer);ghost.remove();moving=false;c.classList.remove('held');document.documentElement.classList.remove('moving');
+    if(!ok)was.forEach(x=>grid.append(x));else if(was.some((x,i)=>grid.children[i]!=x))return done(keys());draw()};
+  const step=()=>{const o=document.elementFromPoint(d.x,d.y)?.closest('[data-key]');if(!o||o.parentElement!=grid||o==d.c){d.over=null;return}if(o==d.over)return;d.over=o;
+    d.c.compareDocumentPosition(o)&4?o.after(d.c):o.before(d.c)};
+  grid.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-key]'),h=e.target.closest('.grip');if(d||e.button||!c||!grid.classList.contains('canmove'))return;
+    if(!h&&(e.pointerType!='mouse'||e.target.closest('button')||!e.target.closest(area)))return;d={c,id:e.pointerId,x0:e.clientX,y0:e.clientY}});
+  addEventListener('pointermove',e=>{if(!d||e.pointerId!=d.id)return;d.x=e.clientX;d.y=e.clientY;
+    if(!d.on){if(Math.hypot(d.x-d.x0,d.y-d.y0)<6)return;hideTip();getSelection().removeAllRanges();d.on=moving=true;d.was=[...grid.children];d.c.classList.add('held');document.documentElement.classList.add('moving');
+      try{document.documentElement.setPointerCapture(d.id)}catch{}   /* the card itself changes place, and would lose the pointer */
+      d.ghost=document.createElement('div');d.ghost.id='ghost';d.ghost.textContent=d.c.querySelector('h3').textContent;document.body.append(d.ghost);
+      d.timer=setInterval(()=>{const top=$('header.top').getBoundingClientRect().bottom+50,v=d.y<top?d.y-top:d.y>innerHeight-60?d.y-innerHeight+60:0;if(v){scrollBy(0,Math.max(-22,Math.min(22,v/3)));step()}},16)}
+    d.ghost.style.transform=`translate(${Math.min(d.x+14,innerWidth-d.ghost.offsetWidth-8)}px,${Math.min(d.y+14,innerHeight-50)}px)`;step()});
+  addEventListener('pointerup',e=>{if(d&&e.pointerId==d.id)end(true)});addEventListener('pointercancel',e=>{if(d&&e.pointerId==d.id)end(false)});
+  addEventListener('keydown',e=>{if(e.key=='Escape'&&d?.on){e.preventDefault();end(false)}});
+  grid.addEventListener('keydown',e=>{const h=e.target.closest('.grip'),n={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key];if(!h||!n||d)return;e.preventDefault();
+    const c=h.closest('[data-key]'),k=c.dataset.key,o=n<0?c.previousElementSibling:c.nextElementSibling;if(!o)return;n<0?o.before(c):o.after(c);done(keys());
+    const b=grid.querySelector(`[data-key="${CSS.escape(k)}"] .grip`);b?.focus();b?.scrollIntoView({block:'nearest'})})}
+/* boot order: the list as Proxmox follows it, changed here and saved at once */
+let bootNew=null;
+const bootNow=()=>S.guests.filter(g=>g.boot).sort((a,b)=>(a.boot.order??1/0)-(b.boot.order??1/0)||a.id-b.id||0).map(g=>g.id);
+function bootList(){const now=bootNow();if(bootNew){bootNew=[...bootNew.filter(i=>now.includes(i)),...now.filter(i=>!bootNew.includes(i))];if(String(bootNew)==String(now))bootNew=null}return bootNew||now}
+function bootView(){if(moving)return;const l=bootList(),can=!!S.can?.boot;$('#bundo').hidden=$('#bsave').hidden=$('#bhow').hidden=!can;$('#bundo').disabled=$('#bsave').disabled=!bootNew;$('#count').textContent=bootNew?t('boot.unsaved'):'';$('#bgrid').classList.toggle('canmove',can);
+  const h=l.map((id,i)=>{const g=S.guests.find(g=>g.id==id),b=g.boot;return`<article class="card ${b.onboot?'':'off'}" data-key="${id}"><div class="bo"><span class="num">${nf(i+1)}</span><i class="dot ${g.paused?'hold':g.status=='running'?'on':''}"></i><div class="t"><h3 title="${esc(g.name)}">${esc(g.name)}</h3><div class="sub">${esc(where(id))} · ${esc([t(b.onboot?'boot.auto':'boot.manual'),b.onboot&&b.up?t('boot.wait',{time:unit(b.up,'second')}):''].filter(Boolean).join(', '))}</div></div>${can?grip(g.name,'tip.drag'):''}</div></article>`}).join('');
+  if(sig.boot!=h){const f=document.activeElement?.closest?.('#bgrid [data-key]')?.dataset.key;sig.boot=h;$('#bgrid').innerHTML=h;if(f)$(`#bgrid [data-key="${f}"] .grip`)?.focus()}}
+sortable($('#bgrid'),'.bo',k=>{bootNew=k.map(Number);sig.boot='';bootView()});
+$('#bundo').onclick=()=>{bootNew=null;bootView()};
+$('#bsave').onclick=async()=>{const b=$('#bsave'),ids=bootNew;if(!ids)return;b.disabled=$('#bundo').disabled=true;b.textContent=t('action.wait');
+  try{await post('api/boot',{ids});bootNew=null;await load();toast(t('boot.saved'))}catch(x){await load();toast(x.message,1)}finally{b.textContent=t('boot.save');if(S)draw()}};
 /* ordem dos cartões */
-const ORDER={group:'none',sort:'id',running:true},okOrder=o=>o&&['none','ct','vm','docker'].includes(o.group)&&['id','name'].includes(o.sort)&&typeof o.running=='boolean';
-let order=ORDER;try{const o=JSON.parse(localStorage.getItem('ordem'));if(okOrder(o))order=o}catch{}
-function setOrder(o){order={group:o.group,sort:o.sort,running:o.running};localStorage.setItem('ordem',JSON.stringify(order));showOrder()}
-function showOrder(){$('#og').value=order.group;$('#os').value=order.sort;$('#or').checked=order.running}
-$('#ord').onchange=()=>{setOrder({group:$('#og').value,sort:$('#os').value,running:$('#or').checked});if(S)draw()};showOrder();
+const ORDER={group:'none',sort:'id',running:true,stacks:'manual'},okOrder=o=>o&&['none','ct','vm','docker'].includes(o.group)&&['id','name'].includes(o.sort)&&typeof o.running=='boolean';
+let order=ORDER;try{const o=JSON.parse(localStorage.getItem('ordem'));if(okOrder(o))order={...ORDER,...o}}catch{}
+function setOrder(o){order={group:o.group,sort:o.sort,running:o.running,stacks:o.stacks=='name'?'name':'manual'};localStorage.setItem('ordem',JSON.stringify(order));showOrder()}
+function showOrder(){$('#og').value=order.group;$('#os').value=order.sort;$('#or').checked=order.running;$('#ost').value=order.stacks}
+$('#ord').onchange=()=>{setOrder({group:$('#og').value,sort:$('#os').value,running:$('#or').checked,stacks:$('#ost').value});if(S)draw()};showOrder();
 const menu=on=>{$('header.top').classList.toggle('menu',on);$('#bm').setAttribute('aria-expanded',on)};
 $('#bm').onclick=()=>menu(!$('header.top').classList.contains('menu'));
 document.addEventListener('click',e=>{if(!e.target.closest('#bm,#lang'))menu(false)});document.addEventListener('keydown',e=>{if(e.key=='Escape')menu(false)});
+const byName=(a,b)=>a.name.localeCompare(b.name,I.lang,{numeric:true,sensitivity:'base'});
 function arranged(){
-  const by=(a,b)=>(order.running?(b.status=='running')-(a.status=='running'):0)||(order.sort=='name'?a.name.localeCompare(b.name,I.lang,{numeric:true,sensitivity:'base'}):0)||a.id-b.id,l=[...S.guests].sort(by);
+  const by=(a,b)=>(order.running?(b.status=='running')-(a.status=='running'):0)||(order.sort=='name'?byName(a,b):0)||a.id-b.id,l=[...S.guests].sort(by);
   if(order.group=='none')return l;
   return{ct:['lxc','qemu','docker'],vm:['qemu','lxc','docker'],docker:['docker','lxc','qemu']}[order.group].flatMap(k=>{const m=l.filter(g=>g.type==k);return m.length?[{head:k,n:m.length},...m]:[]})}
 function guests(){
@@ -428,18 +514,18 @@ function guests(){
     if(grid.children[ix]!==el)grid.insertBefore(el,grid.children[ix]);
     const cnt=g.inner?.items.length||0,mp=pc(g.mem,g.maxmem),hot=on&&(g.cpu>=.85||(mp>=85&&!g.memHost)||pc(g.disk??0,g.maxdisk)>=85);
     el.className=`card ${sig[id]?'calm':''} ${on?hot?'hot':'':'off'} ${on&&open&&cnt>12?'wide':''}`;
-    const k=JSON.stringify([on,open,!!g.console,doing.get(g.id),g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
+    const k=JSON.stringify([on,open,!!g.console,doing.get(g.id),g.hw,S.can?.cpu,g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
     if(sig[id]!=k){el.classList.toggle('calm',!!sig[id]);sig[id]=k;
-      const f=document.activeElement,fk=el.contains(f)?(f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.yml?`[data-yml="${CSS.escape(f.dataset.yml)}"]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.con?'[data-con]':f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
+      const f=document.activeElement,fk=el.contains(f)?(f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.yml?`[data-yml="${CSS.escape(f.dataset.yml)}"]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.con?'[data-con]':f.dataset.hw?'[data-hw]':f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
       el.innerHTML=`<div class="head"><button class="tog" aria-expanded="${open}" data-tog="${g.id}"><i class="chev"></i><i class="dot ${g.paused?'hold':on?'on':''}"></i><h3>${esc(g.name)}</h3><span class="sub">${ext?esc(t('srv.tag')):`${T} ${g.id}`}</span></button>
         ${ext?`<div class="pwr">${conBtn(g)}</div><button class="b" data-srv="${g.id}">${esc(t('theme.edit'))}</button>`:`<div class="pwr">${power(g)}</div>`}</div>`+
-      (!open?'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'))}${ring('RAM',0,t('host.ram'))}</div>`}${barH('d',t('guest.disk'))}${g.volumes?.length?`<div class="vols"><h4>${esc(t('guest.volumes'))} <span>${nf(g.volumes.length,0)}</span></h4>${g.volumes.map(v=>barH('v:'+v.name,v.name)).join('')}</div>`:''}<div class="meta" style="margin-top:12px"></div></div><div>${items(g)}</div></div>`
+      (!open?'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'),'',104,hwBtn(g))}${ring('RAM',0,t('host.ram'))}</div>`}${hwNext(g)}${barH('d',t('guest.disk'))}${g.volumes?.length?`<div class="vols"><h4>${esc(t('guest.volumes'))} <span>${nf(g.volumes.length,0)}</span></h4>${g.volumes.map(v=>barH('v:'+v.name,v.name)).join('')}</div>`:''}<div class="meta" style="margin-top:12px"></div></div><div>${items(g)}</div></div>`
         :`<div class="body"><div class="meta"></div></div>`);
       if(el.classList.contains('calm')){const a=el.querySelectorAll('.arc,.fill');a.forEach(x=>x.classList.add('new'));setTimeout(()=>a.forEach(x=>x.classList.remove('new')),400)}
       if(fk)el.querySelector(fk)?.focus()}
     if(open){const m=el.querySelector('.meta'),lk=g.lock&&g.lock!='suspended'?[t('guest.lock',{lock:g.lock})]:[];
       if(on){if(g.cpu!=null){setG(el,'CPU',g.cpu*100,pct(g.cpu*100,g.cpu<.1?1:0),t('guest.vcpu',{n:g.cpus}));setG(el,'RAM',mp,pct(mp),t('size.of',{used:size(g.mem),total:size(g.maxmem)}),g.memHost?'var(--dim)':undefined)}setB(el,'d',g.disk,g.maxdisk);for(const v of g.volumes||[])setB(el,'v:'+v.name,v.total-v.free,v.total,v.free)}
-      m.innerHTML=(ext?[...(on?[g.uptime?t('guest.up',{time:up(g.uptime)}):'',g.os]:[g.error?errText(g.error):t('top.connecting')]),g.ip,g.via?t('srv.through',{guest:where(g.via,S.guests.find(x=>x.id==g.via)?.name)}):'',...(on&&g.cpu==null?[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)})]:[])]:[g.paused?t(g.canResume?'guest.paused':'guest.halted',{state:g.paused}):on?t('guest.up',{time:up(g.uptime)}):g.lock=='suspended'?t('guest.hibernated'):t('guest.stopped'),g.ip,...(on?[]:[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)}),t('guest.disksize',{size:size(g.maxdisk)})]),...(g.memHost?[t('guest.memhost')]:[]),...lk]).filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}
+      const mh=(ext?[...(on?[g.uptime?t('guest.up',{time:up(g.uptime)}):'',g.os]:[g.error?errText(g.error):t('top.connecting')]),g.ip,g.via?t('srv.through',{guest:where(g.via,S.guests.find(x=>x.id==g.via)?.name)}):'',...(on&&g.cpu==null?[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)})]:[])]:[g.paused?t(g.canResume?'guest.paused':'guest.halted',{state:g.paused}):on?t('guest.up',{time:up(g.uptime)}):g.lock=='suspended'?t('guest.hibernated'):t('guest.stopped'),g.ip,...(on?[]:[{x:t('guest.vcpu',{n:g.cpus}),b:hwBtn(g)},t('guest.ram',{size:size(g.maxmem)}),t('guest.disksize',{size:size(g.maxdisk)})]),...(g.memHost?[t('guest.memhost')]:[]),...lk]).filter(Boolean).map(x=>`<span>${esc(x.x??x)}${x.b||''}</span>`).join('');if(m.was!=mh){m.was=mh;m.innerHTML=mh}}
   });
   [...grid.children].forEach(e=>{if(!seen.has(e.id)){e.remove();delete sig[e.id]}});layout()}
 
@@ -454,7 +540,7 @@ async function load(){let got=false;
     if(S.error||age>30){live(false,t('top.stale'));alertBox(t('alert.stale')+(S.error?` (${S.error})`:''))}
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
   }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
-function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';if(v=='stacks')stacksView();else if(v){accessList();layout()}else{host();chart();guests()}head();jobsDone();if(tipOf&&!tipOf.isConnected)hideTip()}
+function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(v=='stacks')stacksView();else if(v=='boot'){bootView();layout()}else if(v){accessList();layout()}else{host();chart();guests()}head();jobsDone();if(tipOf&&!tipOf.isConnected)hideTip()}
 langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 document.addEventListener('visibilitychange',()=>document.hidden||load());
 
@@ -481,11 +567,14 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   if(b.dataset.log)return openLog(+b.dataset.id,b.dataset.log,b.dataset.n);
   if(b.dataset.s)return stackDo(b.dataset.s,b.dataset.sid);
   if(b.dataset.con){return useConsole(b.dataset.con)}
+  if(b.dataset.hw)return openHw(+b.dataset.hw);
+  if(b.classList.contains('grip'))return;
   if(b.dataset.srv)return editServer(S.guests.find(g=>g.id==b.dataset.srv));
   if(b.dataset.svc)return pickServices(+b.dataset.svc);
   if(b.dataset.gt){const k=b.dataset.id+'/'+b.dataset.gt;shutP.has(k)?shutP.delete(k):shutP.add(k);localStorage.setItem('projetos',JSON.stringify([...shutP]));return guests()}
   if(b.dataset.tog){const id=+b.dataset.tog;shut.has(id)?shut.delete(id):shut.add(id);localStorage.setItem('fechados',JSON.stringify([...shut]));return guests()}
-  const id=+b.dataset.id,g=S.guests.find(g=>g.id==id),who=where(id,g.name),c=b.dataset.c;
+  const id=+b.dataset.id,g=S.guests.find(g=>g.id==id);if(!g)return load();   // the machine was removed in the meantime
+  const who=where(id,g.name),c=b.dataset.c;
   if(b.dataset.g)return projectDo(g,b.dataset.g,b.dataset.a);
   if(c){const a=b.dataset.a,sv=b.closest('.it').dataset.k=='service',k=bkey(id,sv?'service':'docker',c),guests=draw;
     if(a!='start'&&!await ask(t(`ask.${a}`,{name:c}),t(sv?`ask.s${a}.text`:`ask.${a}.text`,{guest:who}),sv?/tailscale|netbird|wireguard|wg-quick|adguard|unbound|dnsmasq|opnsense|nginx|caddy|authentik|cloudflared|^sshd?$/i.test(c)?t('ask.snet',{name:c}):'':I.d[`warn.${id}/${c}`]||I.d[`warn.${id}/*`]||I.d['warn.*/'+c]||'',t(`action.c${a}`)))return;
@@ -589,35 +678,40 @@ async function saveServices(show){$('#ssave').disabled=$('#sauto').disabled=true
 $('#ssave').onclick=()=>saveServices([...pick.on]);$('#sauto').onclick=()=>saveServices(null);$('#scancel').onclick=()=>$('#svc').close();
 
 /* stacks: grupos de containers e serviços criados pelo usuário */
-const view=()=>['stacks','settings'].find(v=>location.hash=='#'+v)||'',inStacks=()=>view()=='stacks',sameItem=(a,b)=>a.vmid==b.vmid&&a.kind==b.kind&&a.name==b.name,bare=i=>({vmid:i.vmid,kind:i.kind,name:i.name});
+const view=()=>['stacks','boot','settings'].find(v=>location.hash=='#'+v)||'',inStacks=()=>view()=='stacks',sameItem=(a,b)=>a.vmid==b.vmid&&a.kind==b.kind&&a.name==b.name,bare=i=>({vmid:i.vmid,kind:i.kind,name:i.name});
 const where=(id,name)=>id>=1e9?S.guests.find(g=>g.id==id)?.name||'':`${S.guests.find(g=>g.id==id)?.type=='qemu'?'VM':'CT'} ${id}${name?` (${name})`:''}`;
 let watching=new Set,stackSig='';
 function head(){const v=view(),n=S.node;
   if(n?.name){$('#nname').textContent=n.name;$('#who').textContent=S.user; $('#nsub').textContent=`Proxmox VE ${n.version} · kernel ${n.kernel} · ${n.model.replace(/\(R\)|\(TM\)| CPU/g,'')}`;}
-  $('#vt').textContent=t({stacks:'stack.title',settings:'set.button'}[v]||'guests.title');$('#hnew').hidden=!!v;$('#snew').hidden=v!='stacks';$('#bm').setAttribute('aria-label',t('top.menu'));for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.dataset.view==v);if(v)$('#count').textContent=''}
+  $('#vt').textContent=t({stacks:'stack.title',boot:'view.boot',settings:'set.button'}[v]||'guests.title');$('#hnew').hidden=!!v;$('#snew').hidden=v!='stacks';if(v!='boot')$('#bundo').hidden=$('#bsave').hidden=true;$('#bm').setAttribute('aria-label',t('top.menu'));for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.dataset.view==v);if(v&&v!='boot')$('#count').textContent=''}
 onhashchange=()=>{if(S){draw();scrollTo(0,0)}};
 $('#tabs').onclick=e=>{const b=e.target.closest('.tb');if(b)location.hash=b.dataset.view};
-function stacksView(){
-  const sg=JSON.stringify([S.stacks,[...busy],I.lang]);if(sg==stackSig)return;stackSig=sg;
-  const f=document.activeElement,fk=$('#sgrid').contains(f)?[f.dataset.s,f.dataset.sid,f.dataset.c,f.dataset.n,f.dataset.id,f.dataset.log,f.dataset.yml].join():null;
-  $('#sgrid').innerHTML=S.stacks.map(s=>{const on=s.items.filter(i=>i.on).length,n=s.items.length,j=s.job,r=j?.running;
-    return`<article class="card ${on?'':'off'}"><div class="head"><i class="dot ${!n||!on?'':on==n?'on':'bad'}"></i><div class="snt"><h3 class="sn" title="${esc(s.name)}">${esc(s.name)}</h3><div class="sub">${esc(t('stack.count',{on:nf(on,0),n:nf(n,0)}))}</div></div><div class="pwr">${[['start',n&&on<n,'stack.start'],['stop',on,'stack.stop'],['edit',1,'stack.edit']].filter(x=>x[1]).map(([a,,k])=>`<button class="b" data-s="${a}" data-sid="${s.id}" data-tip="${esc(t('tip.'+k))}" aria-label="${esc(t(k)+': '+s.name)}" ${r?'disabled':''}>${ic(a)}</button>`).join('')}</div></div>
+function stacksView(){if(moving)return;$('#sgrid').classList.add('canmove');
+  const sg=JSON.stringify([S.stacks,[...busy],I.lang,order.stacks]);if(sg==stackSig)return;stackSig=sg;
+  const f=document.activeElement,fg=f?.matches?.('#sgrid .grip')&&f.closest('[data-key]').dataset.key,fk=$('#sgrid').contains(f)&&!fg?[f.dataset.s,f.dataset.sid,f.dataset.c,f.dataset.n,f.dataset.id,f.dataset.log,f.dataset.yml].join():null;
+  $('#sgrid').innerHTML=(order.stacks=='name'?[...S.stacks].sort(byName):S.stacks).map(s=>{const on=s.items.filter(i=>i.on).length,n=s.items.length,j=s.job,r=j?.running;
+    return`<article class="card ${on?'':'off'}" data-key="${s.id}"><div class="head"><i class="dot ${!n||!on?'':on==n?'on':'bad'}"></i><div class="snt"><h3 class="sn" title="${esc(s.name)}">${esc(s.name)}</h3><div class="sub">${esc(t('stack.count',{on:nf(on,0),n:nf(n,0)}))}</div></div><div class="pwr">${[['start',n&&on<n,'stack.start'],['stop',on,'stack.stop'],['edit',1,'stack.edit']].filter(x=>x[1]).map(([a,,k])=>`<button class="b" data-s="${a}" data-sid="${s.id}" data-tip="${esc(t('tip.'+k))}" aria-label="${esc(t(k)+': '+s.name)}" ${r?'disabled':''}>${ic(a)}</button>`).join('')}${S.stacks.length>1?grip(s.name,'tip.drag.stack'):''}</div></div>
     ${r?`<p class="note" role="status">${esc(t(j.action=='start'?'stack.starting':'stack.stopping',{done:nf(j.done,0),n:nf(j.total,0)}))}</p>`:''}${j&&!r?j.errors.map(x=>`<p class="note err">${esc(x.name+': '+errText(x))}</p>`).join(''):''}
     ${n?`<div class="items">${s.items.map(i=>itemRow(i.vmid,i,where(i.vmid,i.guest))).join('')}</div>`:`<p class="note">${esc(t('stack.none'))}</p>`}</article>`}).join('')||`<p class="note">${esc(t('stack.empty'))}</p>`;
   if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log,b.dataset.yml].join()==fk)?.focus();
-  layout()}
+  if(fg)$(`#sgrid [data-key="${fg}"] .grip`)?.focus();layout()}
+/* dragging starts from what is on screen, so an alphabetical view turns into the user's own order */
+sortable($('#sgrid'),'.head',async k=>{setOrder({...order,stacks:'manual'});S.stacks.sort((a,b)=>k.indexOf(a.id)-k.indexOf(b.id));stackSig='';stacksView();try{await post('api/stacks/ordem',{ids:k})}catch(x){toast(x.message,1);load()}});
 function jobsDone(){for(const id of watching){const s=S.stacks.find(s=>s.id==id);if(s?.job?.running)continue;watching.delete(id);
   if(s?.job){const e=s.job.errors.length;toast(e?t('stack.errors',{name:s.name,n:nf(e,0)}):t(s.job.action=='start'?'stack.started':'stack.stopped',{name:s.name}),e)}}}
 async function stackDo(a,id){const s=S.stacks.find(s=>s.id==id);if(!s)return;if(a=='edit')return editStack(s);
   if(a=='stop'){const net=s.items.filter(i=>/tailscale|netbird|wireguard|adguard|unbound|opnsense|nginx|authentik/i.test(i.name)).map(i=>i.name);
     if(!await ask(t('stack.ask.stop',{name:s.name}),t('stack.ask.stop.text',{names:names(s.items.map(i=>`${i.name} (${where(i.vmid)})`))}),net.length?t('stack.warn.net',{names:names(net)}):'',t('stack.stop')))return}
   try{await post('api/stacks/acao',{id,action:a});watching.add(id);await load()}catch(x){toast(`${s.name}: ${x.message}`,1)}}
-/* menu do item: botão direito ou ⋯ */
-function openMenu(d,x,y){const it={vmid:+d.id,kind:d.k,name:d.n},m=$('#menu');
-  m.innerHTML=`<p>${esc(t(S.stacks.length?'stack.addto':'stack.nostacks',{name:it.name}))}</p>`+S.stacks.map(s=>{const h=s.items.some(i=>sameItem(i,it));return`<button role="menuitemcheckbox" aria-checked="${h}" data-sid="${s.id}"><i>${h?'✓':''}</i>${esc(s.name)}</button>`}).join('')+`<hr><button role="menuitem"><i>+</i>${esc(t('stack.new'))}</button>`;
-  m.onclick=async e=>{const b=e.target.closest('button');if(!b)return;m.hidePopover();const s=S.stacks.find(s=>s.id==b.dataset.sid);if(!s)return editStack({name:'',items:[it]});
-    const h=s.items.some(i=>sameItem(i,it));
-    try{await post('api/stacks',{id:s.id,name:s.name,items:h?s.items.filter(i=>!sameItem(i,it)).map(bare):[...s.items.map(bare),it]});await load();toast(t(h?'stack.removed':'stack.added',{item:it.name,name:s.name}))}catch(x){toast(x.message,1)}};
+/* menu do item: botão direito ou ⋯. In Machine View, a container of a Compose project brings the whole project along, unless the user unticks it */
+const depOrder=l=>{const out=[],seen=new Set,go=i=>{if(seen.has(i))return;seen.add(i);for(const d of i.deps||[])l.filter(x=>x.svc==d).forEach(go);out.push(i)};[...l].sort(byName).forEach(go);return out};   // what others depend on starts first
+function openMenu(d,x,y){const it={vmid:+d.id,kind:d.k,name:d.n},m=$('#menu'),g=S.guests.find(g=>g.id==it.vmid),pj=!view()&&it.kind=='docker'&&g?.inner?.items.find(i=>i.kind=='docker'&&i.name==it.name)?.group,mates=pj?depOrder(members(g,pj)).map(i=>({vmid:it.vmid,kind:'docker',name:i.name})):[];
+  let all=mates.length>1;const its=()=>all?mates:[it],has=(s,i)=>s.items.some(x=>sameItem(x,i)),tick=s=>{const n=its().filter(i=>has(s,i)).length;return n==its().length?'true':n?'mixed':'false'};
+  const fill=()=>{m.innerHTML=(mates.length>1?`<button role="menuitemcheckbox" aria-checked="${all}" data-all><i>${all?'✓':''}</i>${esc(t('stack.whole',{name:pj,n:nf(mates.length)}))}</button><hr>`:'')+`<p>${esc(t(S.stacks.length?'stack.addto':'stack.nostacks',{name:all?pj:it.name}))}</p>`+[...S.stacks].sort(byName).map(s=>{const h=tick(s);return`<button role="menuitemcheckbox" aria-checked="${h}" data-sid="${s.id}"><i>${{true:'✓',mixed:'–',false:''}[h]}</i>${esc(s.name)}</button>`}).join('')+`<hr><button role="menuitem"><i>+</i>${esc(t('stack.new'))}</button>`};fill();
+  m.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if('all'in b.dataset){all=!all;fill();m.querySelector('[data-all]').focus();return}
+    m.hidePopover();const l=its(),s=S.stacks.find(s=>s.id==b.dataset.sid);if(!s)return editStack({name:'',items:l});
+    const h=tick(s)=='true',n=l.length;
+    try{await post('api/stacks',{id:s.id,name:s.name,items:h?s.items.filter(i=>!l.some(x=>sameItem(i,x))).map(bare):[...s.items.map(bare),...l.filter(i=>!has(s,i))]});await load();toast(t((h?'stack.removed':'stack.added')+(n>1?'.all':''),{item:n>1?pj:it.name,name:s.name,n:nf(n)}))}catch(x){toast(x.message,1)}};
   m.onkeydown=e=>{const l=[...m.querySelectorAll('button')],k={ArrowDown:1,ArrowUp:-1}[e.key];if(k){e.preventDefault();l[(l.indexOf(document.activeElement)+k+l.length)%l.length].focus()}};
   m.showPopover();const r=m.getBoundingClientRect();m.style.left=Math.max(10,Math.min(x,innerWidth-r.width-10))+'px';m.style.top=Math.max(10,Math.min(y,innerHeight-r.height-10))+'px';m.querySelector('button').focus({preventScroll:true})}
 for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('contextmenu',e=>{const r=e.target.closest('.it');if(r){e.preventDefault();openMenu(r.dataset,e.clientX,e.clientY)}});
@@ -628,7 +722,7 @@ function drawEdit(){const q=$('#sfind').value.trim().toLowerCase(),nm=id=>S.gues
   const line=(i,btns)=>`<div class="it">${icon(i.kind)}<div class="t"><div>${esc(i.name)}</div><div class="sub">${esc(where(i.vmid,nm(i.vmid)))}</div></div>${btns}</div>`;
   $('#scount').textContent=nf(sd.items.length,0);
   $('#sin').innerHTML=sd.items.map((i,n)=>line(i,`<button class="b" type="button" data-up="${n}" aria-label="${esc(t('stack.up',{name:i.name}))}" ${n?'':'disabled'}>↑</button><button class="b" type="button" data-rm="${n}" aria-label="${esc(t('stack.remove')+' '+i.name)}">${esc(t('stack.remove'))}</button>`)).join('')||`<p class="note">${esc(t('stack.none'))}</p>`;
-  const l=S.guests.flatMap(g=>(g.inner?.items||[]).map(i=>({vmid:g.id,kind:i.kind,name:i.name}))).filter(i=>!sd.items.some(x=>sameItem(x,i))&&`${i.name} ${where(i.vmid,nm(i.vmid))}`.toLowerCase().includes(q));
+  const l=S.guests.flatMap(g=>(g.inner?.items||[]).map(i=>({vmid:g.id,kind:i.kind,name:i.name}))).filter(i=>!sd.items.some(x=>sameItem(x,i))&&`${i.name} ${where(i.vmid,nm(i.vmid))}`.toLowerCase().includes(q)).sort((a,b)=>byName(a,b)||a.vmid-b.vmid);
   $('#sout').innerHTML=l.map(i=>line(i,`<button class="b" type="button" data-add='${esc(JSON.stringify(i))}' aria-label="${esc(t('stack.addone')+' '+i.name)}">${esc(t('stack.addone'))}</button>`)).join('')||`<p class="note">${esc(t('stack.nomatch'))}</p>`}
 $('#snew').onclick=()=>editStack({name:'',items:[]});$('#sfind').oninput=drawEdit;$('#scan').onclick=()=>$('#sed').close();
 $('#sfind').onkeydown=e=>{if(e.key=='Enter')e.preventDefault()};
@@ -664,7 +758,7 @@ const xterm=()=>xt||=new Promise((ok,no)=>{const l=document.createElement('link'
 function conButtons(){for(const[b,k,x]of[['#cnr','restart','con.again'],['#cne','edit','con.edit'],['#cny','copy','con.copy'],['#cnc','close','theme.close']]){$(b).innerHTML=ic(k);$(b).dataset.tip=t(x);$(b).setAttribute('aria-label',t(x))}}
 function conSize(big){const x=t(big?'log.shrink':'log.grow'),b=$('#cnx');$('#con').classList.toggle('big',big);b.innerHTML=ic(big?'shrink':'grow');b.dataset.tip=x;b.setAttribute('aria-label',x);b.setAttribute('aria-pressed',big);localStorage.setItem('console',big?'1':'')}
 const useConsole=id=>{const g=machine(id);return g?.console?openConsole(g.id):editAccess(g,true)};
-$('#hc').onclick=e=>{if(e.target.closest('button'))useConsole(0)};
+$('#hc').onclick=e=>{const b=e.target.closest('button');if(b)'reboot'in b.dataset?openRestart():useConsole(0)};
 async function openConsole(id){const g=machine(id);if(!g)return;
   $('#cnt').textContent=t('con.title',{name:g.name});$('#cns').textContent=t('srv.connecting');conButtons();$('#cnr').hidden=true;$('#cne').hidden=g.type=='docker';conSize(localStorage.getItem('console')=='1');$('#con').showModal();
   const me=cn={id};
@@ -777,7 +871,7 @@ $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
 const cv=$('#net-bg'),cx=cv.getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;let W,H,P=[],links=[];
 function resize(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;cx.setTransform(d,0,0,d,0,0);
   P=Array.from({length:Math.min(70,W*H/20000|0)},()=>({x:Math.random()*W,y:Math.random()*H,a:(Math.random()-.5)*.22,b:(Math.random()-.5)*.22,s:2+Math.random()*3}));if(S)chart();layout()}
-function layout(){links=[];for(const q of view()?[inStacks()?'#sgrid>.card':'#vset>.card']:['.host>.card','#grid>.card'])link([...document.querySelectorAll(q)])}
+function layout(){links=[];for(const q of view()?[inStacks()?'#sgrid>.card':view()=='boot'?'#bgrid>.none':'#vset>.card']:['.host>.card','#grid>.card'])link([...document.querySelectorAll(q)])}
 function link(els){const r=els.map(e=>{const b=e.getBoundingClientRect();return{l:b.left,r:b.right,t:b.top+scrollY,b:b.bottom+scrollY,x:b.left+b.width/2}});
   r.forEach(a=>{const R=r.filter(b=>b.l>=a.r&&b.t<a.b&&b.b>a.t).sort((p,q)=>p.l-q.l)[0];if(R){const y=(Math.max(a.t,R.t)+Math.min(a.b,R.b))/2;links.push([a.r-14,y,R.l+14,y])}
     const D=r.filter(b=>b.t>=a.b&&b.l<a.r&&b.r>a.l).sort((p,q)=>p.t-q.t)[0];if(D){const x=(Math.max(a.l,D.l)+Math.min(a.r,D.r))/2;links.push([x,a.b-14,x,D.t+14])}})}

@@ -1,0 +1,7 @@
+{
+ "_name": "English (Canada)",
+ "_base": "en-US",
+ "theme.lowtext": "The text is hard to read on these cards. Try colours further apart.",
+ "theme.lowcolor": "Some usage colours barely stand out from the cards.",
+ "node.cancelled": "The scheduled restart was cancelled."
+}

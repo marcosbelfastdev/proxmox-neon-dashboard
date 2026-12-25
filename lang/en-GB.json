@@ -1,0 +1,15 @@
+{
+ "_name": "English (UK)",
+ "_base": "en-US",
+ "err.inner": "Couldn’t load the services: {detail}",
+ "theme.lowtext": "The text is hard to read on these cards. Try colours that are further apart.",
+ "theme.lowcolor": "Some usage colours barely stand out from the cards.",
+ "set.text": "Download everything you’ve customised here as one file, or restore it from a file you saved.",
+ "set.i.cards": "Collapsed cards and card order",
+ "node.cancelled": "The scheduled restart was cancelled.",
+ "node.set": "Host restart scheduled for {time}.",
+ "ask.poweroff.text": "This is like pulling the plug: whatever wasn’t saved is lost, and files may be corrupted. Only use it if the machine doesn’t respond.",
+ "log.shrink": "Reduce",
+ "err.tfa": "This account uses two-factor authentication, which this dashboard doesn’t support yet. Choose another way to sign in.",
+ "toast.slow": "{guest} hasn’t finished yet. Check the task in Proxmox."
+}

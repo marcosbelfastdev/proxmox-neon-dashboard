@@ -6,11 +6,14 @@ D = Path(__file__).resolve().parent
 L = {p.stem: json.loads(p.read_text()) for p in (D / "lang").glob("*.json")}
 en, bad = L["en-US"], []
 for c, d in L.items():
-    bad += [f"{c}: falta {k}" for k in en.keys() - d.keys()] + [f"{c}: sobra {k}" for k in d.keys() - en.keys()]
+    base = d.pop("_base", None)   # variante: só traz o que muda em relação a outro idioma
+    if base and (base not in L or json.loads((D / "lang" / f"{base}.json").read_text()).get("_base")):
+        bad.append(f"{c}: _base inválido ({base})")
+    bad += [f"{c}: falta {k}" for k in (set() if base else en.keys() - d.keys())] + [f"{c}: sobra {k}" for k in d.keys() - en.keys()]
     bad += [f"{c}: valores diferentes em {k}" for k in en.keys() & d.keys()
             if set(re.findall(r"{\w+}", en[k])) != set(re.findall(r"{\w+}", d[k]))]
 src = "".join(p.read_text() for p in (D / "web").glob("*.*") if p.suffix in (".html", ".js"))
-used = set(re.findall(r"""['"]((?:app|login|top|alert|host|guests?|size|action|svc|set|stack|srv|order|kind|ask|toast|theme|err|warn)\.[\w.]+)['"]""", src))
+used = set(re.findall(r"""['"]((?:app|login|top|alert|host|guests?|size|action|svc|set|stack|srv|order|kind|ask|toast|view|node|hw|boot|drag|tip|compose|con|log|yaml|guest|theme|err|warn)\.[\w.]+)['"]""", src))
 used |= {"err." + c for c in re.findall(r"""(?:Refuse\(|"error": )"(\w+)\"""", (D / "painel.py").read_text())}
 bad += [f"código usa {k}, que não existe" for k in used - en.keys()
         if not k.endswith((".", ".js"))]  # prefixo montado no código ou nome de arquivo

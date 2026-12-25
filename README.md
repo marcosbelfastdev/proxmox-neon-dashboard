@@ -11,11 +11,15 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Compose files**: the YAML of each project, found through Docker's own labels and colored with your theme.
 - **Console**: a real terminal over SSH in a window you can expand, in the colors of your theme. The host and every running container and VM have the button; the first time, it asks for the SSH access, using the dashboard's key or a password typed each time. Remote machines use the connection they already have.
 - **Remote machines**, over SSH: a NAS, a cloud VM, a Mac, with or without Docker. They show the same CPU, RAM, disk, containers, and services as your guests, with the same buttons, plus the free space on every other local disk that's mounted, such as USB drives. If only one of your LXC guests can reach the machine (through a VPN, for example), the connection can go through that guest.
-- **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button.
+- **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button. Adding a container that belongs to a Compose project offers the whole project. Drag the cards into your order, or keep them alphabetical.
+- **CPU**: change the cores of a container, or the sockets and cores of a VM, up to what the host has. While a VM is on, its card shows the new configuration as not in effect yet.
+- **Boot order**: drag every VM and container into place and save it all at once. Only the numbers that need to change are written.
+- **Restart the host**, now, after some time, or on a date and time, with a warning about what stops and what won't come back on its own.
+- **No leftovers**: a container, service, or guest that no longer exists disappears from your cards and stacks, and leaves the settings after 24 hours. The wait is there because an update can remove a container for a moment.
 - **Your order**: group cards by CT, VM, and remote machine, and sort them by number or name.
 - **Reserved vs. real**: how much RAM and disk you've promised to guests compared with what the host has.
 - **Sign-in with your Proxmox realms**: PAM, PVE, LDAP, AD, and OpenID.
-- **32 themes in seven styles, and an editor**, English and Brazilian Portuguese, and one file to download or restore all your settings.
+- **33 themes in seven styles, and an editor**, nine languages (English for the US, UK, Canada, and Australia; Portuguese for Brazil and Portugal; Spanish for Spain and Mexico; German), and one file to download or restore all your settings.
 
 The server is one Python file that uses only the standard library. There is nothing to build and no database.
 
@@ -40,6 +44,7 @@ It has been running on one Proxmox VE 9 host. The install script itself has only
 - **It runs as root on the host**, because it uses `lxc-attach` to read and control what's inside LXC guests.
 - **Don't expose it to the internet.** By default it only answers private networks (`ALLOWED_NETS`) and only for the address in `HOST`.
 - Only Proxmox users with `VM.Audit`, `VM.PowerMgmt`, and `VM.Console` on `/vms` can sign in. Accounts with two-factor authentication in Proxmox can't sign in with a password yet; use OpenID for those.
+- **Changing CPU and boot order, and restarting the host:** the dashboard's API token can't do these. The dashboard runs them as root on the host, only after checking that the person signed in has the permission in Proxmox: `VM.Config.CPU` or `VM.Config.Options` on `/vms`, or `Sys.PowerMgmt` on `/nodes`. Without it, the buttons aren't shown and the request is refused. A scheduled restart is a systemd timer named `painel-pve-reinicio`.
 - **Remote machines:** the dashboard has its own SSH key in `/var/lib/painel-pve/ssh`. Whoever holds that key can run commands on the machines you add, as the user you chose. To start and stop services on Linux, that user must be root or have passwordless `sudo` for `systemctl`. On a Mac, the dashboard handles only that user's own services, and only while the user is logged in. The key isn't part of the settings file you download.
 - **Console:** anyone who can sign in to the dashboard can open the consoles you set up, as the SSH user you chose. Passwords are typed in the console and never stored. If you added a remote machine before the console existed, change `restrict` to `restrict,pty` on the dashboard's line in its `authorized_keys`.
 
@@ -73,7 +78,7 @@ Everything you customize is in `/var/lib/painel-pve/ajustes`. Back up that folde
 }
 ```
 
-**Another language.** Copy `lang/en-US.json`, translate it, and run `python3 confere-idiomas.py` to check it.
+**Another language.** Copy `lang/en-US.json`, translate it, and run `python3 confere-idiomas.py` to check it. For a regional variant, start the file with `"_base": "es-ES"` (or another complete language) and write only what differs.
 
 ## Uninstall
 

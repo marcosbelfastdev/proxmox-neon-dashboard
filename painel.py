@@ -66,12 +66,13 @@ BASE_SERVICES = re.compile(
     r"NetworkManager.*|wpa_supplicant|udisks2)$")
 
 lock = threading.Lock()
-state = {"node": {}, "guests": [], "storages": [], "error": None, "updated": 0}
+state = {"node": {}, "guests": [], "storages": [], "restart": None, "error": None, "updated": 0}
 units_now = {}      # vmid -> {serviço: (load, active, sub)}, todos, para as stacks
 inner = {}          # vmid -> {"items","custom","error"}
 vm_disk = {}        # vmid -> (usado, total) pelo guest agent
 history = deque(maxlen=150)
 wake = threading.Event()
+poke = threading.Event()   # pede uma leitura do Proxmox agora, sem esperar os 4 s
 
 ctx = ssl.create_default_context()
 if os.path.exists("/etc/pve/pve-root-ca.pem"):
@@ -114,6 +115,62 @@ def pve(method, path, data=None, timeout=15, token=True):
         return json.loads(raw)["data"]
     finally:
         c.close()
+
+
+def as_root(method, path, **opts):
+    """API do Proxmox como root, pela linha de comando do host. O token do painel não pode mudar configurações nem
+    reiniciar o host; quem pede precisa ter a permissão no Proxmox (`require`)."""
+    r = subprocess.run(["pvesh", method, path, *(x for k, v in opts.items() for x in ("--" + k, str(v)))],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60)
+    if r.returncode:
+        raise Refuse("proxmox", detail=(r.stderr.strip().splitlines() or ["?"])[-1][:300])
+
+
+def refresh():
+    """Espera (até 3 s) uma leitura nova do Proxmox, para a tela já mostrar o que mudou."""
+    t0 = time.time()
+    poke.set()
+    while state["updated"] < t0 and time.time() < t0 + 3:
+        time.sleep(.1)
+
+
+def read_conf(kind, vmid):
+    """Configuração de um CT ou VM: (em vigor, pendente)."""
+    cur, new = {}, {}
+    try:
+        text = Path(f"/etc/pve/{'lxc' if kind == 'lxc' else 'qemu-server'}/{vmid}.conf").read_text()
+    except OSError:
+        return cur, new
+    part = cur
+    for l in text.splitlines():
+        if l.startswith("["):   # as outras seções são snapshots
+            part = new if l.strip().lower() in ("[pending]", "[pve:pending]") else {}
+        elif m := re.match(r"([a-z][a-z0-9_]*):\s*(.*)", l):
+            part.setdefault(m[1], m[2].strip())
+    return cur, new
+
+
+def startup(conf):
+    """`startup: order=10,up=5,down=60` -> {"order": 10, "up": 5, "down": 60}"""
+    v = conf.get("startup", "")
+    return {"order": int(v)} if v.isdigit() else {k: int(n) for k, n in re.findall(r"\b(order|up|down)=(\d+)", v)}
+
+
+def hardware(kind, vmid, on):
+    """Cores e sockets em vigor (e os que só valem depois de desligar), e a posição na partida do host."""
+    cur, new = read_conf(kind, vmid)
+    after = {k: v for k, v in {**cur, **new}.items() if k not in re.split(r"[,;\s]+", new.get("delete", ""))}
+    if not on:
+        cur = after
+    n = lambda c, k, d: int(c[k]) if c.get(k, "").isdigit() else d
+    if kind == "lxc":
+        hw = {"cores": n(after, "cores", 0)}    # 0 = sem limite; num CT a mudança vale na hora
+    else:
+        hw = {"cores": n(cur, "cores", 1), "sockets": n(cur, "sockets", 1)}
+        later = {"cores": n(after, "cores", 1), "sockets": n(after, "sockets", 1)}
+        hw["next"] = later if later != hw else None
+    st = startup(after)
+    return {"hw": hw, "boot": {"order": st.get("order"), "up": st.get("up"), "onboot": after.get("onboot") == "1"}}
 
 
 def pct(vmid, *cmd, timeout=20):
@@ -183,10 +240,11 @@ def poll_pve():
                     # uma VM suspensa vem com o estado do QEMU ("paused"...): segue ligada, ocupando a RAM
                     qmp = r["status"] if r["type"] == "qemu" and r["status"] not in ("running", "stopped", "unknown") else None
                     on = r["status"] == "running" or bool(qmp)
+                    more = hardware(r["type"], v, on)
                     guests.append({
-                        "id": v, "type": r["type"], "name": r.get("name", str(v)), "status": "running" if on else r["status"],
+                        **more, "id": v, "type": r["type"], "name": r.get("name", str(v)), "status": "running" if on else r["status"],
                         "paused": qmp, "canResume": qmp in RESUMABLE, "canHibernate": r["type"] == "qemu" and on and can_hibernate(v),
-                        "lock": r.get("lock"), "cpu": r.get("cpu", 0), "cpus": r.get("maxcpu", 0),
+                        "lock": r.get("lock"), "cpu": r.get("cpu", 0), "cpus": r["type"] == "lxc" and more["hw"]["cores"] or r.get("maxcpu", 0),
                         "mem": r.get("mem", 0), "maxmem": r.get("maxmem", 0),
                         # sem dados do convidado, o PVE devolve a memória do processo no host
                         "memHost": r["type"] == "qemu" and on and r.get("mem") == r.get("memhost"),
@@ -205,18 +263,22 @@ def poll_pve():
                     "kernel": n["current-kernel"]["release"], "temp": cpu_temp(), "fan": fan()}
             with lock:
                 state.update(node=node, guests=guests, storages=sorted(storages, key=lambda s: s["name"]),
-                             error=None, updated=time.time())
+                             restart=planned_restart(), error=None, updated=time.time())
         except Exception as e:  # o painel continua no ar e mostra o erro
             print("coleta:", repr(e), file=sys.stderr, flush=True)
             with lock:
                 state["error"] = str(e) or type(e).__name__
-        time.sleep(4)
+        poke.wait(4)
+        poke.clear()
 
 
+# Os argumentos são os serviços que estão nos ajustes: o `list-units` só traz os carregados, e um serviço parado que
+# falta nele pode continuar instalado. "L|not-found" é o que diz que ele não existe mais.
 PROBE = """
 if command -v docker >/dev/null 2>&1; then
-  docker ps -a --format 'D|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Image}}' || echo DOCKERDOWN
+  docker ps -a --format 'D|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Image}}|{{.Label "com.docker.compose.service"}}|{{.Label "com.docker.compose.depends_on"}}' || echo DOCKERDOWN
 fi
+[ $# -eq 0 ] || systemctl show -p LoadState --value -- "$@" 2>/dev/null | sed -n '/./s/^/L|/p'
 echo SYSTEMD
 systemctl list-units --type=service --all --no-legend --plain && echo FIM
 """
@@ -262,6 +324,70 @@ def docker_status(state, text):
             "unit": d[2].lower(), "health": health}
 
 
+# Itens dos ajustes (stacks, serviços escolhidos, consoles) que não existem mais. Somem da tela na hora e, depois de um dia
+# sem voltar, também dos arquivos: um `docker compose down` ou uma atualização apaga o container só por um tempo.
+GONE_AFTER = 86400
+GONE_RE = re.compile(r"No such container|Unit \S+ (?:not found|could not be found|not loaded)", re.I)
+missing = {}   # (vmid, tipo, nome) -> desde quando; (vmid, None, None) = a máquina inteira
+
+
+def in_settings(vmid):
+    """O que os ajustes citam desta máquina: {(tipo, nome)}"""
+    return {(i["kind"], i["name"]) for s in stacks for i in s["items"] if i["vmid"] == vmid} | {
+        ("service", n) for l in (chosen, stopped) for n in l.get(str(vmid), [])}
+
+
+def is_gone(vmid, kind, name):
+    return (vmid, kind, name) in missing or (vmid, None, None) in missing
+
+
+def mark_missing(vmid, gone):
+    for k in [k for k in list(missing) if k[0] == vmid and k[1] and k[1:] not in gone]:
+        missing.pop(k, None)
+    for g in gone:
+        missing.setdefault((vmid, *g), time.time())
+
+
+def forget_missing():
+    """Tira dos ajustes o que sumiu há mais de GONE_AFTER."""
+    global stacks, chosen, stopped, consoles
+    now = time.time()
+    with lock:
+        if state["error"] or not state["updated"]:
+            return   # sem uma leitura boa não dá para dizer que uma máquina sumiu
+        ids = {g["id"] for g in state["guests"]} | set(servers) | {0}
+        used = {i["vmid"] for s in stacks for i in s["items"]} | {int(k) for k in (*chosen, *stopped)} | set(consoles)
+        for k in [k for k in list(missing) if not k[1] and (k[0] in ids or k[0] not in used)]:
+            missing.pop(k, None)
+        for v in used - ids:
+            missing.setdefault((v, None, None), now)
+        old = {k for k, t in list(missing.items()) if now - t > GONE_AFTER}
+        if not old or any(j["running"] for j in jobs.values()):
+            return
+        dead = lambda *k: k in old or (k[0], None, None) in old
+        new = [{**s, "items": [i for i in s["items"] if not dead(i["vmid"], i["kind"], i["name"])]} for s in stacks]
+        if new != stacks:
+            write_private(STACKS_FILE, new)
+            stacks = new
+        # uma escolha que fica vazia continua valendo: apagá-la voltaria ao automático
+        new = {v: [n for n in l if not dead(int(v), "service", n)] for v, l in chosen.items() if (int(v), None, None) not in old}
+        if new != chosen:
+            write_private(SERVICES_FILE, new)
+            chosen = new
+        new = {i: c for i, c in consoles.items() if (i, None, None) not in old}
+        if new != consoles:
+            write_private(CONSOLES_FILE, list(new.values()))
+            consoles = new
+        with stopped_lock:
+            new = {v: l for v, l in ((v, [n for n in l if not dead(int(v), "service", n)]) for v, l in stopped.items()) if l}
+            if new != stopped:
+                write_private(STOPPED_FILE, new)
+                stopped = new
+        for k in old:
+            missing.pop(k, None)
+    print(f"ajustes: retirado o que não existe mais: {sorted(map(str, old))}", flush=True)
+
+
 def service_item(name, load, active, sub):
     st = "failed" if active == "failed" else "active" if sub == "running" else "idle" if sub == "waiting" else "done" if active == "active" else \
         "activating" if active in ("activating", "reloading") else "missing" if load == "not-found" else "inactive"
@@ -289,14 +415,18 @@ def inspect(vmid):
         return inspect_server(vmid)
     old = inner.get(vmid, {})
     try:
-        r = pct(vmid, "sh", "-c", PROBE)
-        inner[vmid] = parse_probe(vmid, r)
+        ask = asked_units(vmid)
+        inner[vmid] = parse_probe(vmid, pct(vmid, "sh", "-c", PROBE, "sh", *ask), ask)
     except Exception as e:
         msg = {"error": "innertimeout"} if isinstance(e, subprocess.TimeoutExpired) else {"error": "inner", "detail": str(e)}
         inner[vmid] = {"items": old.get("items", []), "custom": old.get("custom", False), "error": msg}
 
 
-def parse_probe(vmid, r):
+def asked_units(vmid):
+    return sorted(n + ".service" for k, n in in_settings(vmid) if k == "service")
+
+
+def parse_probe(vmid, r, asked=()):
     """Saída da PROBE -> containers e serviços da máquina."""
     lines = r.stdout.splitlines()
     if "SYSTEMD" not in lines or lines[-1] != "FIM":
@@ -305,19 +435,25 @@ def parse_probe(vmid, r):
     items, down = [], "DOCKERDOWN" in lines[:cut]
     for l in lines[:cut]:
         p = l.split("|")
-        if len(p) == 6 and p[0] == "D":
+        if len(p) == 8 and p[0] == "D":
             items.append({"kind": "docker", "name": p[1], "on": p[2] == "running", **docker_status(p[2], p[3]),
-                          "group": p[4], "image": p[5], "bad": "unhealthy" in p[3]})
+                          "group": p[4], "image": p[5], "bad": "unhealthy" in p[3],
+                          "svc": p[6], "deps": [d.split(":")[0] for d in p[7].split(",") if d]})
     items.sort(key=lambda i: (not i["on"], i["group"], i["name"]))
     units, pick = read_units(lines[cut + 1:-1]), chosen.get(str(vmid))
     units_now[vmid] = {n: u[:3] for n, u in units.items()}
+    load, have = [l[2:] for l in lines[:cut] if l.startswith("L|")], {i["name"] for i in items}
+    gone = {("service", n[:-8]) for n, l in zip(asked, load) if l == "not-found" or l == "list" and n[:-8] not in units} if len(load) == len(asked) else set()
+    if not down:
+        gone |= {(k, n) for k, n in in_settings(vmid) if k == "docker" and n not in have}
+    mark_missing(vmid, gone)
     if pick is None:
         remember_stopped(vmid, drop=[n for n in stopped.get(str(vmid), []) if n in units and units[n][1] == "active"])
         names = [n for n, u in units.items() if auto_service(n, *u[:3])]
         names += [n for n in stopped.get(str(vmid), []) if n not in names]
     else:
         names = pick
-    items += [service_item(n, *units.get(n, ("", "inactive", "dead"))[:3]) for n in sorted(names, key=str.lower)]
+    items += [service_item(n, *units.get(n, ("", "inactive", "dead"))[:3]) for n in sorted(names, key=str.lower) if ("service", n) not in gone]
     return {"items": items, "custom": pick is not None, "systemd": "NOSYSTEMD" not in lines,
             "error": {"error": "dockerdown"} if down else None}
 
@@ -340,7 +476,7 @@ def all_services(vmid):
         if len(p) >= 2 and p[0].endswith(".service") and not p[0].endswith("@.service") and p[1] not in ("alias", "masked"):
             units.setdefault(p[0][:-8], ("loaded", "inactive", "dead", ""))
     pick = chosen.get(str(vmid))
-    for n in pick or []:
+    for n in [n for n in pick or [] if not is_gone(vmid, "service", n)]:
         units.setdefault(n, ("not-found", "inactive", "dead", ""))
     return {"custom": pick is not None, "services": [
         {**service_item(n, *u[:3]), "desc": u[3], "auto": auto_service(n, *u[:3]), "base": bool(BASE_SERVICES.match(n)),
@@ -428,6 +564,10 @@ def poll_inner():
             for j in jobs:
                 j.result()
             n += 1
+            try:
+                forget_missing()
+            except Exception as e:
+                print("ajustes:", repr(e), file=sys.stderr, flush=True)
             wake.wait(20 if on else 2)
             wake.clear()
 
@@ -502,7 +642,7 @@ def save_prefs(user, d):
     projects = d.get("projects", read_prefs().get(user, {}).get("projects", []))   # grupos do Compose recolhidos: "108/nome"
     order = d.get("order") or {"group": "none", "sort": "id", "running": True}
     if not (isinstance(order, dict) and order.get("group") in ("none", "ct", "vm", "docker") and order.get("sort") in ("id", "name")
-            and type(order.get("running")) is bool):
+            and type(order.get("running")) is bool and order.get("stacks", "manual") in ("manual", "name")):
         raise Refuse("invalid")
     if not (isinstance(theme, str) and re.fullmatch(r"[a-z0-9-]{1,40}", theme) and lang in [p.stem for p in LANG.glob("*.json")]
             and isinstance(collapsed, list) and len(collapsed) <= 300 and all(type(v) is int and 0 < v < 2 * EXT for v in collapsed)
@@ -511,7 +651,7 @@ def save_prefs(user, d):
             and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
         raise Refuse("invalid")
     new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "login": login,
-           "order": {k: order[k] for k in ("group", "sort", "running")}}
+           "order": {"stacks": "manual", **{k: order[k] for k in ("group", "sort", "running", "stacks") if k in order}}}
     with lock:
         prefs = read_prefs()
         if prefs.get(user) != new:
@@ -552,14 +692,23 @@ def stack_action(path, d):
             raise Refuse("nostack")
         if i in jobs and jobs[i]["running"]:
             raise Refuse("stackbusy")
-        if path.endswith("/apagar"):
+        if path.endswith("/ordem"):
+            ids = d.get("ids")
+            if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
+                raise Refuse("invalid")
+            ids = [x for x in dict.fromkeys(ids) if x in cur]
+            cur = {x: cur[x] for x in [*ids, *(x for x in cur if x not in ids)]}
+        elif path.endswith("/apagar"):
             if i is None:
                 raise Refuse("nostack")
             del cur[i]
             jobs.pop(i, None)
         else:
             i = i or "s-" + secrets.token_hex(6)
-            cur[i] = clean_stack(d, i)
+            new = clean_stack(d, i)
+            # a tela não mostra o que sumiu há pouco; salvar não pode apagá-lo antes da hora
+            new["items"] += [x for x in cur.get(i, {}).get("items", []) if is_gone(x["vmid"], x["kind"], x["name"]) and x not in new["items"]]
+            cur[i] = new
             if len(cur) > MAX_STACKS:
                 raise Refuse("stacklimit", max=MAX_STACKS)
         write_private(STACKS_FILE, list(cur.values()))
@@ -587,12 +736,14 @@ def stack_start(sid_, action):
         s = next((x for x in stacks if x["id"] == sid_), None)
         if not s:
             raise Refuse("nostack")
-        if not s["items"]:
+        todo = [i for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])]
+        if not todo:
             raise Refuse("stackempty")
         if sid_ in jobs and jobs[sid_]["running"]:
             raise Refuse("stackbusy")
-        job = jobs[sid_] = {"action": action, "done": 0, "total": len(s["items"]), "running": True, "errors": []}
-        todo = s["items"] if action == "start" else s["items"][::-1]
+        job = jobs[sid_] = {"action": action, "done": 0, "total": len(todo), "running": True, "errors": []}
+        if action == "stop":
+            todo.reverse()
 
     def work():
         try:
@@ -602,7 +753,7 @@ def stack_start(sid_, action):
                         raise Refuse("notrunning")
                     cmd = ["docker", action, i["name"]] if i["kind"] == "docker" else service_cmd(i["vmid"], action, i["name"])
                     r = run(i["vmid"], *cmd, timeout=150)
-                    if r.returncode:
+                    if r.returncode and not GONE_RE.search(r.stderr):   # apagado agora há pouco: segue para o próximo
                         raise Refuse("item", detail=(r.stderr.strip() or str(r.returncode))[:200])
                     if i["kind"] == "service":
                         remember_stopped(i["vmid"], **({"add": [i["name"]]} if action == "stop" else {"drop": [i["name"]]}))
@@ -648,7 +799,7 @@ else echo NOSYSTEMD; fi
 """
 SERVER_PROBE = r"""
 if command -v docker >/dev/null 2>&1; then
-  docker ps -a --format 'D|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Image}}' || echo DOCKERDOWN
+  docker ps -a --format 'D|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Image}}|{{.Label "com.docker.compose.service"}}|{{.Label "com.docker.compose.depends_on"}}' || echo DOCKERDOWN
 fi
 if [ -r /proc/stat ]; then
   echo "X|cpus|$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)"
@@ -672,6 +823,10 @@ if [ -d /System/Volumes/Data ]; then
 else
   { df -Pkl 2>/dev/null || df -Pk; } | awk '/^\/dev\// && !/^\/dev\/(loop|fuse)/ && $6!="/" && $6 !~ /^\/(boot|efi)/ && !s[$1]++ {print "X|vol|" $0} $6=="/"{s[$1]=1}'
   command -v zfs >/dev/null 2>&1 && zfs list -Hp -d0 -t filesystem -o name,used,avail 2>/dev/null | awk -F'\t' '{printf "X|vol|zfs %.0f %.0f %.0f x %s\n", ($2+$3)/1024, $2/1024, $3/1024, $1}'
+fi
+if [ $# -gt 0 ]; then
+  if command -v systemctl >/dev/null 2>&1; then systemctl show -p LoadState --value -- "$@" 2>/dev/null | sed -n '/./s/^/L|/p'
+  elif launchctl print "gui/$(id -u)" >/dev/null 2>&1; then for n in "$@"; do echo 'L|list'; done; fi   # no Mac, a lista abaixo é completa
 fi
 echo SYSTEMD
 """ + REMOTE_UNITS + "echo FIM\n"
@@ -797,9 +952,10 @@ def read_stats(vmid, lines):
 
 
 def probe_server(s):
-    r = ssh_run(s, "sh", "-c", SERVER_PROBE, timeout=25)
+    ask = asked_units(s["id"])
+    r = ssh_run(s, "sh", "-c", SERVER_PROBE, "sh", *ask, timeout=25)
     lines = r.stdout.splitlines()
-    return read_stats(s["id"], lines), parse_probe(s["id"], r)
+    return read_stats(s["id"], lines), parse_probe(s["id"], r, ask)
 
 
 def inspect_server(vmid):
@@ -1164,7 +1320,7 @@ NOTES_FILE = SETTINGS / "avisos.json"   # avisos do usuário antes de desligar: 
 
 def notes(code):
     try:
-        return {"warn." + k: v.get(code) or v.get(DEFAULT_LANG) or next(iter(v.values()), "") for k, v in json.loads(NOTES_FILE.read_text()).items()}
+        return {"warn." + k: v.get(code) or next((x for c, x in v.items() if c[:2] == code[:2]), None) or v.get(DEFAULT_LANG) or next(iter(v.values()), "") for k, v in json.loads(NOTES_FILE.read_text()).items()}
     except FileNotFoundError:
         return {}
     except (ValueError, AttributeError) as e:
@@ -1202,7 +1358,7 @@ def restore_settings(d):
         raise Refuse("setfile")
     access = {x["id"]: {"id": x["id"], **clean_console(x, "setfile"), "key": x["key"]} for x in access}
     with lock:
-        merged = {**{x["id"]: x for x in stacks}, **groups}
+        merged = {**groups, **{x["id"]: x for x in stacks if x["id"] not in groups}}   # na ordem do arquivo
         if len(merged) > MAX_STACKS:
             raise Refuse("stacklimit", max=MAX_STACKS)
         if len({*servers, *hosts}) > MAX_SERVERS:
@@ -1248,17 +1404,37 @@ def new_session(user):
     return token
 
 
-def can_manage(user, cache={}):
-    """O usuário ainda administra as VMs no Proxmox? Confere de novo a cada 30 s."""
-    ok, when = cache.get(user, (False, 0))
+def privs(user, cache={}):
+    """Permissões do usuário no Proxmox: (sobre as máquinas, sobre o host). Confere de novo a cada 30 s."""
+    got, when = cache.get(user, ((frozenset(), frozenset()), 0))
     if time.time() - when > 30:
         try:
             p = pve("GET", "/access/permissions?" + urlencode({"userid": user})) or {}
-            ok = NEEDED <= {k for k, v in (p.get("/vms") or p.get("/") or {}).items() if v}
+            has = lambda *paths: frozenset(k for k, v in next((p[x] for x in paths if p.get(x)), {}).items() if v)
+            got = has("/vms", "/"), has(f"/nodes/{NODE}", "/nodes", "/")
         except (PveError, OSError):
             pass  # API fora do ar: vale a última resposta (sem resposta anterior, não entra)
-        cache[user] = (ok, time.time())
-    return ok
+        cache[user] = (got, time.time())
+    return got
+
+
+def can_manage(user):
+    """O usuário ainda administra as VMs no Proxmox?"""
+    return NEEDED <= privs(user)[0]
+
+
+# o que o painel faz como root: só para quem tem a mesma permissão no Proxmox
+EXTRA = {"cpu": (0, "VM.Config.CPU"), "boot": (0, "VM.Config.Options"), "restart": (1, "Sys.PowerMgmt")}
+
+
+def may(user):
+    p = privs(user)
+    return {k: priv in p[i] for k, (i, priv) in EXTRA.items()}
+
+
+def require(user, what):
+    if not may(user)[what]:
+        raise Refuse("forbidden", priv=EXTRA[what][1])
 
 
 def check_fails(ip):
@@ -1402,12 +1578,122 @@ def guest_action(vmid, action):
     pve("POST", f"{base}/status/{action}", data)
 
 
+def set_cpu(vmid, d):
+    """Cores de um CT (na hora) ou cores e sockets de uma VM (ligada, só depois de desligar)."""
+    with lock:
+        g = next((g for g in state["guests"] if g["id"] == vmid), None)
+    if not g:
+        raise Refuse("noguest")
+    cores, sockets = d.get("cores"), d.get("sockets", 1) if g["type"] == "qemu" else 1
+    top = pve("GET", f"/nodes/{NODE}/status")["cpuinfo"]["cpus"]   # uma VM com mais que isso nem liga
+    if type(cores) is not int or type(sockets) is not int or cores < 1 or sockets < 1 or cores * sockets > top:
+        raise Refuse("cpu", max=top)
+    if g["lock"]:
+        raise Refuse("locked", lock=g["lock"])
+    if g["type"] == "lxc":
+        return as_root("set", f"/nodes/{NODE}/lxc/{vmid}/config", cores=cores)
+    hot = read_conf("qemu", vmid)[0].get("vcpus", "")
+    if hot.isdigit() and int(hot) > cores * sockets:
+        raise Refuse("vcpus", n=int(hot))
+    as_root("set", f"/nodes/{NODE}/qemu/{vmid}/config", cores=cores, sockets=sockets)
+
+
+def plan_boot(ids, now):
+    """Números de `order` para que o Proxmox siga a lista `ids`, mudando o mínimo: {vmid: número novo}.
+    Ele liga por (order, vmid); quem não tem número fica por último. `now` = {vmid: order ou None}."""
+    inf = float("inf")
+    key = lambda v: (inf if now[v] is None else now[v], v)
+    for pool in (ids, [v for v in ids if now[v] is not None], []):   # quem pode ficar com o número que tem
+        best = {}   # vmid -> maior sequência que já está na ordem certa e termina nele
+        for v in pool:
+            best[v] = max((best[u] for u in best if key(u) < key(v)), key=len, default=[]) + [v]
+        keep = set(max(best.values(), key=len, default=[]))
+        new, low, run = {}, 0, []
+        for v in [*ids, None]:
+            if v is not None and v not in keep:
+                run.append(v)
+                continue
+            high = inf if v is None else key(v)[0]
+            if run:
+                if low == inf or high - low <= len(run):
+                    break   # não cabe entre os vizinhos
+                step = 10 if high == inf else (high - low) / (len(run) + 1)
+                new.update({u: int(low + step * (n + 1)) for n, u in enumerate(run)})
+            low, run = high, []
+        else:
+            return {v: n for v, n in new.items() if n != now[v]}
+    raise AssertionError("ordem")
+
+
+def save_boot(ids):
+    """Grava a ordem de partida de todas as máquinas de uma vez."""
+    with lock:
+        guests = {g["id"]: g for g in state["guests"]}
+    if not isinstance(ids, list) or not all(type(v) is int for v in ids) or len(ids) != len(guests) or set(ids) != set(guests):
+        raise Refuse("bootlist")
+    confs = {}
+    for v in ids:
+        cur, new = read_conf(guests[v]["type"], v)
+        confs[v] = startup({**cur, **new})
+    todo = plan_boot(ids, {v: confs[v].get("order") for v in ids})
+
+    def write(v):
+        g, val = guests[v], ",".join(f"{k}={n}" for k, n in {**confs[v], "order": todo[v]}.items())
+        try:   # a trava de uma VM hibernada não impede mudar só a ordem dela
+            as_root("set", f"/nodes/{NODE}/{g['type']}/{v}/config", startup=val, **({"skiplock": 1} if g["type"] == "qemu" and g["lock"] == "suspended" else {}))
+        except (Refuse, subprocess.TimeoutExpired) as e:
+            return f"{v} ({g['name']}): {e.out['detail'] if isinstance(e, Refuse) else 'timeout'}"
+    with ThreadPoolExecutor(4) as ex:
+        bad = [x for x in ex.map(write, todo) if x]
+    if bad:
+        raise Refuse("bootsome", detail="; ".join(bad)[:600])
+    return len(todo)
+
+
+# Reinício do host: agora ou por um timer do systemd, que sobrevive ao painel e some sozinho se o host reiniciar antes
+RESTART_FILE, RESTART_UNIT = DATA / "reinicio.json", "painel-pve-reinicio"
+
+
+def planned_restart():
+    try:
+        d = json.loads(RESTART_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    if subprocess.run(["systemctl", "is-active", "--quiet", RESTART_UNIT + ".timer"], timeout=10).returncode:
+        RESTART_FILE.unlink(missing_ok=True)
+        return None
+    return d
+
+
+def cancel_restart():
+    RESTART_FILE.unlink(missing_ok=True)
+    subprocess.run(["systemctl", "stop", RESTART_UNIT + ".timer"], capture_output=True, timeout=20)
+
+
+def restart_host(user, at):
+    """`at` = hora em segundos, ou None para já."""
+    path = f"/nodes/{NODE}/status"
+    if at is None:
+        return as_root("create", path, command="reboot")
+    if type(at) is not int or not time.time() + 30 <= at <= time.time() + 366 * 86400:
+        raise Refuse("when")
+    cancel_restart()
+    r = subprocess.run(["systemd-run", "--quiet", "--collect", "--unit=" + RESTART_UNIT, f"--on-calendar=@{at}", "--timer-property=AccuracySec=1s",
+                        "pvesh", "create", path, "--command", "reboot"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    if r.returncode:
+        raise Refuse("proxmox", detail=(r.stderr.strip() or "?")[:300])
+    write_private(RESTART_FILE, {"at": at, "user": user})
+
+
 def container_action(vmid, name, action):
     info = inner.get(vmid, {})
     if not NAME_RE.match(name) or name not in {i["name"] for i in info.get("items", []) if i["kind"] == "docker"}:
         raise Refuse("nocontainer")
     r = run(vmid, "docker", action, name, timeout=150)
     if r.returncode:
+        if GONE_RE.search(r.stderr):
+            inspect(vmid)
+            raise Refuse("vanished", name=name)
         raise Refuse("docker", detail=(r.stderr.strip() or str(r.returncode))[:300])
     inspect(vmid)
 
@@ -1421,6 +1707,8 @@ def service_action(vmid, name, action):
     r = run(vmid, *service_cmd(vmid, action, name), timeout=150)
     if r.returncode:
         inspect(vmid)
+        if GONE_RE.search(r.stderr):
+            raise Refuse("vanished", name=name)
         raise Refuse("item", detail=(r.stderr.strip() or str(r.returncode))[:300])
     remember_stopped(vmid, **({"add": [name]} if action == "stop" else {"drop": [name]}))
     inspect(vmid)
@@ -1553,6 +1841,13 @@ def project_action(vmid, name, action):
             raise Refuse("docker", detail=((r.stderr.strip().splitlines() or [str(r.returncode)])[-1])[:300])
     finally:
         inspect(vmid)
+
+
+def lang_text(code):
+    """Textos de um idioma. `_base` aponta o idioma de onde vem o que o arquivo não traz (es-MX, de es-ES); no fim, o inglês."""
+    d = json.loads((LANG / f"{code}.json").read_text())
+    base = d.get("_base") or DEFAULT_LANG
+    return {**(lang_text(base) if base != code else {}), **d}
 
 
 class H(BaseHTTPRequestHandler):
@@ -1722,12 +2017,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send(502, e.out)
         logged = self.session()[1]
         if path == "/api/langs":
-            return self.send(200, [{"code": p.stem, "name": json.loads(p.read_text())["_name"]} for p in sorted(LANG.glob("*.json"))])
+            return self.send(200, sorted(({"code": p.stem, "name": json.loads(p.read_text())["_name"]} for p in LANG.glob("*.json")), key=lambda l: l["name"]))
         if path.startswith("/api/lang/"):
             code = path[10:]
             if code not in {p.stem for p in LANG.glob("*.json")}:
                 return self.send(404, {"error": "notfound"})
-            d = {**json.loads((LANG / f"{DEFAULT_LANG}.json").read_text()), **json.loads((LANG / f"{code}.json").read_text())}
+            d = lang_text(code)
             if logged:
                 d.update(notes(code))
             else:   # o resto só depois do login
@@ -1742,8 +2037,8 @@ class H(BaseHTTPRequestHandler):
             out["node"] = {**out["node"], "console": console_info(0)}
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
-            out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"]], "job": jobs.get(s["id"])} for s in stacks]
-            return self.send(200, {**out, "user": logged, "net": list(history), "now": time.time()})
+            out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"])} for s in stacks]
+            return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "now": time.time()})
         if path == "/saude":
             ok = not state["error"] and time.time() - state["updated"] < 60
             return self.send(200 if ok else 503, {"ok": ok})
@@ -1816,7 +2111,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "denied"})
         key, user = self.session()
         try:
-            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/preferencias") else 4096
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/preferencias", "/api/boot") else 4096
             d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
             if not isinstance(d, dict):
                 raise ValueError
@@ -1845,7 +2140,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
-        if self.path in ("/api/stacks", "/api/stacks/apagar", "/api/stacks/acao"):
+        if self.path in ("/api/stacks", "/api/stacks/apagar", "/api/stacks/ordem", "/api/stacks/acao"):
             try:
                 if self.path.endswith("/acao"):
                     if d.get("action") not in ("start", "stop") or not isinstance(d.get("id"), str):
@@ -1878,6 +2173,29 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True})
             except Refuse as e:
                 return self.send(409, e.out)
+        if self.path in ("/api/cpu", "/api/boot", "/api/host/reiniciar", "/api/host/cancelar"):
+            code, out = 200, {"ok": True}
+            try:
+                require(user, {"cpu": "cpu", "boot": "boot"}.get(self.path[5:], "restart"))
+                if self.path == "/api/cpu":
+                    set_cpu(d.get("vmid"), d)
+                elif self.path == "/api/boot":
+                    out["changed"] = save_boot(d.get("ids"))
+                elif self.path.endswith("/cancelar"):
+                    cancel_restart()
+                elif "at" not in d:   # reiniciar já tem de ser pedido com todas as letras: {"at": null}
+                    raise Refuse("invalid")
+                else:
+                    restart_host(user, d["at"])
+            except Refuse as e:
+                code, out = 409, e.out
+            except subprocess.TimeoutExpired:
+                code, out = 504, {"error": "timeout"}
+            except (PveError, OSError) as e:
+                code, out = 502, {"error": "proxmox", "detail": str(e) or type(e).__name__}
+            print(f"acao usuario={user!r} acao={self.path!r} pedido={json.dumps(d)[:600]} resultado={code} {out.get('error', '')}", flush=True)
+            refresh()
+            return self.send(code, out)
         try:
             vmid, action, name = int(d["vmid"]), d["action"], d.get("container")
         except (ValueError, KeyError, TypeError):

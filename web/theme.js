@@ -23,6 +23,7 @@ const THEMES=[
 {id:'solarized',name:'Solarized Light',bg:'#e9e2cd',panel:'#fdf6e3',text:'#2f434b',halo:'#6db3d9',low:'#1f78b8',mid:'#7a5fb8',high:'#cb2f6f',on:'#5f7a00',off:'#d1302b',glow:35,fx:false},
 {id:'blueprint',name:'Blueprint',bg:'#123a70',panel:'#174682',text:'#f1f7ff',halo:'#cfe3ff',low:'#a9d6ff',mid:'#ffd670',high:'#ffab9b',on:'#93f2b8',off:'#ffb3a6',glow:0,fx:false,look:'blueprint'},
 {id:'amber',name:'Amber Terminal',bg:'#0b0600',panel:'#150c00',text:'#ffc56b',halo:'#ff9d00',low:'#ffb000',mid:'#ffd98a',high:'#ff6b35',on:'#d3e36a',off:'#ff5a36',glow:35,fx:false,look:'terminal'},
+{id:'tangerine',name:'Tangerine Grove',bg:'#06110b',panel:'#0e2418',text:'#eef7e8',halo:'#35d07f',low:'#4be38c',mid:'#ff9d2e',high:'#ff5722',on:'#7bf59b',off:'#ff6a55',glow:90,fx:true},
 {id:'contrast',name:'High Contrast',bg:'#000000',panel:'#000000',text:'#ffffff',halo:'#ffffff',low:'#ffe600',mid:'#00e5ff',high:'#ff7aff',on:'#00ff66',off:'#ff7070',glow:0,fx:false,look:'bold'},
 {id:'burgundy',name:'Burgundy',bg:'#26050e',panel:'#430f1e',text:'#ffeadd',halo:'#d9a566',low:'#f0bd7c',mid:'#ff9fb0',high:'#ff7468',on:'#a9d99a',off:'#ff8a80',glow:20,fx:false,look:'serif'},
 {id:'forest',name:'Forest',bg:'#12251b',panel:'#1e3a2b',text:'#f3f1dd',halo:'#8cba74',low:'#c3dc82',mid:'#e8bd62',high:'#f48b68',on:'#8fe39a',off:'#ff9a86',glow:10,fx:false,look:'round'},
