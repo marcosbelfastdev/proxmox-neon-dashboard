@@ -521,6 +521,33 @@ class HostCpu(unittest.TestCase):
             self.assertEqual(p.cpu_ticks(), (928, 805))
 
 
+class Viewing(unittest.TestCase):
+    def setUp(self):
+        p.wake.clear()
+        p.fresh.set()
+        p.missing.clear()
+        self.addCleanup(p.missing.clear)
+        self.addCleanup(p.wake.clear)
+
+    def test_open_page_does_not_ask_again(self):
+        p.viewed = p.time.monotonic() - 4
+        p.view()
+        self.assertTrue(p.watching())
+        self.assertFalse(p.wake.is_set())
+
+    def test_closed_page_stops_and_opening_reads(self):
+        p.viewed = p.time.monotonic() - 1000
+        self.assertFalse(p.watching())
+        p.missing[(101, "docker", "x")] = 5000.0
+        with mock.patch.object(p, "fresh") as fresh:
+            p.view()
+        fresh.clear.assert_called_once()
+        fresh.wait.assert_called_once()
+        self.assertTrue(p.watching())
+        self.assertTrue(p.wake.is_set())
+        self.assertAlmostEqual(p.missing[(101, "docker", "x")], 6000, delta=2)
+
+
 class Prefs(unittest.TestCase):
     PREFS = {"theme": "neon", "language": "en-US", "collapsed": [108], "login": None}
 

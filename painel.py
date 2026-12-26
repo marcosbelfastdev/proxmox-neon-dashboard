@@ -74,6 +74,10 @@ vm_swap = {}        # vmid -> (usado, total), só VM Linux com guest agent
 history = deque(maxlen=150)
 wake = threading.Event()
 poke = threading.Event()   # pede uma leitura do Proxmox agora, sem esperar os 4 s
+IDLE_AFTER = 30            # a página aberta pede o estado a cada 4 s; sem pedido por este tempo, ninguém está olhando
+viewed = time.monotonic()  # último pedido de estado; começa em agora para a primeira leitura sair ao ligar
+view_lock = threading.Lock()
+fresh = threading.Event()  # os CTs já foram lidos desde que a página abriu
 
 ctx = ssl.create_default_context()
 if os.path.exists("/etc/pve/pve-root-ca.pem"):
@@ -468,6 +472,24 @@ def mark_missing(vmid, gone):
         missing.setdefault((vmid, *g), time.time())
 
 
+def watching():
+    return time.monotonic() - viewed < IDLE_AFTER
+
+
+def view():
+    """A página pediu o estado. Se ninguém olhava, lê os CTs de novo e espera um pouco, para não mostrar estado velho."""
+    global viewed
+    with view_lock:
+        now = time.monotonic()
+        gap, viewed = now - viewed, now
+        if gap >= IDLE_AFTER:
+            for k, t in list(missing.items()):   # o tempo sem leituras não conta para o GONE_AFTER
+                missing[k] = t + gap
+            fresh.clear()
+            wake.set()
+    fresh.wait(4)
+
+
 def forget_missing():
     """Tira dos ajustes o que sumiu há mais de GONE_AFTER."""
     global stacks, chosen, stopped, consoles
@@ -703,7 +725,10 @@ def poll_inner():
                 forget_missing()
             except Exception as e:
                 print("ajustes:", repr(e), file=sys.stderr, flush=True)
-            wake.wait(20 if on else 2)
+            fresh.set()
+            if not wake.wait(20 if on else 2) and not watching():
+                wake.wait()   # página fechada: não gasta CPU dos CTs; view() e as ações acordam
+                n = 0
             wake.clear()
 
 
@@ -1128,6 +1153,8 @@ def poll_servers():
         while True:
             list(ex.map(inspect_server, list(servers)))
             time.sleep(20)
+            while not watching():
+                time.sleep(1)
 
 
 def clean_server(d, code="server"):
@@ -2979,6 +3006,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/state":
             if not logged:
                 return self.send(401, {"error": "session"})
+            view()
             with lock:
                 out = {**state, "reserved": dict(reserved)}
             with work_lock:
