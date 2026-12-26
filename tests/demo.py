@@ -1,0 +1,148 @@
+"""The dashboard with made-up machines, no Proxmox and no sign-in: python3 tests/demo.py [port]  (only on 127.0.0.1)"""
+import os, sys, tempfile, time
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+os.environ.update(PVE_TOKEN_ID="x", PVE_TOKEN_SECRET="x", HOST="localhost", PVE_NODE="demo", DATA_DIR=tempfile.mkdtemp())
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import painel as p
+
+G, now = 1 << 30, time.time()
+net = lambda n, ip: f"name=eth0,bridge=vmbr0,firewall=1,gw=10.0.0.1,hwaddr=BC:24:11:00:00:{n:02X},ip={ip},type=veth"
+CONF = {
+    101: ("lxc", "vpn", True, {"cores": "1", "memory": "256", "swap": "0", "rootfs": "tank:subvol-101-disk-0,size=8G", "net0": net(1, "10.0.0.31/24")}, {}, ""),
+    108: ("lxc", "docker", True, {"cores": "8", "memory": "10240", "swap": "3072", "rootfs": "local-lvm:vm-108-disk-0,size=80G", "mp0": "/tank/data,mp=/data",
+                                  "mp1": "tank:subvol-108-disk-1,mp=/var/lib/a-very-long-mount-point,size=200G", "net0": net(8, "10.0.0.33/24"),
+                                  "net1": net(9, "dhcp").replace("eth0", "eth1") + ",tag=20"}, {}, "# Docker\nMedia, documents and <b>home automation</b>. Updates run at night; see the runbook before restarting anything in here."),
+    400: ("qemu", "router", True, {"cores": "4", "memory": "10240", "ostype": "l26", "agent": "1", "scsi0": "local-lvm:vm-400-disk-0,size=3G", "scsi1": "tank:vm-400-disk-1,size=4G", "scsi2": "tank:vm-400-disk-2,size=2G", "unused0": "tank:vm-400-disk-9", "net0": "virtio=BC:24:11:00:00:40,bridge=vmbr0", "net1": "virtio=BC:24:11:00:00:41,bridge=vmbr1"}, {"memory": "4096"}, ""),
+    600: ("lxc", "test", False, {"cores": "2", "memory": "2048", "swap": "512", "rootfs": "tank:subvol-600-disk-0,size=16G", "net0": net(6, "dhcp")}, {}, "Only for tests"),
+}
+p.read_conf = lambda kind, v: (dict(CONF[v][3]), dict(CONF[v][4]))
+p.bridges = lambda: ["vmbr0", "vmbr1"]
+p.ct_memory = lambda v: {101: (90 << 20, 0), 108: (5 * G, 1200 << 20)}.get(v, (None, None))
+notes = {v: c[5] for v, c in CONF.items()}
+real = p.details
+p.details = lambda k, v, on: {**real(k, v, on), "notes": p.first_notes("#" + p.quote(notes[v]))}
+
+
+def fill():
+    l = []
+    for v, (kind, name, on, conf, new, _) in CONF.items():
+        c, used = p.details(kind, v, on), {101: .4, 108: .52, 400: .97}.get(v, 0)
+        mem = c["ram"]["memory"] << 20
+        l.append({**p.hardware(kind, v, on), "id": v, "type": kind, "name": name, "status": "running" if on else "stopped", "paused": None, "canResume": False, "canHibernate": kind == "qemu",
+                  "lock": None, "cpu": .07 * on, "cpus": int(conf["cores"]), "mem": int(mem * used), "maxmem": mem, "memHost": v == 400, "disk": 20 * G if on and kind == "lxc" else None,
+                  "maxdisk": 80 * G, "uptime": 90000 * on, "ip": None, "conf": {**c, "snapshots": len(SNAPS.get(v, []))}, "swap": p.ct_memory(v)[1], "maxswap": (c["ram"]["swap"] or 0) << 20 if kind == "lxc" else None})
+    p.state.update(guests=l, updated=time.time(), node={"name": "demo", "cpu": .1, "cpus": 16, "model": "Demo CPU", "mem": 30 * G, "maxmem": 64 * G, "swap": 0, "maxswap": 8 * G, "disk": 20 * G,
+                   "maxdisk": 90 * G, "uptime": 900000, "load": ["0.5", "0.4", "0.3"], "version": "9.3", "kernel": "7.0", "temp": 45, "fan": None})
+    p.state["storages"] = [{"name": n, "kind": "x", "used": 300 * G, "total": 800 * G, "ok": True} for n in ("local-lvm", "tank")]
+
+
+def as_root(method, path, **o):
+    if "/config" not in path or method != "set":
+        raise p.Refuse("proxmox", detail="demo: " + path)
+    v = int(path.split("/")[4])
+    o.pop("digest", None)
+    if "description" in o or o.get("delete") == "description":
+        notes[v] = o.get("description", "")
+        return
+    kind, _, on, cur, new, _ = CONF[v]
+    for k, x in o.items():
+        if kind == "qemu" and on and k in ("memory", "cores", "sockets", "balloon"):
+            new.pop(k, None) if cur.get(k) == str(x) else new.update({k: str(x)})
+        else:
+            cur[k] = str(x)
+
+
+def upid(kind, v, n):
+    return f"UPID:demo:0000{n:04X}:00000001:00000001:{kind}:{v}:root@pam:"
+
+
+def pve(method, path, data=None, **k):
+    if path.endswith("/snapshot"):
+        return [{"name": "current"}, *SNAPS.get(int(path.split("/")[4]), [])]
+    if path.endswith("/config"):
+        return {"description": notes[int(path.split("/")[4])], "digest": "abc"}
+    if "/tasks?" in path:
+        v = int(path.split("vmid=")[1].split("&")[0])
+        return [] if v == 101 else [{"upid": upid(t, v, i), "type": t, "user": "root@pam", "starttime": int(now - s), **({"endtime": int(now - s + d), "status": st} if d else {})}
+                                    for i, (t, s, d, st) in enumerate((("vzdump", 60, 0, ""), ("vzstart", 4000, 3, "OK"), ("vzdump", 90000, 400, "command 'vzdump' failed: exit code 1"), ("othertask", 99999, 9, "WARNINGS: 1")))]
+    if path.endswith("/status") and "/tasks/" in path:
+        return {"status": "running", "exitstatus": None} if "00000000:" in path or "%3A00000000%3A" in path else {"status": "stopped", "exitstatus": "OK"}
+    if "/log?" in path:
+        return [{"n": i, "t": f"INFO: line {i} <b>"} for i in range(1, 60)]
+    if path.endswith("/status"):
+        return {"cpuinfo": {"cpus": 16}}
+    raise p.PveError("demo")
+
+
+SNAPS = {101: [{"name": "before-update", "snaptime": int(now - 90000), "description": "Before the big update"}], 400: [{"name": "clean", "snaptime": int(now - 9e6), "vmstate": 1}]}
+p.backups.update(read={"pbs": now - 9000}, names=["pbs"], when=9e18, **({"off": ["pbs"]} if os.environ.get("OFF") else {}), list=[{"vol": f"pbs:backup/{'vm' if CONF[v][0] == 'qemu' else 'ct'}/{v}/{n}", "vmid": v, "kind": CONF[v][0], "storage": "pbs", "time": now - 86400 * n - 5000, "size": 21 * G + n * 10**8,
+                 "text": CONF[v][1], "keep": n == 2} for v in (108, 400, 600) for n in range(3)] + [{"vol": "pbs:backup/ct/100/0", "vmid": 100, "kind": "lxc", "storage": "pbs", "time": 1, "size": 1, "text": "", "keep": False}])
+p.taken, p.answers = lambda: set(CONF), lambda ip: ip.endswith(".77")
+p.backup_conf = lambda vol: dict(CONF[int(vol.split("/")[2])][3])
+p.stores = lambda c: [] if c == "backup" and os.environ.get("OFF") else [{"name": n, "free": 300 * G, "total": 800 * G} for n in (("pbs",) if c == "backup" else ("local-lvm", "tank"))]
+p.is_on = lambda g: g["status"] == "running"
+INSIDE = Path(__file__).with_name("inside.txt").read_text()
+own_disk = p.own_disk
+
+
+def read_disk(vmid, disk, inside=True):
+    g, c, conf = own_disk(vmid, disk)
+    on = g["status"] == "running"
+    out = {**c, "on": on, "why": None if on else "off", "free": 300 * G, "vols": []}
+    if g["type"] == "lxc":
+        return {**out, "why": None, "vols": [{"id": disk, "name": c["at"], "at": c["at"], "fs": "", "size": c["size"], "used": 5 * G if on else None, "lv": False, "why": None}]}
+    return {**out, **p.inside_disk(INSIDE, disk, c["size"])}
+
+
+p.read_disk = read_disk
+p.feature = lambda g, name: g["id"] != 108
+
+
+def long_task(vmid, what, steps, new=None):
+    """Takes 4 seconds and really does the snapshots."""
+    w = p.work["w%d" % len(p.work)] = {"id": "w%d" % len(p.work), "vmid": vmid, "what": what, "new": new, "start": time.time(), "end": None, "error": None}
+    print("steps:", steps, flush=True)
+
+    def done():
+        l, o = SNAPS.setdefault(vmid, []), dict(zip(steps[0][3::2], steps[0][4::2]))
+        if what == "snapshot":
+            l.append({"name": o["--snapname"], "snaptime": int(time.time()), "description": o.get("--description", "")})
+        if what == "delsnapshot":
+            l[:] = [x for x in l if x["name"] != steps[0][2].rsplit("/", 1)[1]]
+        if what == "drop":
+            CONF[vmid][3].pop(steps[0][-1], None)
+        if what == "move":
+            cur, key = CONF[vmid][3], steps[0][4]
+            old, to = cur[key].split(",")[0], steps[0][6]
+            cur[key] = cur[key].replace(old.split(":")[0] + ":", to + ":", 1)
+            cur["unused0"] = old
+        if what == "grow" and steps[0][0] == "pvesh":
+            cur, key, n = CONF[vmid][3], steps[0][4], int(steps[0][6][1:-1])
+            cur[key] = p.re.sub(r"size=(\d+)G", lambda m: f"size={int(m[1]) + n}G", cur[key])
+        w.update(end=time.time(), error="unexpected status" if what == "backup" else None)
+    p.threading.Timer(4, done).start()
+    return {"id": w["id"]}
+
+
+p.long_task = long_task
+p.as_root, p.pve, p.refresh = as_root, pve, fill
+p.privs = lambda user: ((frozenset(p.NEEDED | {x for v in p.EXTRA.values() for x in v[1::2]}),) * 4)
+
+
+class Demo(p.H):
+    allowed = lambda self: True
+    session = lambda self: ("x", "demo@pve")
+
+    def do_GET(self):
+        if self.path == "/api/state":
+            fill()
+        super().do_GET()
+
+
+fill()
+p.inner.update({101: {"items": [], "custom": False, "error": None}, 108: {"custom": False, "error": None, "items": [
+    {"kind": "docker", "name": n, "st": "running", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")]}})
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", int((sys.argv[1:] or ["8099"])[0])), Demo).serve_forever()

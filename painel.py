@@ -10,7 +10,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 E = os.environ
 DATA = Path(E.get("DATA_DIR", "/var/lib/painel-pve"))
@@ -70,6 +70,7 @@ state = {"node": {}, "guests": [], "storages": [], "restart": None, "error": Non
 units_now = {}      # vmid -> {serviço: (load, active, sub)}, todos, para as stacks
 inner = {}          # vmid -> {"items","custom","error"}
 vm_disk = {}        # vmid -> (usado, total) pelo guest agent
+vm_swap = {}        # vmid -> (usado, total), só VM Linux com guest agent
 history = deque(maxlen=150)
 wake = threading.Event()
 poke = threading.Event()   # pede uma leitura do Proxmox agora, sem esperar os 4 s
@@ -117,13 +118,24 @@ def pve(method, path, data=None, timeout=15, token=True):
         c.close()
 
 
+def pvesh_error(text):
+    """O motivo de um erro do pvesh, sem o resumo de uso que ele põe no fim."""
+    l = [x.strip() for x in text.splitlines() if x.strip() and not re.match(r"\s*(pvesh \w+ <|400 Parameter verification failed)", x)]
+    l = [x if len(x) < 160 else x[:70] + " … " + x[-70:] for x in l if not x.startswith("UPID:")]
+    return "; ".join(l[-3:]) or "?"
+
+
 def as_root(method, path, **opts):
     """API do Proxmox como root, pela linha de comando do host. O token do painel não pode mudar configurações nem
     reiniciar o host; quem pede precisa ter a permissão no Proxmox (`require`)."""
-    r = subprocess.run(["pvesh", method, path, *(x for k, v in opts.items() for x in ("--" + k, str(v)))],
+    r = subprocess.run(["pvesh", method, path, *(x for k, v in opts.items() for x in ("--" + k, str(v))), "--output-format", "json"],
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60)
     if r.returncode:
-        raise Refuse("proxmox", detail=(r.stderr.strip().splitlines() or ["?"])[-1][:300])
+        raise Refuse("proxmox", detail=pvesh_error(r.stderr))
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
 
 
 def refresh():
@@ -136,11 +148,14 @@ def refresh():
 
 def read_conf(kind, vmid):
     """Configuração de um CT ou VM: (em vigor, pendente)."""
-    cur, new = {}, {}
     try:
-        text = Path(f"/etc/pve/{'lxc' if kind == 'lxc' else 'qemu-server'}/{vmid}.conf").read_text()
+        return parse_conf(Path(f"/etc/pve/{'lxc' if kind == 'lxc' else 'qemu-server'}/{vmid}.conf").read_text())
     except OSError:
-        return cur, new
+        return {}, {}
+
+
+def parse_conf(text):
+    cur, new = {}, {}
     part = cur
     for l in text.splitlines():
         if l.startswith("["):   # as outras seções são snapshots
@@ -171,6 +186,82 @@ def hardware(kind, vmid, on):
         hw["next"] = later if later != hw else None
     st = startup(after)
     return {"hw": hw, "boot": {"order": st.get("order"), "up": st.get("up"), "onboot": after.get("onboot") == "1"}}
+
+
+def merged(cur, new):
+    """Configuração que vale depois de desligar."""
+    return {k: v for k, v in {**cur, **new}.items() if k not in re.split(r"[,;\s]+", new.get("delete", ""))}
+
+
+def options(raw):
+    """`virtio=AA:BB,bridge=vmbr0` -> [("virtio", "AA:BB"), ("bridge", "vmbr0")]; o que não tem `=` vem com chave vazia."""
+    return [tuple(x.split("=", 1)) if "=" in x else ("", x) for x in raw.split(",") if x]
+
+
+UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
+
+
+def net_card(key, raw):
+    o = options(raw)
+    d = dict(o)
+    return {"id": key, "raw": raw, "name": d.get("name") or key, "bridge": d.get("bridge"), "vlan": int(d["tag"]) if d.get("tag", "").isdigit() else None,
+            "firewall": d.get("firewall") == "1", "ip": d.get("ip"), "gw": d.get("gw")}
+
+
+def disk_card(key, raw):
+    o = options(raw)
+    d = dict(o)
+    vol = d.get("") or d.get("file") or d.get("volume") or ""
+    m = re.fullmatch(r"([\d.]+)([KMGT]?)", d.get("size", ""))
+    out = {"id": key, "at": "/" if key == "rootfs" else d.get("mp"), "size": int(float(m[1]) * UNITS[m[2]]) if m else 0}
+    # uma pasta ou um dispositivo do host não está em storage nenhum
+    return {**out, "path": vol} if vol.startswith("/") else {**out, "storage": vol.split(":", 1)[0]}
+
+
+def first_notes(text):
+    """Começo das notas, sem as marcas de Markdown e HTML, para caber no cartão."""
+    l = [unquote(x[1:]) for x in text.split("\n[", 1)[0].splitlines() if x.startswith("#")]
+    return re.sub(r"\s+", " ", " ".join(re.sub(r"<[^>]*>|[*`_]{2,}|^\s*[#>*-]+\s|`|!?\[([^\]]*)\]\([^)]*\)", r"\1", x) for x in l)).strip()[:240]
+
+
+def count_snapshots(text):
+    return len([x for x in re.findall(r"^\[([A-Za-z][\w-]*)\]\s*$", text, re.M) if x.lower() != "pending"])
+
+
+def details(kind, vmid, on):
+    """O que o cartão mostra da configuração: memória, discos, rede e notas."""
+    cur, new = read_conf(kind, vmid)
+    after = merged(cur, new)
+    now = cur if on and kind == "qemu" else after   # num CT o que está pendente é raro e a tela edita o valor final
+    mb = lambda c, k: int(m[1]) if (m := re.match(r"(?:current=)?(\d+)", c.get(k, ""))) else 512
+    ram = {"memory": mb(now, "memory"), "swap": mb(now, "swap") if kind == "lxc" else None, "next": None}
+    if mb(after, "memory") != ram["memory"]:
+        ram["next"] = mb(after, "memory")
+    nat = lambda k: (re.sub(r"\d+$", "", k) != "rootfs", re.sub(r"\d+$", "", k), int(re.search(r"\d*$", k)[0] or 0))
+    disks = r"rootfs|mp\d+" if kind == "lxc" else r"(?:ide|sata|scsi|virtio)\d+"
+    try:
+        text = Path(f"/etc/pve/{'lxc' if kind == 'lxc' else 'qemu-server'}/{vmid}.conf").read_text()
+    except OSError:
+        text = ""
+    return {"ram": ram, "notes": first_notes(text), "snapshots": count_snapshots(text),
+            "nets": [{**net_card(k, after[k]), "later": on and cur.get(k) != after[k]} for k in sorted(after, key=nat) if re.fullmatch(r"net\d+", k)],
+            "disks": [disk_card(k, after[k]) for k in sorted(after, key=nat) if re.fullmatch(disks, k) and "media=cdrom" not in after[k]],
+            "unused": [{"id": k, "vol": after[k]} for k in sorted(after, key=nat) if re.fullmatch(r"unused\d+", k)]}
+
+
+def ct_memory(vmid):
+    """(RAM que não dá para liberar, swap) em uso num CT, em bytes. O cache de arquivos fica de fora."""
+    d = Path(f"/sys/fs/cgroup/lxc/{vmid}")
+    try:
+        stat = dict(l.split() for l in (d / "memory.stat").read_text().splitlines())
+        return (int((d / "memory.current").read_text()) - int(stat["file"]) + int(stat["shmem"]), int((d / "memory.swap.current").read_text()))
+    except (OSError, ValueError, KeyError):
+        return None, None
+
+
+def bridges():
+    skip = re.compile(r"fwbr\d|docker\d|br-[0-9a-f]{12}$|lxcbr|virbr|.+v\d+$")   # "vmbr0v20" é criada sozinha para a VLAN 20
+    return sorted(n for n in (Path(p).parent.name for p in glob.glob("/sys/class/net/*/bridge")) if not skip.match(n))
 
 
 def pct(vmid, *cmd, timeout=20):
@@ -240,7 +331,8 @@ def poll_pve():
                     # uma VM suspensa vem com o estado do QEMU ("paused"...): segue ligada, ocupando a RAM
                     qmp = r["status"] if r["type"] == "qemu" and r["status"] not in ("running", "stopped", "unknown") else None
                     on = r["status"] == "running" or bool(qmp)
-                    more = hardware(r["type"], v, on)
+                    more, conf = hardware(r["type"], v, on), details(r["type"], v, on)
+                    swap, top = (ct_memory(v)[1], conf["ram"]["swap"] << 20) if r["type"] == "lxc" else vm_swap.get(v, (None, None))
                     guests.append({
                         **more, "id": v, "type": r["type"], "name": r.get("name", str(v)), "status": "running" if on else r["status"],
                         "paused": qmp, "canResume": qmp in RESUMABLE, "canHibernate": r["type"] == "qemu" and on and can_hibernate(v),
@@ -249,7 +341,7 @@ def poll_pve():
                         # sem dados do convidado, o PVE devolve a memória do processo no host
                         "memHost": r["type"] == "qemu" and on and r.get("mem") == r.get("memhost"),
                         "disk": used if on else None, "maxdisk": total, "uptime": r.get("uptime", 0),
-                        "ip": tag_ip(r.get("tags", ""))})
+                        "ip": tag_ip(r.get("tags", "")), "conf": conf, "swap": swap, "maxswap": top})
                 elif r["type"] == "storage":
                     storages.append({"name": r["storage"], "kind": r.get("plugintype"), "used": r.get("disk", 0),
                                      "total": r.get("maxdisk", 0), "ok": r.get("status") == "available"})
@@ -514,6 +606,19 @@ def agent_disk(vmid):
         vm_disk.pop(vmid, None)  # sem agente (ou sem suporte): só o tamanho do disco
 
 
+def agent_swap(vmid):
+    """Swap de dentro de uma VM Linux. Ler arquivo pelo agente exige root."""
+    try:
+        cur, _ = read_conf("qemu", vmid)
+        if not cur.get("ostype", "").startswith("l2") or not re.match(r"(enabled=)?1\b", cur.get("agent", "")):
+            raise ValueError
+        m = dict(re.findall(r"^(\w+):\s+(\d+) kB", as_root("get", f"/nodes/{NODE}/qemu/{vmid}/agent/file-read", file="/proc/meminfo")["content"], re.M))
+        total = int(m["SwapTotal"]) << 10
+        vm_swap[vmid] = (total - (int(m["SwapFree"]) << 10), total)
+    except Exception:
+        vm_swap.pop(vmid, None)
+
+
 reserved = {}   # storage -> {"disks": soma dos discos criados, "other": dados fora deles (só ZFS)}
 
 
@@ -560,7 +665,9 @@ def poll_inner():
                 inner.pop(v, None)
             jobs = [ex.submit(inspect, i) for i, t in on if t == "lxc"]
             if n % 4 == 0:
-                jobs += [ex.submit(agent_disk, i) for i, t in on if t == "qemu"]
+                jobs += [ex.submit(f, i) for i, t in on if t == "qemu" for f in (agent_disk, agent_swap)]
+                for v in vm_swap.keys() - {i for i, _ in on}:
+                    vm_swap.pop(v, None)
             for j in jobs:
                 j.result()
             n += 1
@@ -1405,13 +1512,13 @@ def new_session(user):
 
 
 def privs(user, cache={}):
-    """Permissões do usuário no Proxmox: (sobre as máquinas, sobre o host). Confere de novo a cada 30 s."""
-    got, when = cache.get(user, ((frozenset(), frozenset()), 0))
+    """Permissões do usuário no Proxmox: (sobre as máquinas, sobre o host, sobre as redes, sobre os storages). Confere de novo a cada 30 s."""
+    got, when = cache.get(user, ((frozenset(),) * 4, 0))
     if time.time() - when > 30:
         try:
             p = pve("GET", "/access/permissions?" + urlencode({"userid": user})) or {}
             has = lambda *paths: frozenset(k for k, v in next((p[x] for x in paths if p.get(x)), {}).items() if v)
-            got = has("/vms", "/"), has(f"/nodes/{NODE}", "/nodes", "/")
+            got = has("/vms", "/"), has(f"/nodes/{NODE}", "/nodes", "/"), has("/sdn/zones", "/sdn", "/"), has("/storage", "/")
         except (PveError, OSError):
             pass  # API fora do ar: vale a última resposta (sem resposta anterior, não entra)
         cache[user] = (got, time.time())
@@ -1424,17 +1531,21 @@ def can_manage(user):
 
 
 # o que o painel faz como root: só para quem tem a mesma permissão no Proxmox
-EXTRA = {"cpu": (0, "VM.Config.CPU"), "boot": (0, "VM.Config.Options"), "restart": (1, "Sys.PowerMgmt")}
+EXTRA = {"cpu": (0, "VM.Config.CPU"), "boot": (0, "VM.Config.Options"), "restart": (1, "Sys.PowerMgmt"),
+         "ram": (0, "VM.Config.Memory"), "net": (0, "VM.Config.Network"), "bridge": (2, "SDN.Use"), "disk": (0, "VM.Config.Disk"), "move": (0, "VM.Config.Disk", 3, "Datastore.AllocateSpace"),
+         "inside": (0, "VM.GuestAgent.Unrestricted"), "notes": (0, "VM.Config.Options"),
+         "snapshot": (0, "VM.Snapshot"), "backup": (0, "VM.Backup", 3, "Datastore.AllocateSpace"),
+         "clone": (0, "VM.Clone", 0, "VM.Allocate", 3, "Datastore.AllocateSpace"), "restore": (0, "VM.Allocate", 0, "VM.Backup", 3, "Datastore.AllocateSpace")}
 
 
 def may(user):
     p = privs(user)
-    return {k: priv in p[i] for k, (i, priv) in EXTRA.items()}
+    return {k: all(priv in p[i] for i, priv in zip(x[::2], x[1::2])) for k, x in EXTRA.items()}
 
 
 def require(user, what):
     if not may(user)[what]:
-        raise Refuse("forbidden", priv=EXTRA[what][1])
+        raise Refuse("forbidden", priv=", ".join(EXTRA[what][1::2]))
 
 
 def check_fails(ip):
@@ -1596,6 +1707,701 @@ def set_cpu(vmid, d):
     if hot.isdigit() and int(hot) > cores * sockets:
         raise Refuse("vcpus", n=int(hot))
     as_root("set", f"/nodes/{NODE}/qemu/{vmid}/config", cores=cores, sockets=sockets)
+
+
+def editable(vmid):
+    with lock:
+        g = next((g for g in state["guests"] if g["id"] == vmid), None)
+    if not g:
+        raise Refuse("noguest")
+    if g["lock"]:
+        raise Refuse("locked", lock=g["lock"])
+    return g, f"/nodes/{NODE}/{g['type']}/{vmid}/config"
+
+
+def set_memory(vmid, d):
+    """RAM e swap de um CT (na hora) ou RAM de uma VM (ligada, só depois de desligar). Em MB."""
+    g, path = editable(vmid)
+    top, mem, swap = state["node"]["maxmem"] >> 20, d.get("memory"), d.get("swap")
+    if type(mem) is not int or not 16 <= mem <= top:
+        raise Refuse("ram", max=top)
+    if g["type"] == "lxc":
+        if type(swap) is not int or not 0 <= swap <= 1 << 20:
+            raise Refuse("ram", max=top)
+        used = ct_memory(vmid) if g["status"] == "running" else (0, 0)
+        for have, want, code in ((used[0], mem, "ramused"), (used[1], swap, "swapused")):
+            if have and want << 20 < have:   # o kernel encerraria processos para caber
+                raise Refuse(code, used=-(-have >> 20))
+        return as_root("set", path, memory=mem, swap=swap)
+    balloon = merged(*read_conf("qemu", vmid)).get("balloon", "")
+    as_root("set", path, memory=mem, **({"balloon": mem} if balloon.isdigit() and int(balloon) > mem else {}))
+
+
+def check_ip(vmid, ip, gw, old):
+    """Endereço IPv4 de um CT: "dhcp", "manual" ou "10.0.0.5/24"; o gateway só acompanha um endereço fixo."""
+    if ip in ("dhcp", "manual"):
+        return
+    try:
+        if not re.fullmatch(r"[\d.]+/\d+", ip or ""):
+            raise ValueError
+        i = ipaddress.IPv4Interface(ip)
+        if i.network.prefixlen < 31 and i.ip in (i.network.network_address, i.network.broadcast_address):
+            raise ValueError
+    except ValueError:
+        raise Refuse("ip")
+    if gw and gw != old.get("gw"):   # um gateway de fora da rede que já funciona fica como está
+        try:
+            if ipaddress.IPv4Address(gw) not in i.network or gw == str(i.ip):
+                raise ValueError
+        except ValueError:
+            raise Refuse("gw")
+    with lock:
+        others = [g for g in state["guests"] if g["type"] == "lxc" and g["id"] != vmid]
+    for g in others:
+        for k, v in merged(*read_conf("lxc", g["id"])).items():
+            if re.fullmatch(r"net\d+", k) and dict(options(v)).get("ip", "").split("/")[0] == str(i.ip) and ip != old.get("ip"):
+                raise Refuse("ipused", name=f"{g['id']} ({g['name']})")
+    if str(i.ip) != old.get("ip", "").split("/")[0] and answers(str(i.ip)):
+        raise Refuse("iplive", ip=str(i.ip))
+
+
+def answers(ip):
+    """Alguém na rede já responde por este endereço?"""
+    return subprocess.run(["ping", "-c1", "-W1", "-n", ip], capture_output=True, timeout=10).returncode == 0
+
+
+def set_net(vmid, d, may_bridge=True):
+    """Muda uma placa de rede sem perder o que a tela não mostra (MAC, MTU, IPv6, limite...)."""
+    g, path = editable(vmid)
+    key, raw = d.get("net"), None
+    if isinstance(key, str) and re.fullmatch(r"net\d+", key):
+        raw = merged(*read_conf(g["type"], vmid)).get(key)
+    if raw is None:
+        raise Refuse("nonet")
+    if d.get("was") != raw:
+        raise Refuse("changed")
+    old, vlan, bridge = dict(options(raw)), d.get("vlan"), d.get("bridge")
+    if bridge != old.get("bridge") and bridge not in bridges():
+        raise Refuse("bridge")
+    if vlan is not None and (type(vlan) is not int or not 1 <= vlan <= 4094):
+        raise Refuse("vlan")
+    new = {"bridge": bridge, "tag": vlan and str(vlan), "firewall": "1" if d.get("firewall") is True else None}
+    if not may_bridge and (bridge != old.get("bridge") or new["tag"] != old.get("tag")):
+        raise Refuse("forbidden", priv="SDN.Use")
+    if g["type"] == "lxc":
+        ip, gw = d.get("ip"), d.get("gw") or None
+        check_ip(vmid, ip, gw, old)
+        new.update(ip=None if ip == "manual" and "ip" not in old else ip, gw=gw if "/" in ip else None)
+    out = [(k, new.pop(k) if k in new else v) for k, v in options(raw)]
+    out += new.items()
+    try:
+        as_root("set", path, **{key: ",".join(f"{k}={v}" if k else v for k, v in out if v is not None)})
+    except Refuse:   # o Proxmox recusa trocar com a VM ligada, mas guarda a mudança para a próxima partida
+        if g["type"] == "qemu" and read_conf("qemu", vmid)[0].get(key) == raw and key in read_conf("qemu", vmid)[1]:
+            as_root("set", path, revert=key)
+        raise
+
+
+def read_notes(vmid):
+    with lock:
+        g = next((g for g in state["guests"] if g["id"] == vmid), None)
+    if not g:
+        raise Refuse("noguest")
+    c = pve("GET", f"/nodes/{NODE}/{g['type']}/{vmid}/config")
+    return {"text": c.get("description", ""), "digest": c.get("digest")}
+
+
+def set_notes(vmid, d):
+    """O `digest` é a versão que a pessoa leu: se a configuração mudou depois disso, o Proxmox recusa."""
+    _, path = editable(vmid)
+    text, digest = d.get("text"), d.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{1,64}", digest):
+        raise Refuse("invalid")
+    if not isinstance(text, str) or len(text.encode()) > 8192 or "\0" in text:
+        raise Refuse("notes")
+    as_root("set", path, digest=digest, **({"description": text} if text.strip() else {"delete": "description"}))
+
+
+UPID_RE = re.compile(r"UPID:[A-Za-z0-9-]+:[0-9A-F]+:[0-9A-F]+:[0-9A-F]+:\w+:(\d*):[^:/\s]+:")
+
+
+def read_tasks(vmid):
+    """Últimas tarefas de uma máquina no Proxmox, as em andamento primeiro."""
+    if not any(g["id"] == vmid for g in state["guests"]):
+        raise Refuse("noguest")
+    l = pve("GET", f"/nodes/{NODE}/tasks?" + urlencode({"vmid": vmid, "source": "all", "limit": 50}))
+    return sorted(({"upid": x["upid"], "type": x["type"], "user": x["user"], "start": x["starttime"], "end": x.get("endtime"),
+                    "status": x.get("status") if x.get("endtime") else None} for x in l), key=lambda x: (x["end"] is not None, -x["start"]))
+
+
+def fix_text(t):
+    """O Proxmox devolve os acentos dos logs como se fossem Latin-1 ("atÃ©")."""
+    try:
+        return t.encode("latin-1").decode()
+    except UnicodeError:
+        return t
+
+
+def read_task(upid):
+    if not UPID_RE.fullmatch(upid):
+        raise Refuse("invalid")
+    base = f"/nodes/{NODE}/tasks/{quote(upid, safe='')}"
+    info, start = pve("GET", base + "/status"), 0
+    lines = []
+    while len(lines) < 20000:
+        part = pve("GET", f"{base}/log?start={start}&limit=1000")
+        lines += [fix_text(x["t"]) for x in part]
+        start += len(part)
+        if len(part) < 1000:
+            break
+    return {"running": info["status"] == "running", "status": info.get("exitstatus"), "lines": lines}
+
+
+# Tarefas longas (backup, clone, restauração, snapshot): rodam como root num serviço à parte do systemd, para que
+# reiniciar o painel não as interrompa. O andamento e o log ficam nas tarefas do próprio Proxmox.
+work, work_lock = {}, threading.Lock()   # id -> {"vmid","what","new","start","end","error","user"}
+
+
+def step(method, path, **opts):
+    return ["pvesh", method, f"/nodes/{NODE}/{path}", *(x for k, v in opts.items() if v is not None for x in ("--" + k, str(v)))]
+
+
+# Roda os passos em ordem, fora do painel. O `pvesh` devolve 0 mesmo quando a tarefa falha: o que vale é o resultado que
+# o Proxmox guardou dela. Uma trava ocupada (ele a segura até 1 min depois de voltar um snapshot) quer dizer que nada começou.
+RUNNER = r"""
+import json, re, subprocess, sys, time
+for step in json.loads(sys.argv[1]):
+    end = time.time() + 120
+    while True:
+        r = subprocess.run(step, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        ids, why = re.findall(r"UPID:[^\s\"]+", r.stdout), ""
+        if r.returncode:
+            why = r.stdout[-3000:]
+        elif ids:
+            q = subprocess.run(["pvesh", "get", "/nodes/%s/tasks/%s/status" % (ids[-1].split(":")[1], ids[-1]), "--output-format", "json"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            status = json.loads(q.stdout).get("exitstatus", "?") if q.returncode == 0 else q.stderr
+            why = "" if status == "OK" or status.startswith("WARNINGS") else re.sub(r".*UPID:.*\n?", "", r.stdout[-3000:]) + status
+        if "can't lock file" in why and time.time() < end:
+            time.sleep(5)
+            continue
+        break
+    if why:
+        print(why)
+        sys.exit(1)
+"""
+
+
+def long_task(vmid, what, steps, new=None):
+    wid, out = secrets.token_hex(6), DATA / "tarefas"
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with work_lock:
+        for k in [k for k, w in work.items() if w["end"] and w["end"] < time.time() - 600]:
+            del work[k]
+        if any(not w["end"] and {vmid, new or vmid} & {w["vmid"], w["new"]} for w in work.values()):
+            raise Refuse("working")
+        w = work[wid] = {"id": wid, "vmid": vmid, "what": what, "new": new, "start": time.time(), "end": None, "error": None}
+    log = out / (wid + ".log")
+
+    def go():
+        try:
+            r = subprocess.run(["systemd-run", "--quiet", "--collect", "--wait", "--unit=painel-pve-tarefa-" + wid, f"--description=Painel: {what} {vmid}", f"--property=StandardOutput=append:{log}",
+                                f"--property=StandardError=append:{log}", sys.executable, "-I", "-c", RUNNER, json.dumps(steps)],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+            if r.returncode:
+                text = log.read_text(errors="replace")[-20000:] if log.exists() else r.stderr
+                w["inside"] = "@inside" in text    # o disco já cresceu; falhou a parte de dentro da máquina
+                w["error"] = pvesh_error(text.replace("@inside", ""))
+                print(f"tarefa {what} vmid={vmid}: {w['error']}", flush=True)
+            log.unlink(missing_ok=True)
+        except Exception as e:
+            w["error"] = str(e) or type(e).__name__
+        w["end"] = time.time()
+        if what in ("backup", "restore"):
+            backups["when"] = 0
+        poke.set()
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    th.join(3)   # um pedido recusado aparece logo
+    if w["end"] and w["error"]:
+        with work_lock:
+            work.pop(wid, None)
+        raise Refuse("diskinside" if w.get("inside") else "proxmox", detail=w["error"])
+    return {"id": wid}
+
+
+SNAP_RE = re.compile(r"(?!(?:current|pending|vzdump)$)[A-Za-z][A-Za-z0-9_-]{1,39}")
+
+
+def feature(g, name):
+    return bool(pve("GET", f"/nodes/{NODE}/{g['type']}/{g['id']}/feature?feature={name}").get("hasFeature"))
+
+
+def is_on(g):
+    """Estado real: a lista do Proxmox leva alguns segundos para saber que a máquina desligou."""
+    return pve("GET", f"/nodes/{NODE}/{g['type']}/{g['id']}/status/current")["status"] != "stopped"
+
+
+def can_copy(g):
+    return feature(g, "copy")
+
+
+def known(vmid):
+    with lock:
+        g = next((g for g in state["guests"] if g["id"] == vmid), None)
+    if not g:
+        raise Refuse("noguest")
+    return g
+
+
+def read_snapshots(vmid):
+    g = known(vmid)
+    l = [x for x in pve("GET", f"/nodes/{NODE}/{g['type']}/{vmid}/snapshot") if x["name"] != "current"]
+    return {"ok": feature(g, "snapshot"), "list": sorted(({"name": x["name"], "time": x.get("snaptime", 0), "text": x.get("description", "").strip(), "ram": bool(x.get("vmstate"))}
+                                                         for x in l), key=lambda x: -x["time"])}
+
+
+def snapshot(vmid, d):
+    g, _ = editable(vmid)
+    name, action, base = d.get("name"), d.get("action"), f"{g['type']}/{vmid}/snapshot"
+    if not isinstance(name, str) or not SNAP_RE.fullmatch(name):
+        raise Refuse("snapname")
+    if action == "create":
+        text = d.get("text") or None
+        if text is not None and (not isinstance(text, str) or len(text) > 2000 or "\0" in text):
+            raise Refuse("invalid")
+        s = step("create", base, snapname=name, description=text, vmstate=1 if d.get("ram") is True and g["type"] == "qemu" and g["status"] == "running" else None)
+    elif action == "rollback":
+        s = step("create", f"{base}/{name}/rollback", start=1 if is_on(g) else None)
+    elif action == "delete":
+        s = step("delete", f"{base}/{name}")
+    else:
+        raise Refuse("action")
+    return long_task(vmid, {"create": "snapshot", "delete": "delsnapshot"}.get(action, action), [s])
+
+
+# "read": hora da última leitura de cada storage; "bad": não respondeu; "off": desabilitado no Proxmox (ex.: servidor de backup que só liga à noite)
+BACKUPS = DATA / "backups.json"
+backups, backups_lock = {"list": [], "read": {}, "when": 0, "bad": [], "off": [], "names": None}, threading.Lock()
+
+
+def stores(content):
+    return [{"name": x["storage"], "free": x.get("avail", 0), "total": x.get("total", 0)}
+            for x in pve("GET", f"/nodes/{NODE}/storage?" + urlencode({"content": content, "enabled": 1})) if x.get("active")]
+
+
+def backup_stores():
+    """Storages de backup deste servidor, inclusive os desabilitados, que a lista do nó esconde: {nome: habilitado}."""
+    return {x["storage"]: not x.get("disable") for x in as_root("get", "/storage") or []
+            if "backup" in x.get("content", "").split(",") and NODE in (x.get("nodes") or NODE).split(",")}
+
+
+def read_backups(age=60):
+    """Backups de todas as máquinas, inclusive as que não existem mais. Um storage fora do ar ou desabilitado mantém a
+    última lista lida, que fica gravada: sem isso o painel diria "nenhum backup" sem ter olhado."""
+    with backups_lock:
+        if backups["names"] is None:
+            try:
+                old = json.loads(BACKUPS.read_text())
+                backups.update(list=old["list"], read=old["read"])
+            except (OSError, ValueError, KeyError):
+                pass
+        if time.time() - backups["when"] > age:
+            new, bad, names, read = [], [], backup_stores(), dict(backups["read"])
+            for n, on in names.items():
+                try:
+                    if not on:
+                        raise Refuse("storageoff")
+                    got = [{"vol": b["volid"], "vmid": int(b.get("vmid") or 0), "kind": b.get("subtype") or ("qemu" if "vma" in b.get("format", "") or b.get("format") == "pbs-vm" else "lxc"),
+                            "storage": n, "time": b.get("ctime", 0), "size": b.get("size", 0), "text": b.get("notes", ""), "keep": bool(b.get("protected"))}
+                           for b in as_root("get", f"/nodes/{NODE}/storage/{n}/content", content="backup") or []]
+                    new, read[n] = new + got, time.time()
+                except (Refuse, subprocess.TimeoutExpired):
+                    if on:
+                        bad.append(n)
+                    new += [b for b in backups["list"] if b["storage"] == n]
+            backups.update(list=sorted(new, key=lambda b: -b["time"]), bad=bad, off=[n for n, on in names.items() if not on],
+                           read={n: t for n, t in read.items() if n in names}, names=list(names), when=time.time())
+            write_private(BACKUPS, {"list": backups["list"], "read": backups["read"]})
+        return backups["list"]
+
+
+def backup_count(g):
+    """[quantos, hora do último]; None antes da primeira leitura; "off" se não há nenhum conhecido e falta ler algum storage."""
+    times = [b["time"] for b in backups["list"] if (b["vmid"], b["kind"]) == (g["id"], g["type"])]
+    if times:
+        return [len(times), max(times)]
+    return None if backups["names"] is None else "off" if set(backups["names"]) - set(backups["read"]) else []
+
+
+def poll_backups():
+    time.sleep(5)
+    while True:
+        try:
+            read_backups(600)
+        except Exception as e:
+            print("backups:", repr(e), file=sys.stderr, flush=True)
+        time.sleep(30)
+
+
+def backup(vmid, d):
+    editable(vmid)
+    if d.get("storage") not in {s["name"] for s in stores("backup")}:
+        raise Refuse("storage")
+    # remove=0: um backup avulso não apaga os antigos
+    return long_task(vmid, "backup", [step("create", "vzdump", vmid=vmid, storage=d["storage"], mode="snapshot", remove=0, compress="zstd", **{"notes-template": "{{guestname}}"})])
+
+
+def taken():
+    return {int(Path(f).stem) for f in glob.glob("/etc/pve/nodes/*/lxc/*.conf") + glob.glob("/etc/pve/nodes/*/qemu-server/*.conf") if Path(f).stem.isdigit()}
+
+
+def new_id():
+    """Primeiro número livre que também não tem backups: misturar os de duas máquinas faria a limpeza apagar os errados."""
+    used = taken() | {b["vmid"] for b in read_backups()}
+    unread = set(backups["names"] or []) - set(backups["read"])     # não sei que números têm backup: fico acima de todos
+    return next(i for i in range(max(used | {99}) + 1 if unread else 100, 10**6) if i not in used)
+
+
+def backup_conf(vol):
+    return parse_conf(as_root("get", f"/nodes/{NODE}/vzdump/extractconfig", volume=vol) or "")[0]
+
+
+def find_backup(g, vol):
+    b = next((b for b in read_backups() if b["vol"] == vol and b["vmid"] == g["id"] and b["kind"] == g["type"]), None)
+    if not b:
+        raise Refuse("nobackup")
+    if b["storage"] in backups["off"]:
+        raise Refuse("storageoff", name=b["storage"])
+    return b
+
+
+def nets_of(conf):
+    return [net_card(k, conf[k]) for k in sorted(conf) if re.fullmatch(r"net\d+", k)]
+
+
+def disks_of(kind, conf):
+    return [disk_card(k, v) for k, v in sorted(conf.items()) if re.fullmatch(r"rootfs|mp\d+" if kind == "lxc" else r"(?:ide|sata|scsi|virtio|efidisk|tpmstate)\d+", k) and "media=cdrom" not in v]
+
+
+def not_in_backup(conf):
+    """Discos de um CT que o backup não leva: restaurar por cima os recriaria vazios."""
+    return [d["at"] for d in disks_of("lxc", conf) if d["id"] != "rootfs" and "storage" in d and dict(options(conf[d["id"]])).get("backup") != "1"]
+
+
+def copy_form(vmid, vol=None):
+    """O que a janela de clonar (ou de restaurar o backup `vol`) precisa saber."""
+    g = known(vmid)
+    if vol:
+        find_backup(g, vol)
+    now = merged(*read_conf(g["type"], vmid))
+    conf = backup_conf(vol) if vol else now
+    disks = disks_of(g["type"], conf)
+    name = conf.get("hostname" if g["type"] == "lxc" else "name") or g["name"]
+    return {"id": new_id(), "name": (name.split(".")[0][:55] + "-copy"), "stores": stores("rootdir" if g["type"] == "lxc" else "images"), "size": sum(d["size"] for d in disks if "path" not in d),
+            "from": next((d["storage"] for d in disks_of(g["type"], now) if "storage" in d), None), "nets": [{k: n[k] for k in ("id", "name", "ip", "gw")} for n in nets_of(conf)],
+            "folders": [d["path"] for d in disks if "path" in d], "pci": any(re.fullmatch(r"hostpci\d+", k) for k in conf),
+            "lost": not_in_backup(now) if vol and g["type"] == "lxc" else [], "copy": bool(vol) or can_copy(g)}
+
+
+NAME2_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+
+
+def copy_target(kind, d, conf):
+    """Confere os dados da máquina nova e devolve (número, nome, storage, passo que a deixa separada da original)."""
+    i, name = d.get("newid"), d.get("name")
+    if type(i) is not int or not 100 <= i <= 999999999:
+        raise Refuse("newid")
+    if i in taken():
+        raise Refuse("idused", id=i)
+    if any(b["vmid"] == i for b in read_backups()):
+        raise Refuse("idbackups", id=i)
+    if not isinstance(name, str) or not NAME2_RE.fullmatch(name):
+        raise Refuse("newname")
+    if d.get("storage") not in {s["name"] for s in stores("rootdir" if kind == "lxc" else "images")}:
+        raise Refuse("storage")
+    opts, ips = {"onboot": 0, "hostname" if kind == "lxc" else "name": name}, d.get("ips") if isinstance(d.get("ips"), dict) else {}
+    tags = [x for x in re.split(r"[;, ]+", conf.get("tags", "")) if x and not tag_ip(x)]
+    for n in nets_of(conf):
+        o = options(n["raw"])
+        if kind == "qemu":
+            if d.get("unplug") is not False:   # o IP fica dentro do sistema dela, igual ao da original
+                opts[n["id"]] = ",".join([o[0][0] or o[0][1], *(f"{k}={v}" for k, v in o[1:] if k != "link_down"), "link_down=1"])
+        else:
+            new = {}
+            if "/" in (n["ip"] or ""):
+                a = ips.get(n["id"]) if isinstance(ips.get(n["id"]), dict) else {}
+                ip, gw = a.get("ip"), a.get("gw") or None
+                check_ip(i, ip, gw, {})
+                if ip in ("dhcp", "manual"):
+                    raise Refuse("ip")
+                new = {"ip": ip, "gw": gw}
+                if IP_TAG_PREFIX and ip.startswith(IP_TAG_PREFIX):
+                    tags.insert(0, ip.split("/")[0][len(IP_TAG_PREFIX):])
+            opts[n["id"]] = ",".join(f"{k}={v}" for k, v in {**dict(o), **new}.items() if v and k not in ("hwaddr", "ip6", "gw6"))
+    drop = [k for k in ("startup",) if k in conf]
+    if kind == "lxc":
+        drop += [x["id"] for x in disks_of("lxc", conf) if "path" in x]   # pasta do host: as duas gravariam no mesmo lugar
+    if tags:
+        opts["tags"] = ";".join(tags)
+    elif "tags" in conf:
+        drop.append("tags")
+    if drop:
+        opts["delete"] = ",".join(sorted(drop))
+    return i, name, d["storage"], step("set", f"{kind}/{i}/config", **opts)
+
+
+def clone(vmid, d):
+    g, _ = editable(vmid)
+    if not can_copy(g):
+        raise Refuse("nocopy")
+    if g["type"] == "lxc" and is_on(g):
+        raise Refuse("stopfirst")
+    i, name, store, after = copy_target(g["type"], d, merged(*read_conf(g["type"], vmid)))
+    s = step("create", f"{g['type']}/{vmid}/clone", newid=i, **{"hostname" if g["type"] == "lxc" else "name": name}, full=1, storage=store)
+    return long_task(vmid, "clone", [s, after], i)
+
+
+def restore(vmid, d):
+    g = known(vmid)
+    b, over, ct = find_backup(g, d.get("vol")), d.get("over"), g["type"] == "lxc"
+    if over is True:
+        editable(vmid)
+        if is_on(g):
+            raise Refuse("stopfirst")
+        if type(d.get("confirm")) is not int or d["confirm"] != vmid:
+            raise Refuse("confirm")
+        lost = not_in_backup(merged(*read_conf("lxc", vmid))) if ct else []
+        if lost:
+            raise Refuse("notinbackup", disks=", ".join(lost))
+        store = d.get("storage")
+        if store not in {s["name"] for s in stores("rootdir" if ct else "images")} and (ct or store):
+            raise Refuse("storage")
+        i, more, after = vmid, {"force": 1}, []
+    elif over is False:
+        i, name, store, after = copy_target(g["type"], d, backup_conf(b["vol"]))
+        more, after = {"unique": 1}, [after]
+    else:
+        raise Refuse("confirm")
+    s = step("create", "lxc", vmid=i, ostemplate=b["vol"], restore=1, storage=store, **more) if ct else step("create", "qemu", vmid=i, archive=b["vol"], storage=store or None, **more)
+    return long_task(vmid, "restore", [s, *after], None if over else i)
+
+
+# Discos: aumentar, com o espaço novo dividido entre os volumes de dentro da máquina, e mudar de storage.
+# Num CT cada disco é um volume só e o próprio Proxmox aumenta o sistema de arquivos. Numa VM ele só aumenta o disco: o
+# resto é feito dentro dela, pelo guest agent, e só em Linux.
+LOOK = r"""
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+echo '@lsblk'; lsblk -J -b -l -o NAME,KNAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,UUID,PTTYPE,PARTTYPE,PKNAME
+echo '@sys'; for d in /sys/class/block/*; do echo "${d##*/} $(cat $d/start 2>/dev/null || echo 0) $(cat $d/size) $(cat $d/partition 2>/dev/null || echo 0)"; done
+echo '@id'; for l in /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-*; do case $l in *-part*) ;; *) echo "${l##*drive-} $(readlink -f "$l")";; esac; done
+echo '@df'; df -P -B1
+echo '@lvs'; lvs --reportformat json -o lv_name,vg_name,lv_attr,lv_dm_path
+echo '@vgs'; vgs --reportformat json --units b --nosuffix -o vg_name,vg_free_count,vg_extent_size
+echo '@pvs'; pvs --reportformat json --units b --nosuffix -o pv_name,vg_name,pv_size,dev_size
+echo '@tools'; for x in sfdisk partx pvresize lvextend resize2fs xfs_growfs btrfs; do command -v $x; done
+exit 0
+"""
+# argumentos: disco, tamanho que ele deve ter, partição estendida, partição, volume físico do LVM e, para cada volume: dispositivo, sistema de arquivos, pasta, grupo, extents
+GROW = r"""
+set -e
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+d=$1 want=$2 ext=$3 part=$4 pv=$5; shift 5
+s=/sys/class/block/$d i=0
+while [ $(($(cat $s/size) * 512)) -lt "$want" ]; do
+  if [ $i -ge 20 ]; then echo "the system still sees the old disk size" >&2; exit 1; fi
+  if [ -e $s/device/rescan ]; then echo 1 > $s/device/rescan; fi
+  sleep 1; i=$((i + 1))
+done
+for p in $ext $part; do
+  echo ', +' | sfdisk -q --no-reread --no-tell-kernel --wipe never --wipe-partitions never -N "$p" "/dev/$d"
+  partx -u "/dev/$d"
+done
+if [ -n "$pv" ]; then pvresize -q "/dev/$pv"; fi
+while [ $# -gt 0 ]; do
+  dev=$1 fs=$2 at=$3 vg=$4 n=$5; shift 5
+  if [ -n "$vg" ]; then
+    free=$(vgs --noheadings -o vg_free_count "$vg" | tr -d ' ')
+    if [ "$n" -gt "$free" ] && [ $((n - free)) -le 2 ]; then n=$free; fi
+    if [ "$n" -gt 0 ]; then lvextend -q -l "+$n" "$dev"; fi
+  fi
+  case $fs in
+    ext*) resize2fs "$dev";;
+    xfs) xfs_growfs "$at";;
+    btrfs) btrfs filesystem resize max "$at";;
+  esac
+done
+"""
+INSIDE = r"""
+import json, subprocess, sys
+r = subprocess.run(["qm", "guest", "exec", sys.argv[1], "--timeout", "900", "--", *sys.argv[2:]], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+try:
+    d = json.loads(r.stdout)
+except ValueError:
+    sys.exit("@inside\n" + (r.stderr or r.stdout or "no answer"))
+if d.get("exitcode") != 0:
+    sys.exit("@inside\n" + (d.get("err-data") or d.get("out-data") or "no answer"))
+"""
+TOOLS = {"ext2": "resize2fs", "ext3": "resize2fs", "ext4": "resize2fs", "xfs": "xfs_growfs", "btrfs": "btrfs"}
+
+
+def inside_disk(text, disk, size, others=()):
+    """O que há dentro de um disco de VM, pela saída de LOOK. `others`: tamanhos dos outros discos dela que não são scsi.
+    Só cresce o que está no fim do disco: o espaço novo aparece ali e nada é mudado de lugar."""
+    part = {m[1]: m[2] for m in re.finditer(r"^@(\w+)\n(.*?)(?=^@\w+\n|\Z)", text, re.M | re.S)}
+    try:
+        blk = [b for b in json.loads(part["lsblk"])["blockdevices"]]
+        sys_ = {l.split()[0]: [int(x) for x in l.split()[1:4]] for l in part["sys"].splitlines()}
+    except (KeyError, ValueError, IndexError):
+        raise LookupError("agentread")
+    report = lambda k: (json.loads(part[k])["report"][0][k[:-1]] if part.get(k, "").strip() else [])
+    ids = {a: os.path.basename(b) for a, b in (l.split(" ", 1) for l in part.get("id", "").splitlines() if " " in l)}
+    dev = ids.get(disk)
+    if not dev:
+        l = [b["kname"] for b in blk if b["type"] == "disk" and b["kname"] not in ids.values() and int(b["size"]) == size]
+        if disk.startswith("scsi") or len(l) != 1 or size in others:
+            raise LookupError("diskmatch")
+        dev = l[0]
+    if dev not in sys_:
+        raise LookupError("diskmatch")
+    tools, uuids = {os.path.basename(x) for x in part.get("tools", "").split()}, [b.get("uuid") for b in {b["kname"]: b for b in blk}.values() if b.get("uuid")]
+    used, total = {}, {}
+    for l in part.get("df", "").splitlines()[1:]:
+        if m := re.match(r".+?\s+(\d+)\s+(\d+)\s+\d+\s+\S+\s+(/.*)$", l):
+            used[m[3]], total[m[3]] = int(m[2]), int(m[1])
+    whole = next(b for b in blk if b["kname"] == dev)
+    parts = sorted((b for b in blk if b["type"] == "part" and b.get("pkname") == dev), key=lambda b: sum(sys_[b["kname"]][:2]))
+    ext = next((b for b in parts if (b.get("parttype") or "") in ("0x5", "0xf", "0x85")), None)
+    parts = [b for b in parts if b is not ext]
+    real = sys_[dev][1] * 512
+    last = parts[-1] if parts else whole
+    tail = real - sum(sys_[last["kname"]][:2]) * 512 if parts else 0
+    # o GPT guarda uma cópia no fim e as partições são alinhadas: menos de 4 MB não é sobra
+    out = {"dev": dev, "real": real, "tail": tail if tail >= 4 << 20 else 0, "part": sys_[last["kname"]][2] if parts else None, "ext": None, "pv": None, "vg": None, "extent": 0, "vgfree": 0, "loose": False, "vols": []}
+    if parts and ext and sys_[last["kname"]][2] > 4:
+        out["ext"] = sys_[ext["kname"]][2]
+    pvs = {os.path.basename(x["pv_name"]): x for x in report("pvs") if x["vg_name"]}
+
+    def vol(b, name, end, lv=None):
+        fs, at = b.get("fstype") or "", b.get("mountpoint") or ""
+        why = ("notlast" if not end else "swap" if fs == "swap" else "fs" if fs not in TOOLS or uuids.count(b.get("uuid")) > 1 or "\\x" in at else "lv" if lv and lv["lv_attr"][0] not in "-"
+               else "mount" if not at.startswith("/") else "tool" if TOOLS[fs] not in tools or parts and not {"sfdisk", "partx"} <= tools or lv and not {"pvresize", "lvextend"} <= tools else None)
+        out["vols"].append({"id": name, "name": name, "dev": lv["lv_dm_path"] if lv else "/dev/" + b["kname"], "at": at if at.startswith("/") else "", "fs": fs, "size": int(b["size"]), "used": used.get(at),
+                            "lv": bool(lv), "why": why})
+
+    for b in parts or [whole]:
+        end, vg = b is last, pvs.get(b["kname"], {}).get("vg_name")
+        if not vg:
+            vol(b, b["name"], end)
+            # o disco cresceu com a máquina desligada: o sistema de arquivos ainda não ocupa a partição (o normal é perder uns 5%)
+            out["loose"] = end and not out["vols"][-1]["why"] and int(b["size"]) - total.get(b.get("mountpoint"), 0) > int(b["size"]) * .08 + (64 << 20)
+            continue
+        if end:
+            g = next(x for x in report("vgs") if x["vg_name"] == vg)
+            out.update(pv=b["kname"], vg=vg, extent=int(g["vg_extent_size"]), vgfree=int(g["vg_free_count"]))
+            slack = int(pvs[b["kname"]]["dev_size"]) - int(pvs[b["kname"]]["pv_size"]) - (1 << 20)
+            out["tail"] += slack // out["extent"] * out["extent"] if slack >= out["extent"] else 0
+        for x in report("lvs"):
+            d = next((d for d in blk if d["name"] == os.path.basename(x["lv_dm_path"] or "-")), None)
+            if x["vg_name"] == vg and d:
+                vol(d, vg + "/" + x["lv_name"], end, x)
+    return out
+
+
+def own_disk(vmid, disk):
+    """(máquina, disco do cartão, configuração): recusa pastas do host, CDs e discos que não existem mais."""
+    g = known(vmid)
+    conf = merged(*read_conf(g["type"], vmid))
+    ok = isinstance(disk, str) and re.fullmatch(r"rootfs|mp\d{1,3}" if g["type"] == "lxc" else r"(?:ide|sata|scsi|virtio)\d{1,2}", disk) and disk in conf and "media=cdrom" not in conf[disk]
+    c = disk_card(disk, conf[disk]) if ok else {}
+    if not c.get("storage"):
+        raise Refuse("nodisk")
+    return g, c, conf
+
+
+def read_disk(vmid, disk, inside=True):
+    """O disco e os volumes dentro dele. `why`: por que não dá para ver ou dividir o que há dentro (o disco cresce assim mesmo)."""
+    g, c, conf = own_disk(vmid, disk)
+    ct, on = g["type"] == "lxc", is_on(g)
+    out = {**c, "on": on, "why": None, "free": next((s["free"] for s in stores("rootdir" if ct else "images") if s["name"] == c["storage"]), None), "vols": []}
+    if ct:
+        used = None
+        if on:
+            m = re.search(r"\n\S.*?\s\d+\s+(\d+)\s+\d+\s+\S+\s+/", pct(vmid, "df", "-P", "-B1", c["at"]).stdout)
+            used = int(m[1]) if m else None
+        return {**out, "vols": [{"id": disk, "name": c["at"], "at": c["at"], "fs": "", "size": c["size"], "used": used, "lv": False, "why": None}]}
+    if not on or not conf.get("ostype", "").startswith("l2") or not inside or not re.match(r"(enabled=)?1\b", conf.get("agent", "")):
+        return {**out, "why": "off" if not on else "system" if not conf.get("ostype", "").startswith("l2") else "agent" if inside else "priv"}
+    try:
+        r = subprocess.run(["qm", "guest", "exec", str(vmid), "--timeout", "20", "--", "sh", "-c", LOOK], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=40)
+        text = json.loads(r.stdout).get("out-data", "")
+    except (ValueError, subprocess.TimeoutExpired):
+        return {**out, "why": "agent"}
+    try:
+        return {**out, **inside_disk(text, disk, c["size"], [d["size"] for d in disks_of("qemu", conf) if d["id"] != disk and not d["id"].startswith("scsi")])}
+    except LookupError as e:
+        return {**out, "why": e.args[0] if e.args[0] in ("diskmatch", "agentread") else "agentread"}
+    except (StopIteration, ValueError, TypeError):   # saída que não conheço: melhor não mexer lá dentro
+        return {**out, "why": "agentread"}
+
+
+def grow_disk(vmid, d, inside=True):
+    """add: GB a mais no disco (0 = só dividir o que já sobra). share: {volume: MB}; fora do LVM o volume leva tudo."""
+    editable(vmid)
+    now = read_disk(vmid, d.get("disk"), inside)
+    add, share = d.get("add"), d.get("share")
+    if type(add) is not int or not 0 <= add <= 1 << 16 or not isinstance(share, dict) or any(type(v) is not int or v < 0 for v in share.values()):
+        raise Refuse("diskadd")
+    if d.get("size") != now["size"]:
+        raise Refuse("diskchanged")
+    if now["free"] is not None and add << 30 > now["free"]:
+        raise Refuse("diskspace", name=now["storage"])
+    share, vols, kind = {k: v for k, v in share.items() if v}, {v["id"]: v for v in now["vols"] if not v["why"]}, known(vmid)["type"]
+    if not set(share) <= set(vols):
+        raise Refuse("diskchanged")
+    steps = [step("set", f"{kind}/{vmid}/resize", disk=d["disk"], size=f"+{add}G")] if add else []
+    if kind == "qemu" and not now["why"] and (share or add and now["vg"]):
+        lvm, extent = bool(now["vg"]), now["extent"]
+        new = (add << 30) + now["tail"]
+        units = {k: (v << 20) // extent if lvm else 0 for k, v in share.items()}
+        # o alinhamento e os metadados podem levar até 2 extents: quem pediu "tudo" recebe um pouco menos
+        if lvm and sum(units.values()) > new // extent + now["vgfree"] or not lvm and share and not new and not now["loose"]:
+            raise Refuse("diskshare")
+        steps.append([sys.executable, "-I", "-c", INSIDE, str(vmid), "sh", "-c", GROW, "sh", now["dev"], str(now["real"] + (add << 30)), str(now["ext"] or "") if new else "", str(now["part"] or "") if new else "",
+                      now["pv"] or "" if new else "", *(x for k in share for x in (vols[k]["dev"], vols[k]["fs"], vols[k]["at"], now["vg"] or "", str(units[k])))])
+    if not steps:
+        raise Refuse("diskadd")
+    return long_task(vmid, "grow", steps)
+
+
+def move_form(vmid, disk):
+    g, c, _ = own_disk(vmid, disk)
+    return {**c, "on": is_on(g), "snapshots": g["conf"]["snapshots"], "to": [s for s in stores("rootdir" if g["type"] == "lxc" else "images") if s["name"] != c["storage"]]}
+
+
+def move_disk(vmid, d):
+    """Copia o disco para outro storage. O antigo fica guardado (`unusedN`) até alguém apagar."""
+    editable(vmid)
+    g, c, _ = own_disk(vmid, d.get("disk"))
+    ct = g["type"] == "lxc"
+    to = next((s for s in stores("rootdir" if ct else "images") if s["name"] == d.get("storage") and s["name"] != c["storage"]), None)
+    if not to:
+        raise Refuse("storage")
+    if to["free"] < c["size"]:
+        raise Refuse("diskspace", name=to["name"])
+    if g["conf"]["snapshots"]:
+        raise Refuse("movesnap")
+    if ct and is_on(g):
+        raise Refuse("stopfirst")
+    return long_task(vmid, "move", [step("create", f"lxc/{vmid}/move_volume", volume=c["id"], storage=to["name"]) if ct else step("create", f"qemu/{vmid}/move_disk", disk=c["id"], storage=to["name"])])
+
+
+def drop_disk(vmid, d):
+    """Apaga um disco que a máquina não usa mais. `vol` confere que é o mesmo que a pessoa viu."""
+    g, _ = editable(vmid)
+    key, conf = d.get("disk"), merged(*read_conf(g["type"], vmid))
+    if not isinstance(key, str) or not re.fullmatch(r"unused\d{1,3}", key) or not conf.get(key) or conf[key] != d.get("vol"):
+        raise Refuse("nodisk")
+    return long_task(vmid, "drop", [step("set", f"{g['type']}/{vmid}/config", delete=key)])
 
 
 def plan_boot(ids, now):
@@ -2033,6 +2839,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(401, {"error": "session"})
             with lock:
                 out = {**state, "reserved": dict(reserved)}
+            with work_lock:
+                out["work"] = list(work.values())
+            out["guests"] = [{**g, "backups": backup_count(g)} for g in out["guests"]]
             out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"])} for g in out["guests"] + server_cards()]
             out["node"] = {**out["node"], "console": console_info(0)}
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
@@ -2071,6 +2880,37 @@ class H(BaseHTTPRequestHandler):
                 return self.send(409, e.out)
             except subprocess.TimeoutExpired:
                 return self.send(504, {"error": "timeout"})
+        if m := re.fullmatch(r"/api/(notas|tarefas|tarefa|redes|snapshots|backups|copia|disco)(?:/(\d{1,10}))?", path):
+            if not logged:
+                return self.send(401, {"error": "session"})
+            q = parse_qs(urlsplit(self.path).query)
+            if (m[1] not in ("tarefa", "redes")) != bool(m[2]):
+                return self.send(404, {"error": "notfound"})
+            try:
+                if m[1] == "snapshots":
+                    return self.send(200, read_snapshots(int(m[2])))
+                if m[1] == "backups":
+                    if not may(logged)["backup"] and not may(logged)["restore"]:
+                        require(logged, "restore")
+                    g = known(int(m[2]))
+                    return self.send(200, {"list": [b for b in read_backups() if b["vmid"] == g["id"] and b["kind"] == g["type"]], "bad": backups["bad"], "off": [{"name": n, "read": backups["read"].get(n)} for n in backups["off"]], "to": stores("backup")})
+                if m[1] == "disco":
+                    require(logged, "move" if "move" in q else "disk")
+                    if "move" in q:
+                        return self.send(200, move_form(int(m[2]), q.get("disk", [""])[0]))
+                    return self.send(200, read_disk(int(m[2]), q.get("disk", [""])[0], may(logged)["inside"]))
+                if m[1] == "copia":
+                    vol = q.get("vol", [None])[0]
+                    require(logged, "restore" if vol else "clone")
+                    return self.send(200, copy_form(int(m[2]), vol))
+                return self.send(200, read_notes(int(m[2])) if m[1] == "notas" else read_tasks(int(m[2])) if m[1] == "tarefas"
+                                 else bridges() if m[1] == "redes" else read_task(q.get("upid", [""])[0]))
+            except Refuse as e:
+                return self.send(409, e.out)
+            except subprocess.TimeoutExpired:
+                return self.send(504, {"error": "timeout"})
+            except (PveError, OSError) as e:
+                return self.send(502, {"error": "proxmox", "detail": str(e) or type(e).__name__})
         if path == "/api/console":
             return self.console(logged)
         if path == "/api/log":
@@ -2111,7 +2951,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "denied"})
         key, user = self.session()
         try:
-            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/preferencias", "/api/boot") else 4096
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/preferencias", "/api/boot", "/api/notas") else 4096
             d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
             if not isinstance(d, dict):
                 raise ValueError
@@ -2173,12 +3013,24 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True})
             except Refuse as e:
                 return self.send(409, e.out)
-        if self.path in ("/api/cpu", "/api/boot", "/api/host/reiniciar", "/api/host/cancelar"):
+        if self.path in ("/api/cpu", "/api/ram", "/api/rede", "/api/notas", "/api/snapshot", "/api/backup", "/api/clonar", "/api/restaurar", "/api/disco", "/api/mover", "/api/disco/apagar", "/api/boot", "/api/host/reiniciar", "/api/host/cancelar"):
             code, out = 200, {"ok": True}
             try:
-                require(user, {"cpu": "cpu", "boot": "boot"}.get(self.path[5:], "restart"))
+                require(user, {"cpu": "cpu", "boot": "boot", "ram": "ram", "rede": "net", "notas": "notes", "snapshot": "snapshot", "backup": "backup", "clonar": "clone", "restaurar": "restore", "disco": "disk", "mover": "move", "disco/apagar": "disk"}.get(self.path[5:], "restart"))
                 if self.path == "/api/cpu":
                     set_cpu(d.get("vmid"), d)
+                elif self.path == "/api/ram":
+                    set_memory(d.get("vmid"), d)
+                elif self.path == "/api/rede":
+                    set_net(d.get("vmid"), d, may(user)["bridge"])
+                elif self.path == "/api/notas":
+                    set_notes(d.get("vmid"), d)
+                elif self.path == "/api/disco":
+                    out = grow_disk(d.get("vmid"), d, may(user)["inside"])
+                elif self.path in ("/api/mover", "/api/disco/apagar"):
+                    out = (move_disk if self.path == "/api/mover" else drop_disk)(d.get("vmid"), d)
+                elif self.path in ("/api/snapshot", "/api/backup", "/api/clonar", "/api/restaurar"):
+                    out = {"snapshot": snapshot, "backup": backup, "clonar": clone, "restaurar": restore}[self.path[5:]](d.get("vmid"), d)
                 elif self.path == "/api/boot":
                     out["changed"] = save_boot(d.get("ids"))
                 elif self.path.endswith("/cancelar"):
@@ -2193,7 +3045,7 @@ class H(BaseHTTPRequestHandler):
                 code, out = 504, {"error": "timeout"}
             except (PveError, OSError) as e:
                 code, out = 502, {"error": "proxmox", "detail": str(e) or type(e).__name__}
-            print(f"acao usuario={user!r} acao={self.path!r} pedido={json.dumps(d)[:600]} resultado={code} {out.get('error', '')}", flush=True)
+            print(f"acao usuario={user!r} acao={self.path!r} pedido={json.dumps({k: v for k, v in d.items() if k != 'text'})[:600]} resultado={code} {out.get('error', '')}", flush=True)
             refresh()
             return self.send(code, out)
         try:
@@ -2265,6 +3117,7 @@ if __name__ == "__main__":
     threading.Thread(target=poll_pve, daemon=True).start()
     threading.Thread(target=poll_inner, daemon=True).start()
     threading.Thread(target=poll_reserved, daemon=True).start()
+    threading.Thread(target=poll_backups, daemon=True).start()
     threading.Thread(target=poll_servers, daemon=True).start()
     srv = Server(BIND, H)
     srv.tls()

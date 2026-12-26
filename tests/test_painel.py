@@ -1,0 +1,429 @@
+"""Run with: python3 -m unittest discover -s tests   (no Proxmox needed)"""
+import json, os, subprocess, sys, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.update(PVE_TOKEN_ID="x", PVE_TOKEN_SECRET="x", HOST="localhost", DATA_DIR=tempfile.mkdtemp())
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import painel as p
+
+CT = "name=eth0,bridge=vmbr0,firewall=1,gw=10.0.0.1,hwaddr=BC:24:11:00:00:01,ip=10.0.0.5/24,mtu=1400,type=veth"
+VM = "virtio=BC:24:11:00:00:02,bridge=vmbr0,firewall=1,queues=2"
+G = 1 << 30
+
+
+def flags(step):
+    return {k[2:]: v for k, v in zip(step[3::2], step[4::2])}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.calls, self.confs = [], {}
+        for n, v in {"as_root": lambda *a, **k: self.calls.append((a, k)), "read_conf": lambda kind, v: self.confs.get(v, ({}, {})),
+                     "bridges": lambda: ["vmbr0", "vmbr1"], "ct_memory": lambda v: (300 << 20, 50 << 20),
+                     "is_on": lambda g: g["status"] == "running", "answers": lambda ip: ip == "10.0.0.77", "long_task": lambda *a, **k: self.calls.append((a, k)), "taken": lambda: {1, 2, 3, 150},
+                     "stores": lambda c: [{"name": "tank", "free": 1, "total": 2}] if c != "backup" else [{"name": "pbs", "free": 1, "total": 2}]}.items():
+            m = mock.patch.object(p, n, v)
+            m.start()
+            self.addCleanup(m.stop)
+        p.state["node"] = {"maxmem": 64 * G}
+        p.state["guests"] = [{"id": 1, "type": "lxc", "name": "a", "status": "running", "lock": None},
+                             {"id": 2, "type": "qemu", "name": "b", "status": "running", "lock": None},
+                             {"id": 3, "type": "lxc", "name": "c", "status": "stopped", "lock": None}]
+
+    def refused(self, code, f, *a):
+        with self.assertRaises(p.Refuse) as e:
+            f(*a)
+        self.assertEqual(e.exception.out["error"], code)
+        self.assertEqual(self.calls, [])
+
+
+class Memory(Base):
+    def test_ct(self):
+        p.set_memory(1, {"memory": 1024, "swap": 0 + 512})
+        self.assertEqual(self.calls[0][1], {"memory": 1024, "swap": 512})
+
+    def test_ct_below_use(self):
+        self.refused("ramused", p.set_memory, 1, {"memory": 299, "swap": 512})
+        self.refused("swapused", p.set_memory, 1, {"memory": 1024, "swap": 49})
+
+    def test_stopped_ct_may_shrink(self):
+        p.set_memory(3, {"memory": 64, "swap": 0})
+        self.assertEqual(len(self.calls), 1)
+
+    def test_bad_values(self):
+        for m in (None, "1024", 1.5, True, 15, 64 * 1024 + 1):
+            self.refused("ram", p.set_memory, 1, {"memory": m, "swap": 0})
+        for s in (None, -1, "0", True):
+            self.refused("ram", p.set_memory, 1, {"memory": 1024, "swap": s})
+
+    def test_vm_balloon_follows_down(self):
+        self.confs[2] = ({"memory": "4096", "balloon": "2048"}, {})
+        p.set_memory(2, {"memory": 1024})
+        self.assertEqual(self.calls[0][1], {"memory": 1024, "balloon": 1024})
+
+    def test_vm_balloon_off_stays_off(self):
+        self.confs[2] = ({"memory": "4096", "balloon": "0"}, {})
+        p.set_memory(2, {"memory": 8192})
+        self.assertEqual(self.calls[0][1], {"memory": 8192})
+
+    def test_locked(self):
+        p.state["guests"][0]["lock"] = "backup"
+        self.refused("locked", p.set_memory, 1, {"memory": 1024, "swap": 0})
+
+
+class Network(Base):
+    def setUp(self):
+        super().setUp()
+        self.confs = {1: ({"net0": CT}, {}), 2: ({"net0": VM}, {}), 3: ({"net0": CT.replace("10.0.0.5", "10.0.0.6")}, {})}
+
+    def ask(self, **k):
+        return {"net": "net0", "was": CT, "bridge": "vmbr0", "vlan": None, "firewall": True, "ip": "10.0.0.5/24", "gw": "10.0.0.1", **k}
+
+    def test_keeps_what_the_form_does_not_show(self):
+        p.set_net(1, self.ask(bridge="vmbr1", vlan=20, firewall=False, ip="10.0.0.9/24"))
+        v = self.calls[0][1]["net0"].split(",")
+        self.assertEqual(set(v), {"name=eth0", "bridge=vmbr1", "tag=20", "gw=10.0.0.1", "hwaddr=BC:24:11:00:00:01", "ip=10.0.0.9/24", "mtu=1400", "type=veth"})
+
+    def test_dhcp_drops_gateway(self):
+        p.set_net(1, self.ask(ip="dhcp"))
+        self.assertNotIn("gw=", self.calls[0][1]["net0"])
+
+    def test_vm(self):
+        p.set_net(2, {"net": "net0", "was": VM, "bridge": "vmbr1", "vlan": None, "firewall": True})
+        self.assertEqual(self.calls[0][1]["net0"], "virtio=BC:24:11:00:00:02,bridge=vmbr1,firewall=1,queues=2")
+
+    def test_refusals(self):
+        self.refused("changed", p.set_net, 1, self.ask(was=CT + ",rate=1"))
+        self.refused("nonet", p.set_net, 1, self.ask(net="net9"))
+        self.refused("bridge", p.set_net, 1, self.ask(bridge="vmbr9"))
+        self.refused("bridge", p.set_net, 1, self.ask(bridge="vmbr1,link_down=1"))
+        for v in (0, 4095, "7", True):
+            self.refused("vlan", p.set_net, 1, self.ask(vlan=v))
+        for ip in ("10.0.0.5", "10.0.0.0/24", "10.0.0.255/24", "x", "10.0.0.5/24,gw=1.1.1.1", None):
+            self.refused("ip", p.set_net, 1, self.ask(ip=ip))
+        for gw in ("10.0.1.1", "x", "10.0.0.5"):
+            self.refused("gw", p.set_net, 1, self.ask(gw=gw))
+        self.refused("ipused", p.set_net, 1, self.ask(ip="10.0.0.6/24"))
+
+    def test_same_gateway_outside_subnet_is_kept(self):
+        raw = CT.replace("gw=10.0.0.1", "gw=172.16.0.1")
+        self.confs[1] = ({"net0": raw}, {})
+        p.set_net(1, self.ask(was=raw, gw="172.16.0.1", vlan=5))
+        self.assertIn("gw=172.16.0.1", self.calls[0][1]["net0"])
+
+
+    def test_refused_vm_change_is_not_left_pending(self):
+        def as_root(*a, **k):
+            self.calls.append((a, k))
+            if "net0" in k:
+                self.confs[2] = ({"net0": VM}, {"net0": k["net0"]})
+                raise p.Refuse("proxmox", detail="hotplug")
+        with mock.patch.object(p, "as_root", as_root), self.assertRaises(p.Refuse):
+            p.set_net(2, {"net": "net0", "was": VM, "bridge": "vmbr1", "vlan": 7, "firewall": True})
+        self.assertEqual(self.calls[1][1], {"revert": "net0"})
+
+    def test_error_text(self):
+        self.assertEqual(p.pvesh_error("400 Parameter verification failed.\nnet0: hotplug problem - x\n\npvesh set <api_path> [OPTIONS] [FORMAT_OPTIONS]\n"), "net0: hotplug problem - x")
+        self.assertEqual(p.pvesh_error(""), "?")
+        self.assertTrue(p.pvesh_error("tar: Permission denied\n" + "x" * 900 + " failed: exit code 2").startswith("tar: Permission denied; x"))
+        self.assertTrue(p.pvesh_error("x" * 900 + " failed: exit code 2").endswith("failed: exit code 2"))
+
+    def test_bridges(self):
+        mock.patch.stopall()
+        with mock.patch.object(p.glob, "glob", lambda _: [f"/sys/class/net/{n}/bridge" for n in ("vmbr0", "vmbr0v20", "fwbr1i0", "docker0", "br-0123456789ab", "lab")]):
+            self.assertEqual(p.bridges(), ["lab", "vmbr0"])
+
+
+    def test_address_that_answers(self):
+        self.refused("iplive", p.set_net, 1, self.ask(ip="10.0.0.77/24"))
+
+
+VOL = "pbs:backup/ct/1/2026-01-01T00:00:00Z"
+VMVOL = "pbs:backup/vm/2/2026-01-01T00:00:00Z"
+CONF = f"arch: amd64\nhostname: a\nmp0: /srv/x,mp=/x\nmp1: tank:d,mp=/y,size=1G,backup=1\nnet0: {CT}\nonboot: 1\nrootfs: tank:r,size=8G\nstartup: order=1\ntags: 0.5;web\n[s1]\nnet0: old\n"
+
+
+class Copies(Base):
+    def setUp(self):
+        super().setUp()
+        self.confs = {1: p.parse_conf(CONF), 2: ({"net0": VM, "scsi0": "tank:v,size=1G", "name": "b"}, {}), 3: ({"net0": CT.replace("10.0.0.5", "10.0.0.6"), "rootfs": "tank:z,size=1G", "hostname": "c", "onboot": "1"}, {})}
+        p.backups.update(list=[{"vol": VOL, "vmid": 1, "kind": "lxc", "storage": "pbs"}, {"vol": VMVOL, "vmid": 2, "kind": "qemu", "storage": "pbs"}, {"vol": "pbs:backup/ct/100/x", "vmid": 100, "kind": "lxc", "storage": "pbs"}], when=9e18, names=["pbs"], read={"pbs": 1}, off=[])
+        for n, v in {"IP_TAG_PREFIX": "10.0.", "backup_conf": lambda vol: p.parse_conf(CONF if vol == VOL else f"name: b\nnet0: {VM}\nscsi0: tank:v,size=1G\n")[0],
+                     "can_copy": lambda g: True}.items():
+            m = mock.patch.object(p, n, v)
+            m.start()
+            self.addCleanup(m.stop)
+
+    def new(self, **k):
+        return {"newid": 101, "name": "copy", "storage": "tank", "ips": {"net0": {"ip": "10.0.0.9/24", "gw": "10.0.0.1"}}, **k}
+
+    def steps(self):
+        return self.calls[0][0][2]
+
+    def test_new_id_skips_old_backups(self):
+        self.assertEqual(p.new_id(), 101)
+        self.refused("idbackups", p.clone, 3, self.new(newid=100))
+        self.refused("idused", p.clone, 3, self.new(newid=150))
+        for i in (99, "101", None, True, 10**9):
+            self.refused("newid", p.clone, 3, self.new(newid=i))
+
+    def test_clone_ct(self):
+        p.clone(3, self.new())
+        a, b = self.steps()
+        self.assertIn("/clone", a[2])
+        self.assertEqual(flags(a), {"newid": "101", "hostname": "copy", "full": "1", "storage": "tank"})
+        f = flags(b)
+        self.assertEqual((b[1], f["onboot"]), ("set", "0"))
+        self.assertIn("ip=10.0.0.9/24", f["net0"])
+        self.assertNotIn("hwaddr", f["net0"])   # Proxmox makes a new one
+
+    def test_clone_refusals(self):
+        self.refused("stopfirst", p.clone, 1, self.new())
+        self.refused("ipused", p.clone, 3, self.new(ips={"net0": {"ip": "10.0.0.6/24"}}))
+        self.refused("ip", p.clone, 3, self.new(ips={}))
+        self.refused("storage", p.clone, 3, self.new(storage="nope"))
+        for n in ("", "-a", "a b", "x" * 64, "a;b", None):
+            self.refused("newname", p.clone, 3, self.new(name=n))
+        with mock.patch.object(p, "can_copy", lambda g: False):
+            self.refused("nocopy", p.clone, 3, self.new())
+
+    def test_clone_vm_unplugged(self):
+        p.clone(2, self.new(unplug=True))
+        f = flags(self.steps()[1])
+        self.assertIn("link_down=1", f["net0"])
+        self.assertEqual(flags(self.steps()[0])["name"], "copy")
+
+    def test_restore_as_new(self):
+        p.restore(1, {**self.new(), "vol": VOL, "over": False})
+        a, b = self.steps()
+        f = flags(a)
+        self.assertEqual((f["vmid"], f["restore"], f["unique"], f["storage"], f["ostemplate"]), ("101", "1", "1", "tank", VOL))
+        self.assertNotIn("force", f)
+        g = flags(b)
+        self.assertEqual(set(g["delete"].split(",")), {"mp0", "startup"})   # host folder is not shared with the original
+        self.assertEqual(g["tags"], "0.9;web")
+
+    def test_restore_over(self):
+        d = {"vol": VOL, "over": True, "confirm": 1, "storage": "tank"}
+        self.refused("stopfirst", p.restore, 1, d)
+        p.state["guests"][0]["status"] = "stopped"
+        self.refused("confirm", p.restore, 1, {**d, "confirm": 2})
+        self.refused("confirm", p.restore, 1, {**d, "over": "yes"})
+        self.confs[1][0]["mp2"] = "tank:e,mp=/z,size=1G"
+        self.refused("notinbackup", p.restore, 1, d)
+        del self.confs[1][0]["mp2"]
+        p.restore(1, d)
+        self.assertEqual(flags(self.steps()[0])["force"], "1")
+        self.assertEqual(flags(self.steps()[0])["vmid"], "1")
+
+    def test_restore_only_own_backups(self):
+        self.refused("nobackup", p.restore, 1, {**self.new(), "vol": VMVOL, "over": False})
+        self.refused("nobackup", p.restore, 1, {**self.new(), "vol": "/etc/passwd", "over": False})
+
+    def test_store_off_keeps_list(self):
+        g, here = {"id": 1, "type": "lxc"}, {"storage": "pbs", "content": "backup"}
+        vol = [{"volid": VOL, "vmid": 1, "subtype": "lxc", "ctime": 5}]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(p, "BACKUPS", Path(d) / "b.json"):
+            def reads(disable, fresh=False):
+                if fresh:
+                    p.backups.update(list=[], read={}, names=None, off=[], bad=[])
+                p.backups["when"] = 0
+                with mock.patch.object(p, "as_root", lambda m, path, **k: [{**here, "disable": disable}, {"storage": "x", "content": "images"}] if path == "/storage" else vol):
+                    p.read_backups()
+            reads(1, True)
+            self.assertEqual(p.backup_count(g), "off")
+            reads(0)
+            self.assertEqual((p.backup_count(g), p.backup_count({"id": 9, "type": "lxc"})), ([1, 5], []))
+            reads(1, True)     # painel reiniciado com o storage desligado: vale a lista gravada
+            self.assertEqual((p.backup_count(g), p.backups["off"], p.backups["bad"]), ([1, 5], ["pbs"], []))
+            self.refused("storageoff", p.restore, 1, {**self.new(), "vol": VOL, "over": False})
+
+    def test_backup(self):
+        p.backup(1, {"storage": "pbs"})
+        f = flags(self.steps()[0])
+        self.assertEqual((f["vmid"], f["storage"], f["mode"], f["remove"]), ("1", "pbs", "snapshot", "0"))
+        self.calls.clear()
+        self.refused("storage", p.backup, 1, {"storage": "tank"})
+
+
+INSIDE = Path(__file__).with_name("inside.txt").read_text()
+
+
+class Disks(Base):
+    def look(self, disk, gb, text=INSIDE, others=()):
+        return p.inside_disk(text, disk, gb * G, others)
+
+    def why(self, r):
+        return {v["name"]: v["why"] for v in r["vols"]}
+
+    def test_only_what_is_at_the_end_grows(self):
+        self.assertEqual(self.why(self.look("scsi0", 3)), {"sda14": "notlast", "sda15": "notlast", "sda1": None})
+        self.assertEqual(self.why(self.look("scsi2", 2)), {"sdc1": "notlast", "sdc2": "swap"})
+        r = self.look("scsi3", 2)     # the last one is inside an extended partition, which has to grow first
+        self.assertEqual((r["ext"], r["part"], self.why(r)), (2, 5, {"sdd1": "notlast", "sdd5": None}))
+
+    def test_lvm(self):
+        r = self.look("scsi1", 4)
+        self.assertEqual((r["pv"], r["vg"], r["vgfree"], r["part"], r["tail"]), ("sdb1", "data", 319, 1, 0))
+        self.assertEqual(self.why(r), {"data/db": None, "data/old-photos": None, "data/swap0": "swap", "data/web": None})
+        self.assertEqual({v["name"]: v["at"] for v in r["vols"]}["data/db"], "/srv/my db")
+
+    def test_disk_without_a_name_is_found_by_size(self):
+        self.assertEqual(self.look("virtio1", 3)["dev"], "vda")
+        for disk, gb, others in (("virtio1", 3, [3 * G]), ("virtio1", 9, []), ("scsi9", 3, [])):
+            with self.assertRaises(LookupError):
+                self.look(disk, gb, others=others)
+
+    def test_same_uuid_twice_does_not_grow(self):
+        uuid = "09feb4b4-fbc7-4cac-bccb-0d0564e67890"
+        self.assertEqual(self.why(self.look("scsi1", 4, INSIDE.replace("e5e9b1ce-6b0f-4ace-989c-cebcf182fc13", uuid)))["data/web"], "fs")
+
+    def test_disk_grown_while_off(self):
+        r = self.look("scsi2", 2, INSIDE.replace("sdc 0 4194304", "sdc 0 6291456"))
+        self.assertEqual(r["tail"], G + (1 << 20))
+        self.assertEqual(self.look("scsi1", 4, INSIDE.replace('"dev_size":"4292870144"', '"dev_size":"5366611968"'))["tail"], G)
+        self.assertTrue(self.look("scsi4", 1, INSIDE.replace("1006632960  53207040  953425920       6% /srv/d", "506632960 1 1 6% /srv/d"))["loose"])
+        self.assertFalse(self.look("scsi4", 1)["loose"])
+
+    def grow(self, disk, gb, add, share, **k):
+        now = {"id": disk, "size": gb * G, "storage": "tank", "free": 100 * G, "why": None, **self.look(disk, gb), **k}
+        with mock.patch.object(p, "read_disk", lambda *a: now):
+            return p.grow_disk(2, {"disk": disk, "size": gb * G, "add": add, "share": share})
+
+    def test_grow(self):
+        self.grow("scsi1", 4, 3, {"data/web": 1024, "data/db": 2048})
+        a, b = self.calls[0][0][2]
+        self.assertEqual((flags(a)["disk"], flags(a)["size"]), ("scsi1", "+3G"))
+        self.assertEqual(b[9:], ["sdb", str(7 * G), "", "1", "sdb1", "/dev/mapper/data-web", "ext4", "/srv/web", "data", "256", "/dev/mapper/data-db", "xfs", "/srv/my db", "data", "512"])
+        self.calls.clear()
+        self.grow("scsi2", 2, 1, {})     # nothing can take the space: only the disk grows
+        self.assertEqual(len(self.calls[0][0][2]), 1)
+
+    def test_grow_refuses(self):
+        self.refused("diskshare", self.grow, "scsi1", 4, 1, {"data/web": 9000})
+        self.refused("diskchanged", self.grow, "scsi1", 4, 1, {"data/swap0": 10})
+        self.refused("diskadd", self.grow, "scsi1", 4, 0, {})
+        self.refused("diskadd", self.grow, "scsi1", 4, -1, {})
+        self.refused("diskadd", self.grow, "scsi1", 4, 1, {"data/web": -5})
+        self.refused("diskspace", self.grow, "scsi1", 4, 101, {})
+        self.refused("diskshare", self.grow, "scsi4", 1, 0, {"sde": 1})
+
+    def test_move_and_drop(self):
+        conf = {"rootfs": "tank:r,size=8G", "mp0": "/srv/x,mp=/x", "unused0": "tank:old"}
+        g = {**p.state["guests"][0], "conf": {"snapshots": 0}}
+        two = [{"name": "tank", "free": 99 * G}, {"name": "big", "free": 99 * G}, {"name": "small", "free": G}]
+        with mock.patch.object(p, "read_conf", lambda *a: (conf, {})), mock.patch.object(p, "stores", lambda c: two), mock.patch.dict(p.state, guests=[g]), mock.patch.object(p, "is_on", lambda g: False):
+            i = g["id"]
+            self.refused("nodisk", p.move_disk, i, {"disk": "mp0", "storage": "big"})
+            self.refused("storage", p.move_disk, i, {"disk": "rootfs", "storage": "tank"})
+            self.refused("diskspace", p.move_disk, i, {"disk": "rootfs", "storage": "small"})
+            self.refused("nodisk", p.drop_disk, i, {"disk": "rootfs", "vol": conf["rootfs"]})
+            self.refused("nodisk", p.drop_disk, i, {"disk": "unused0", "vol": "tank:other"})
+            p.move_disk(i, {"disk": "rootfs", "storage": "big"})
+            f = flags(self.calls[0][0][2][0])
+            self.assertEqual((f["volume"], f["storage"], "delete" in f), ("rootfs", "big", False))
+            self.calls.clear()
+            p.drop_disk(i, {"disk": "unused0", "vol": "tank:old"})
+            self.assertEqual(flags(self.calls[0][0][2][0])["delete"], "unused0")
+            self.calls.clear()
+            g["conf"]["snapshots"] = 1
+            self.refused("movesnap", p.move_disk, i, {"disk": "rootfs", "storage": "big"})
+
+
+class Runner(unittest.TestCase):
+    """A fake `pvesh`: the task's result decides, not the exit code."""
+    def go(self, results, steps=1):
+        d = Path(tempfile.mkdtemp())
+        (d / "pvesh").write_text(f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+f, results = Path({str(d / 'n')!r}), {results!r}
+n = int(f.read_text()) if f.exists() else 0
+if sys.argv[1] == "get":
+    print(json.dumps({{"exitstatus": results[n - 1]}}))
+else:
+    f.write_text(str(n + 1))
+    if results[n] == "refused":
+        print("400 no"); sys.exit(2)
+    print('"UPID:demo:1:2:3:x:1:root@pam:"')
+""")
+        (d / "pvesh").chmod(0o755)
+        code = p.RUNNER.replace("time.sleep(5)", "pass")
+        r = subprocess.run([sys.executable, "-I", "-c", code, json.dumps([["pvesh", "create"]] * steps)], env={"PATH": str(d)}, capture_output=True, text=True)
+        return r.returncode, r.stdout.strip(), int((d / "n").read_text())
+
+    def test_results(self):
+        self.assertEqual(self.go(["OK", "WARNINGS: 1"], 2), (0, "", 2))
+        self.assertEqual(self.go(["command failed", "OK"], 2), (1, "command failed", 1))   # the next step doesn't run
+        self.assertEqual(self.go(["refused", "OK"], 2), (1, "400 no", 1))
+        self.assertEqual(self.go(["can't lock file 'x' - got timeout", "OK"]), (0, "", 2))
+
+
+class Snapshots(Base):
+    def test_actions(self):
+        p.snapshot(1, {"action": "create", "name": "before", "text": "x\ny"})
+        self.assertEqual(flags(self.calls[0][0][2][0]), {"snapname": "before", "description": "x\ny"})
+        p.snapshot(2, {"action": "create", "name": "ram", "ram": True})
+        self.assertEqual(flags(self.calls[1][0][2][0])["vmstate"], "1")
+        p.snapshot(1, {"action": "rollback", "name": "before"})
+        self.assertEqual(flags(self.calls[2][0][2][0]), {"start": "1"})
+        p.snapshot(3, {"action": "delete", "name": "before"})
+        self.assertEqual(self.calls[3][0][2][0][1], "delete")
+
+    def test_refusals(self):
+        for n in ("", "1a", "a/b", "current", "pending", "vzdump", "a" * 41, None):
+            self.refused("snapname", p.snapshot, 1, {"action": "create", "name": n})
+        self.refused("action", p.snapshot, 1, {"action": "x", "name": "abc"})
+
+    def test_count(self):
+        self.assertEqual(p.count_snapshots("a: 1\n[PENDING]\nx: 1\n[pve:pending]\n[special:cloudinit]\n[one]\n[two-b]\n"), 2)
+
+
+class Text(unittest.TestCase):
+    def test_accents(self):
+        self.assertEqual([p.fix_text(x) for x in ("at\u00c3\u00a9", "at\u00e9", "ok", "\u2713")], ["at\u00e9", "at\u00e9", "ok", "\u2713"])
+
+
+class Notes(Base):
+    def test_saves_and_clears(self):
+        with mock.patch.object(p, "pve", lambda *a: {"digest": "d"}):
+            p.set_notes(1, {"text": "á\nb", "digest": "d"})
+            p.set_notes(1, {"text": "  ", "digest": "d"})
+        self.assertEqual([c[1] for c in self.calls], [{"digest": "d", "description": "á\nb"}, {"digest": "d", "delete": "description"}])
+
+    def test_refusals(self):
+        self.refused("notes", p.set_notes, 1, {"text": "x" * 8193, "digest": "d"})
+        self.refused("notes", p.set_notes, 1, {"text": 1, "digest": "d"})
+        self.refused("invalid", p.set_notes, 1, {"text": "x"})
+
+
+class Read(Base):
+    def test_details(self):
+        self.confs[1] = ({"memory": "512", "swap": "256", "net0": CT, "rootfs": "tank:subvol-1-disk-0,size=8G", "mp0": "/srv/x,mp=/x,ro=1",
+                          "mp1": "tank:d,mp=/y,size=1T"}, {})
+        d = p.details("lxc", 1, True)
+        self.assertEqual(d["ram"], {"memory": 512, "swap": 256, "next": None})
+        self.assertEqual(d["nets"], [{"id": "net0", "raw": CT, "name": "eth0", "bridge": "vmbr0", "vlan": None, "firewall": True, "ip": "10.0.0.5/24", "gw": "10.0.0.1", "later": False}])
+        self.assertEqual(d["disks"], [{"id": "rootfs", "at": "/", "storage": "tank", "size": 8 * G}, {"id": "mp0", "at": "/x", "path": "/srv/x", "size": 0},
+                                      {"id": "mp1", "at": "/y", "storage": "tank", "size": 1024 * G}])
+
+    def test_vm(self):
+        self.confs[2] = ({"memory": "4096", "net0": VM, "scsi0": "lvm:vm-2-disk-0,size=32G", "ide2": "none,media=cdrom", "scsihw": "virtio-scsi-single",
+                          "efidisk0": "lvm:vm-2-disk-1,size=4M"}, {"memory": "8192"})
+        d = p.details("qemu", 2, True)
+        self.assertEqual(d["ram"], {"memory": 4096, "swap": None, "next": 8192})
+        self.assertEqual([x["id"] for x in d["disks"]], ["scsi0"])
+        self.assertEqual(d["nets"][0]["name"], "net0")
+        self.assertIsNone(p.details("qemu", 2, False)["ram"]["next"])
+        self.assertEqual(p.details("qemu", 2, False)["ram"]["memory"], 8192)
+
+    def test_default_memory(self):
+        self.assertEqual(p.details("lxc", 1, True)["ram"], {"memory": 512, "swap": 512, "next": None})
+
+    def test_note_preview(self):
+        self.assertEqual(p.first_notes("#%23 T%C3%ADtulo\n#\n#<b>x</b> **y**\narch: amd64\n[snap]\n#z\n"), "Título x y")
+
+
+if __name__ == "__main__":
+    unittest.main()

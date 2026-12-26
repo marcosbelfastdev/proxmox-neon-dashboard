@@ -1,0 +1,98 @@
+@lsblk
+{"blockdevices": [
+{"name": "sda", "kname": "sda", "pkname": null, "type": "disk", "size": 3221225472, "fstype": null, "mountpoint": null, "uuid": null, "pttype": "gpt", "parttype": null},
+{"name": "sda1", "kname": "sda1", "pkname": "sda", "type": "part", "size": 3085959168, "fstype": "ext4", "mountpoint": "/", "uuid": "f7fa76b9-de47-4ac4-a505-a77ff67a5067", "pttype": "gpt", "parttype": "4f68bce3-e8cd-4db1-96e7-fbcaf984b709"},
+{"name": "sda14", "kname": "sda14", "pkname": "sda", "type": "part", "size": 3145728, "fstype": null, "mountpoint": null, "uuid": null, "pttype": "gpt", "parttype": "21686148-6449-6e6f-744e-656564454649"},
+{"name": "sda15", "kname": "sda15", "pkname": "sda", "type": "part", "size": 130023424, "fstype": "vfat", "mountpoint": "/boot/efi", "uuid": "B02D-2F85", "pttype": "gpt", "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"},
+{"name": "sdb", "kname": "sdb", "pkname": null, "type": "disk", "size": 4294967296, "fstype": null, "mountpoint": null, "uuid": null, "pttype": "gpt", "parttype": null},
+{"name": "sdb1", "kname": "sdb1", "pkname": "sdb", "type": "part", "size": 4292870144, "fstype": "LVM2_member", "mountpoint": null, "uuid": "qD7iN7-A2Y0-cFL3-21B6-IMfq-U1NE-MBx4yi", "pttype": "gpt", "parttype": "e6d6d379-f507-44c2-a23c-238f2a3df928"},
+{"name": "sdc", "kname": "sdc", "pkname": null, "type": "disk", "size": 2147483648, "fstype": null, "mountpoint": null, "uuid": null, "pttype": "gpt", "parttype": null},
+{"name": "sdc1", "kname": "sdc1", "pkname": "sdc", "type": "part", "size": 1073741824, "fstype": "ext4", "mountpoint": "/srv/b", "uuid": "4a81f6de-1dc7-4b21-b34c-5a2e0f072bdc", "pttype": "gpt", "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4"},
+{"name": "sdc2", "kname": "sdc2", "pkname": "sdc", "type": "part", "size": 1071644672, "fstype": "swap", "mountpoint": null, "uuid": "bacf0128-ec7e-45a5-a99f-ed7861fa4a54", "pttype": "gpt", "parttype": "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f"},
+{"name": "sdd", "kname": "sdd", "pkname": null, "type": "disk", "size": 2147483648, "fstype": null, "mountpoint": null, "uuid": null, "pttype": "dos", "parttype": null},
+{"name": "sdd1", "kname": "sdd1", "pkname": "sdd", "type": "part", "size": 536870912, "fstype": "ext4", "mountpoint": null, "uuid": "effc1945-154b-40e9-9b20-952e500164a0", "pttype": "dos", "parttype": "0x83"},
+{"name": "sdd2", "kname": "sdd2", "pkname": "sdd", "type": "part", "size": 1024, "fstype": null, "mountpoint": null, "uuid": null, "pttype": "dos", "parttype": "0x5"},
+{"name": "sdd5", "kname": "sdd5", "pkname": "sdd", "type": "part", "size": 1608515584, "fstype": "ext4", "mountpoint": "/srv/c", "uuid": "f0e58843-a874-42df-87d5-9dac8658f107", "pttype": "dos", "parttype": "0x83"},
+{"name": "sde", "kname": "sde", "pkname": null, "type": "disk", "size": 1073741824, "fstype": "xfs", "mountpoint": "/srv/d", "uuid": "ec130fbc-98d2-44ad-b062-b4b11a7ab98c", "pttype": null, "parttype": null},
+{"name": "data-web", "kname": "dm-0", "pkname": "sdb1", "type": "lvm", "size": 1073741824, "fstype": "ext4", "mountpoint": "/srv/web", "uuid": "09feb4b4-fbc7-4cac-bccb-0d0564e67890", "pttype": null, "parttype": null},
+{"name": "data-db", "kname": "dm-1", "pkname": "sdb1", "type": "lvm", "size": 1073741824, "fstype": "xfs", "mountpoint": "/srv/my db", "uuid": "e5e9b1ce-6b0f-4ace-989c-cebcf182fc13", "pttype": null, "parttype": null},
+{"name": "data-swap0", "kname": "dm-2", "pkname": "sdb1", "type": "lvm", "size": 268435456, "fstype": "swap", "mountpoint": "[SWAP]", "uuid": "bba0a9a1-76e3-4629-a7c4-0290778f4a97", "pttype": null, "parttype": null},
+{"name": "data-old--photos", "kname": "dm-3", "pkname": "sdb1", "type": "lvm", "size": 536870912, "fstype": "btrfs", "mountpoint": "/srv/photos", "uuid": "b93fb6db-a6a3-4780-ae71-a4711ccde171", "pttype": null, "parttype": null},
+{"name": "vda", "kname": "vda", "pkname": null, "type": "disk", "size": 3221225472, "fstype": "ext4", "mountpoint": "/srv/v", "uuid": "56b6cfac-bc43-4f4f-a350-45e4ac0d0ccd", "pttype": null, "parttype": null}
+]}
+@sys
+dm-0 0 2097152 0
+dm-1 0 2097152 0
+dm-2 0 524288 0
+dm-3 0 1048576 0
+sda 0 6291456 0
+sda1 262144 6027264 1
+sda14 2048 6144 14
+sda15 8192 253952 15
+sdb 0 8388608 0
+sdb1 2048 8384512 1
+sdc 0 4194304 0
+sdc1 2048 2097152 1
+sdc2 2099200 2093056 2
+sdd 0 4194304 0
+sdd1 2048 1048576 1
+sdd2 1050624 2 2
+sdd5 1052672 3141632 5
+sde 0 2097152 0
+vda 0 6291456 0
+@id
+scsi0 /dev/sda
+scsi1 /dev/sdb
+scsi2 /dev/sdc
+scsi3 /dev/sdd
+scsi4 /dev/sde
+@df
+Filesystem                        1-blocks      Used  Available Capacity Mounted on
+/dev/sda1                       2961358848 958214144 1832071168      35% /
+/dev/sda15                       129718272   9322496  120395776       8% /boot/efi
+/dev/mapper/data-web           1020702720    290816  949948416       1% /srv/web
+/dev/mapper/data-db         1006632960  53207040  953425920       6% /srv/my db
+/dev/mapper/data-old--photos  536870912   6062080  451936256       2% /srv/photos
+/dev/sdc1                       1020702720    290816  949948416       1% /srv/b
+/dev/sdd5                       1544953856    417792 1447333888       1% /srv/c
+/dev/sde                        1006632960  53207040  953425920       6% /srv/d
+/dev/vda                        3094126592    815104 2915475456       1% /srv/v
+@lvs
+  {
+      "report": [
+          {
+              "lv": [
+                  {"lv_name":"db", "vg_name":"data", "lv_attr":"-wi-ao----", "lv_dm_path":"/dev/mapper/data-db"},
+                  {"lv_name":"old-photos", "vg_name":"data", "lv_attr":"-wi-ao----", "lv_dm_path":"/dev/mapper/data-old--photos"},
+                  {"lv_name":"swap0", "vg_name":"data", "lv_attr":"-wi-ao----", "lv_dm_path":"/dev/mapper/data-swap0"},
+                  {"lv_name":"web", "vg_name":"data", "lv_attr":"-wi-ao----", "lv_dm_path":"/dev/mapper/data-web"}
+              ]
+          }
+      ]
+      ,
+      "log": [
+      ]
+  }
+@vgs
+  {
+      "report": [
+          {
+              "vg": [
+                  {"vg_name":"data", "vg_free_count":"319", "vg_extent_size":"4194304"}
+              ]
+          }
+      ]
+      ,
+      "log": [
+      ]
+  }
+@pvs
+{"report":[{"pv":[{"pv_name":"/dev/sdb1","vg_name":"data","pv_size":"4290772992","dev_size":"4292870144"}]}]}
+@tools
+/usr/sbin/sfdisk
+/usr/bin/partx
+/usr/sbin/pvresize
+/usr/sbin/lvextend
+/usr/sbin/resize2fs
+/usr/sbin/xfs_growfs
+/usr/bin/btrfs

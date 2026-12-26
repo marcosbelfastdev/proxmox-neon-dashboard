@@ -13,7 +13,7 @@ for c, d in L.items():
     bad += [f"{c}: valores diferentes em {k}" for k in en.keys() & d.keys()
             if set(re.findall(r"{\w+}", en[k])) != set(re.findall(r"{\w+}", d[k]))]
 src = "".join(p.read_text() for p in (D / "web").glob("*.*") if p.suffix in (".html", ".js"))
-used = set(re.findall(r"""['"]((?:app|login|top|alert|host|guests?|size|action|svc|set|stack|srv|order|kind|ask|toast|view|node|hw|boot|drag|tip|compose|con|log|yaml|guest|theme|err|warn)\.[\w.]+)['"]""", src))
+used = set(re.findall(r"""['"]((?:app|login|top|alert|host|guests?|size|action|svc|set|stack|srv|order|kind|ask|toast|view|node|hw|boot|drag|cf|task|tip|compose|con|log|yaml|guest|theme|err|warn)\.[\w.]+)['"]""", src))
 used |= {"err." + c for c in re.findall(r"""(?:Refuse\(|"error": )"(\w+)\"""", (D / "painel.py").read_text())}
 bad += [f"código usa {k}, que não existe" for k in used - en.keys()
         if not k.endswith((".", ".js"))]  # prefixo montado no código ou nome de arquivo

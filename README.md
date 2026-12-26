@@ -13,6 +13,10 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Remote machines**, over SSH: a NAS, a cloud VM, a Mac, with or without Docker. They show the same CPU, RAM, disk, containers, and services as your guests, with the same buttons, plus the free space on every other local disk that's mounted, such as USB drives. If only one of your LXC guests can reach the machine (through a VPN, for example), the connection can go through that guest.
 - **Stacks**: your own groups of containers and services from different machines, started in order and stopped in reverse with one button. Adding a container that belongs to a Compose project offers the whole project. Drag the cards into your order, or keep them alphabetical.
 - **CPU**: change the cores of a container, or the sockets and cores of a VM, up to what the host has. While a VM is on, its card shows the new configuration as not in effect yet.
+- **Memory, network, and notes** of each machine, on its card: swap in use, disks, and interfaces, with a pencil that changes RAM, swap, bridge, VLAN, IP address, firewall, and notes. A container can't be given less memory than it's using.
+- **Disks**: make a disk bigger and choose, in a table, which volumes inside the machine get the new space and how much each. Works on containers and on Linux VMs with the guest agent: ext4, XFS, and Btrfs, on LVM, on the last partition, or on the whole disk. On other systems only the disk grows. Move a disk to another storage; the old one is kept until you delete it.
+- **Tasks**: what Proxmox did with each machine, with the log.
+- **Snapshots, clones, and backups**: take, roll back, and delete snapshots; copy a machine; back it up; and restore a backup as a new machine or over the current one. Copies stay off, don't start with the host, and get new MAC addresses. If the backup storage is turned off, you still see the last list it gave.
 - **Boot order**: drag every VM and container into place and save it all at once. Only the numbers that need to change are written.
 - **Restart the host**, now, after some time, or on a date and time, with a warning about what stops and what won't come back on its own.
 - **No leftovers**: a container, service, or guest that no longer exists disappears from your cards and stacks, and leaves the settings after 24 hours. The wait is there because an update can remove a container for a moment.
@@ -44,7 +48,9 @@ It has been running on one Proxmox VE 9 host. The install script itself has only
 - **It runs as root on the host**, because it uses `lxc-attach` to read and control what's inside LXC guests.
 - **Don't expose it to the internet.** By default it only answers private networks (`ALLOWED_NETS`) and only for the address in `HOST`.
 - Only Proxmox users with `VM.Audit`, `VM.PowerMgmt`, and `VM.Console` on `/vms` can sign in. Accounts with two-factor authentication in Proxmox can't sign in with a password yet; use OpenID for those.
-- **Changing CPU and boot order, and restarting the host:** the dashboard's API token can't do these. The dashboard runs them as root on the host, only after checking that the person signed in has the permission in Proxmox: `VM.Config.CPU` or `VM.Config.Options` on `/vms`, or `Sys.PowerMgmt` on `/nodes`. Without it, the buttons aren't shown and the request is refused. A scheduled restart is a systemd timer named `painel-pve-reinicio`.
+- **Changing CPU, memory, network, notes, and boot order, and restarting the host:** the dashboard's API token can't do these. The dashboard runs them as root on the host, only after checking that the person signed in has the permission in Proxmox: `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Network`, or `VM.Config.Options` on `/vms`, `SDN.Use` to choose the bridge or VLAN, or `Sys.PowerMgmt` on `/nodes`. Without it, the buttons aren't shown and the request is refused. A scheduled restart is a systemd timer named `painel-pve-reinicio`.
+- **Snapshots, clones, and backups** also run as root, after the same check: `VM.Snapshot` for snapshots, `VM.Backup` for backups, `VM.Clone` and `VM.Allocate` for clones, and `VM.Allocate` and `VM.Backup` for restores, on `/vms`. All but snapshots also need `Datastore.AllocateSpace` on `/storage`. Restoring over a machine erases its current disks first, so the machine must be off and you type its number to confirm.
+- **Disks** need `VM.Config.Disk`, plus `Datastore.AllocateSpace` to move one. Sharing the space inside a VM runs commands as root in it through the guest agent, only for people with `VM.GuestAgent.Unrestricted`: `sfdisk`, `partx`, `pvresize`, `lvextend`, and the tool of each filesystem. Nothing is moved or shrunk. Have a backup before you do it.
 - **Remote machines:** the dashboard has its own SSH key in `/var/lib/painel-pve/ssh`. Whoever holds that key can run commands on the machines you add, as the user you chose. To start and stop services on Linux, that user must be root or have passwordless `sudo` for `systemctl`. On a Mac, the dashboard handles only that user's own services, and only while the user is logged in. The key isn't part of the settings file you download.
 - **Console:** anyone who can sign in to the dashboard can open the consoles you set up, as the SSH user you chose. Passwords are typed in the console and never stored. If you added a remote machine before the console existed, change `restrict` to `restrict,pty` on the dashboard's line in its `authorized_keys`.
 
@@ -85,6 +91,8 @@ Everything you customize is in `/var/lib/painel-pve/ajustes`. Back up that folde
 Paste the install line again and choose to remove it. It asks whether to delete your settings too. If you keep them, they stay in `/var/lib/painel-pve`, with the options from `/etc/painel-pve.env` (without the API token), and a new install uses them.
 
 ## Notes
+
+`python3 tests/demo.py` opens the dashboard with made-up machines, without Proxmox, and `python3 -m unittest discover -s tests` runs the tests.
 
 Code comments and some internal names are in Portuguese. Issues and pull requests in English or Portuguese are welcome.
 
