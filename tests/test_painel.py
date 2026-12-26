@@ -380,6 +380,91 @@ class Snapshots(Base):
         self.assertEqual(p.count_snapshots("a: 1\n[PENDING]\nx: 1\n[pve:pending]\n[special:cloudinit]\n[one]\n[two-b]\n"), 2)
 
 
+class HostFolders(Base):
+    """A fake `pvesh` with one container: Proxmox refuses a snapshot while a folder from the host is mounted."""
+    MPS = {"mp0": "/srv/a,mp=/a", "mp1": "/srv/b,mp=/b,ro=1"}
+
+    def go(self, on=True, fail="", steps=("snapshot",), saved=None, extra=None):
+        d = Path(tempfile.mkdtemp())
+        st, keep = d / "st", d / "1.json"
+        st.write_text(json.dumps({"on": on, "conf": {"rootfs": "tank:x", "mp2": "tank:y,mp=/y", **(self.MPS if extra is None else extra)}, "log": []}))
+        if saved:
+            keep.write_text(json.dumps(saved))
+        (d / "pvesh").write_text(f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+st = Path({str(st)!r}); s = json.loads(st.read_text()); a = sys.argv; act = a[2].rsplit("/", 1)[1]; conf = s["conf"]
+def out(x=None):
+    st.write_text(json.dumps(s)); print(json.dumps(x)); sys.exit(0)
+if a[1] == "get":
+    out(conf if act == "config" else {{"status": "running" if s["on"] else "stopped"}})
+word = act + ("-del" if "--delete" in a else "")
+s["log"].append(word)
+if word == {fail!r}:
+    st.write_text(json.dumps(s)); print("400 no"); sys.exit(2)
+if act == "config":
+    assert not s["on"]
+    o = dict(zip(a[3::2], a[4::2]))
+    for k in o.pop("--delete", "").split(","): conf.pop(k, None)
+    conf.update({{k[2:]: v for k, v in o.items()}})
+elif act == "shutdown": s["on"] = False
+elif act == "start": s["on"] = True
+elif act in ("snapshot", "rollback"):
+    assert not s["on"] and not any(v.startswith("/") for v in conf.values())
+    assert Path({str(keep)!r}).exists()
+out()
+""")
+        (d / "pvesh").chmod(0o755)
+        r = subprocess.run([sys.executable, "-I", "-c", p.RUNNER.replace("time.sleep(5)", "pass"), json.dumps([["pvesh", "create", "/nodes/n/lxc/1/" + x] for x in steps]),
+                            json.dumps({"path": "/nodes/n/lxc/1", "file": str(keep)})], env={"PATH": str(d)}, capture_output=True, text=True)
+        s = json.loads(st.read_text())
+        self.assertEqual(r.stderr, "")
+        return r, s, {k: v for k, v in s["conf"].items() if v.startswith("/")}, keep.exists()
+
+    def test_on(self):
+        r, s, mps, kept = self.go()
+        self.assertEqual((r.returncode, s["on"], mps, kept), (0, True, self.MPS, False))
+        self.assertEqual(s["log"], ["shutdown", "config-del", "snapshot", "config", "start"])
+
+    def test_off(self):
+        r, s, mps, kept = self.go(on=False)
+        self.assertEqual((r.returncode, s["on"], mps, kept), (0, False, self.MPS, False))
+
+    def test_failed_snapshot_puts_everything_back(self):
+        r, s, mps, kept = self.go(fail="snapshot")
+        self.assertEqual((r.returncode, s["on"], mps, kept), (1, True, self.MPS, False))
+        self.assertIn("400 no", r.stdout)
+
+    def test_failed_shutdown_changes_nothing(self):
+        r, s, mps, kept = self.go(fail="shutdown")
+        self.assertEqual((r.returncode, s["on"], mps, kept, s["log"]), (1, True, self.MPS, False, ["shutdown"]))
+
+    def test_never_starts_without_the_folders(self):
+        r, s, mps, kept = self.go(fail="config")
+        self.assertEqual((r.returncode, s["on"], mps, kept), (1, False, {}, True))
+        self.assertIn("@folders", r.stdout)
+
+    def test_resumes(self):   # the host went down halfway: no folders in the configuration, and the container came up on its own
+        r, s, mps, kept = self.go(steps=(), extra={}, saved={"on": True, "mps": self.MPS})
+        self.assertEqual((r.returncode, s["on"], mps, kept), (0, True, self.MPS, False))
+        r, s, mps, kept = self.go(on=False, steps=(), extra={"mp0": "tank:z,mp=/z"}, saved={"on": False, "mps": self.MPS})   # its place was taken
+        self.assertEqual((r.returncode, s["on"], sorted(mps.values()), s["conf"]["mp0"]), (0, False, sorted(self.MPS.values()), "tank:z,mp=/z"))
+
+    def test_request(self):
+        self.confs[1] = ({"rootfs": "tank:x", **self.MPS}, {})
+        with mock.patch.object(p, "FOLDERS", Path(tempfile.mkdtemp())), mock.patch.object(p, "pve", lambda *a: [{"name": "current"}, {"name": "before"}]):
+            self.refused("snapused", p.snapshot, 1, {"action": "create", "name": "before"})   # nothing is shut down
+            self.refused("snapgone", p.snapshot, 1, {"action": "rollback", "name": "other"})
+            p.snapshot(1, {"action": "rollback", "name": "before"})
+            p.snapshot(1, {"action": "delete", "name": "before"})
+        self.assertEqual(flags(self.calls[0][0][2][0]), {})   # it only starts after the folders are back
+        self.assertTrue(self.calls[0][1]["folders"]["file"].endswith("/1.json"))
+        self.assertEqual(self.calls[1][1], {})
+        for kind, ok in (("zfspool", True), ("dir", False)):
+            with mock.patch.object(p, "pve", lambda *a: [{"storage": "tank", "type": kind}]):
+                self.assertIs(p.can_snapshot(p.state["guests"][0]), ok)
+
+
 class Text(unittest.TestCase):
     def test_accents(self):
         self.assertEqual([p.fix_text(x) for x in ("at\u00c3\u00a9", "at\u00e9", "ok", "\u2713")], ["at\u00e9", "at\u00e9", "ok", "\u2713"])
@@ -423,6 +508,21 @@ class Read(Base):
 
     def test_note_preview(self):
         self.assertEqual(p.first_notes("#%23 T%C3%ADtulo\n#\n#<b>x</b> **y**\narch: amd64\n[snap]\n#z\n"), "Título x y")
+
+
+class Prefs(unittest.TestCase):
+    PREFS = {"theme": "neon", "language": "en-US", "collapsed": [108], "login": None}
+
+    def test_sections(self):
+        p.save_prefs("a@pve", {**self.PREFS, "sections": ["s-0a1b2c/stack", "108/more", "108/more"]})
+        self.assertEqual(p.read_prefs()["a@pve"]["sections"], ["108/more", "s-0a1b2c/stack"])
+        p.save_prefs("a@pve", self.PREFS)   # a page still open from before the sections existed keeps what was saved
+        self.assertEqual(p.read_prefs()["a@pve"]["sections"], ["108/more", "s-0a1b2c/stack"])
+
+    def test_refusals(self):
+        for bad in (["108/other"], ["../more"], [1], "108/more"):
+            with self.assertRaises(p.Refuse):
+                p.save_prefs("b@pve", {**self.PREFS, "sections": bad})
 
 
 if __name__ == "__main__":

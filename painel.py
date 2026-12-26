@@ -747,6 +747,7 @@ def read_prefs():
 def save_prefs(user, d):
     theme, lang, collapsed, login = (d.get(k) for k in ("theme", "language", "collapsed", "login"))
     projects = d.get("projects", read_prefs().get(user, {}).get("projects", []))   # grupos do Compose recolhidos: "108/nome"
+    sections = d.get("sections", read_prefs().get(user, {}).get("sections", []))   # seções fora do padrão: "108/more", "<stack>/stack"
     order = d.get("order") or {"group": "none", "sort": "id", "running": True}
     if not (isinstance(order, dict) and order.get("group") in ("none", "ct", "vm", "docker") and order.get("sort") in ("id", "name")
             and type(order.get("running")) is bool and order.get("stacks", "manual") in ("manual", "name")):
@@ -755,9 +756,11 @@ def save_prefs(user, d):
             and isinstance(collapsed, list) and len(collapsed) <= 300 and all(type(v) is int and 0 < v < 2 * EXT for v in collapsed)
             and isinstance(projects, list) and len(projects) <= 300
             and all(isinstance(v, str) and re.fullmatch(r"[1-9]\d{0,9}/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", v) for v in projects)
+            and isinstance(sections, list) and len(sections) <= 1000
+            and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}/(more|docker|service|stack)", v) for v in sections)
             and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
         raise Refuse("invalid")
-    new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "login": login,
+    new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "sections": sorted(set(sections)), "login": login,
            "order": {"stacks": "manual", **{k: order[k] for k in ("group", "sort", "running", "stacks") if k in order}}}
     with lock:
         prefs = read_prefs()
@@ -1869,9 +1872,9 @@ def step(method, path, **opts):
 # Roda os passos em ordem, fora do painel. O `pvesh` devolve 0 mesmo quando a tarefa falha: o que vale é o resultado que
 # o Proxmox guardou dela. Uma trava ocupada (ele a segura até 1 min depois de voltar um snapshot) quer dizer que nada começou.
 RUNNER = r"""
-import json, re, subprocess, sys, time
-for step in json.loads(sys.argv[1]):
-    end = time.time() + 120
+import json, os, re, subprocess, sys, time
+def run(step, wait=120, busy="can't lock file"):
+    end = time.time() + wait
     while True:
         r = subprocess.run(step, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         ids, why = re.findall(r"UPID:[^\s\"]+", r.stdout), ""
@@ -1881,17 +1884,87 @@ for step in json.loads(sys.argv[1]):
             q = subprocess.run(["pvesh", "get", "/nodes/%s/tasks/%s/status" % (ids[-1].split(":")[1], ids[-1]), "--output-format", "json"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
             status = json.loads(q.stdout).get("exitstatus", "?") if q.returncode == 0 else q.stderr
             why = "" if status == "OK" or status.startswith("WARNINGS") else re.sub(r".*UPID:.*\n?", "", r.stdout[-3000:]) + status
-        if "can't lock file" in why and time.time() < end:
+        if re.search(busy, why) and time.time() < end:
             time.sleep(5)
             continue
-        break
+        return why
+
+steps, folders = json.loads(sys.argv[1]), json.loads(sys.argv[2]) if len(sys.argv) > 2 else None
+if not folders:
+    for step in steps:
+        why = run(step)
+        if why:
+            print(why)
+            sys.exit(1)
+    sys.exit(0)
+
+# Container com pastas do host: o Proxmox não faz snapshot com elas. Desliga, tira as pastas, roda os passos, põe as pastas
+# de volta e religa se estava ligado. A lista vai para um arquivo antes de sair da configuração, e só some depois de voltar:
+# sem as pastas o container não é ligado, porque os programas dele começariam com os dados vazios.
+base, keep = folders["path"], folders["file"]
+def get(what):
+    r = subprocess.run(["pvesh", "get", base + what, "--output-format", "json"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr[-3000:])
+    return json.loads(r.stdout)
+def binds():
+    return {k: v for k, v in get("/config").items() if re.fullmatch(r"mp\d+", k) and v.startswith("/")}
+def place(v):
+    return re.search(r"(?:^|,)mp=([^,]+)", v)[1]
+def is_on():
+    return get("/status/current")["status"] != "stopped"
+def save(d):
+    with open(keep + ".new", "w") as f:
+        json.dump(d, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(keep + ".new", keep)
+def put_back(old):
+    conf = get("/config")
+    there, free, new = {place(v) for v in binds().values()}, (n for n in ("mp%d" % i for i in range(256)) if n not in conf and n not in old["mps"]), {}
+    for k, v in old["mps"].items():
+        if place(v) not in there:
+            new[k if k not in conf else next(free)] = v
+    return run(["pvesh", "set", base + "/config", *(x for k, v in new.items() for x in ("--" + k, v))], 1800, "can't lock file|is locked") if new else ""
+
+errors, old = [], None
+try:
+    if os.path.exists(keep):   # uma vez anterior parou no meio
+        old = json.load(open(keep))
+    on = is_on()
+    was = on or bool(old and old["on"])
+    why = run(["pvesh", "create", base + "/status/shutdown", "--timeout", "180", "--forceStop", "1"]) if on else ""
+    if not why:
+        mps = binds()
+        old = {"on": was, "mps": {**(old["mps"] if old else {}), **mps}}
+        save(old)
+        why = run(["pvesh", "set", base + "/config", "--delete", ",".join(mps)]) if steps and mps else ""
+    for step in steps:
+        why = why or run(step)
     if why:
-        print(why)
-        sys.exit(1)
+        errors.append(why)
+except Exception as e:
+    errors.append(str(e) or type(e).__name__)
+try:
+    why = put_back(old) if old else ""
+    if why:
+        errors.append(why.strip() + "\n@folders " + keep)
+    else:
+        if old:
+            os.unlink(keep)
+        if (old["on"] if old else on) and not is_on():
+            why = run(["pvesh", "create", base + "/status/start"], 1800, "can't lock file|is locked")
+            if why:
+                errors.append(why)
+except Exception as e:
+    errors.append((str(e) or type(e).__name__) + ("\n@folders " + keep if os.path.exists(keep) else ""))
+if errors:
+    print("\n".join(errors))
+    sys.exit(1)
 """
 
 
-def long_task(vmid, what, steps, new=None):
+def long_task(vmid, what, steps, new=None, folders=None):
     wid, out = secrets.token_hex(6), DATA / "tarefas"
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     with work_lock:
@@ -1905,12 +1978,13 @@ def long_task(vmid, what, steps, new=None):
     def go():
         try:
             r = subprocess.run(["systemd-run", "--quiet", "--collect", "--wait", "--unit=painel-pve-tarefa-" + wid, f"--description=Painel: {what} {vmid}", f"--property=StandardOutput=append:{log}",
-                                f"--property=StandardError=append:{log}", sys.executable, "-I", "-c", RUNNER, json.dumps(steps)],
+                                f"--property=StandardError=append:{log}", sys.executable, "-I", "-c", RUNNER, json.dumps(steps), *([json.dumps(folders)] if folders else [])],
                                stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
             if r.returncode:
                 text = log.read_text(errors="replace")[-20000:] if log.exists() else r.stderr
                 w["inside"] = "@inside" in text    # o disco já cresceu; falhou a parte de dentro da máquina
-                w["error"] = pvesh_error(text.replace("@inside", ""))
+                w["folders"] = "@folders" in text  # as pastas do host não voltaram; a máquina ficou desligada
+                w["error"] = pvesh_error(re.sub("@inside|@folders", "", text))
                 print(f"tarefa {what} vmid={vmid}: {w['error']}", flush=True)
             log.unlink(missing_ok=True)
         except Exception as e:
@@ -1925,7 +1999,7 @@ def long_task(vmid, what, steps, new=None):
     if w["end"] and w["error"]:
         with work_lock:
             work.pop(wid, None)
-        raise Refuse("diskinside" if w.get("inside") else "proxmox", detail=w["error"])
+        raise Refuse("diskinside" if w.get("inside") else "folders" if w.get("folders") else "proxmox", detail=w["error"])
     return {"id": wid}
 
 
@@ -1953,10 +2027,47 @@ def known(vmid):
     return g
 
 
+FOLDERS = DATA / "pastas"   # pastas do host tiradas de um container por um momento: <id>.json
+SNAP_TYPES = {"lvmthin", "zfspool", "rbd", "btrfs"}
+
+
+def host_folders(g):
+    """Pastas do host que o container usa: {"mp0": "/tank/data,mp=/data"}. O Proxmox não faz snapshot com elas."""
+    cur, new = read_conf(g["type"], g["id"]) if g["type"] == "lxc" else ({}, {})
+    return {k: v for k, v in {**cur, **new}.items() if re.fullmatch(r"mp\d+", k) and v.startswith("/")}
+
+
+def without_folders(g):
+    """O que o `RUNNER` precisa para tirar e devolver as pastas; None se não há nenhuma."""
+    if not host_folders(g) and not (FOLDERS / f"{g['id']}.json").exists():
+        return None
+    FOLDERS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return {"path": f"/nodes/{NODE}/lxc/{g['id']}", "file": str(FOLDERS / f"{g['id']}.json")}
+
+
+def can_snapshot(g):
+    """O Proxmox responde "não" por causa das pastas; sem elas, o que decide é o storage de cada disco."""
+    if not host_folders(g):
+        return feature(g, "snapshot")
+    kinds = {x["storage"]: x["type"] for x in pve("GET", f"/nodes/{NODE}/storage")}
+    return all(kinds.get(v.split(":")[0]) in SNAP_TYPES for k, v in read_conf("lxc", g["id"])[0].items() if re.fullmatch(r"rootfs|mp\d+", k) and not v.startswith("/"))
+
+
+def mend_folders():
+    """Se o host caiu ou desligou no meio de um snapshot, devolve as pastas que ficaram de fora."""
+    for f in FOLDERS.glob("*.json"):
+        if not subprocess.run(["systemctl", "list-units", "--no-legend", "--plain", "painel-pve-tarefa-*"], capture_output=True, text=True).stdout.strip():
+            try:
+                print(f"devolvendo as pastas do host: vmid={f.stem}", flush=True)
+                long_task(int(f.stem), "folders", [], folders={"path": f"/nodes/{NODE}/lxc/{int(f.stem)}", "file": str(f)})
+            except (Refuse, ValueError) as e:
+                print("pastas:", repr(e), file=sys.stderr, flush=True)
+
+
 def read_snapshots(vmid):
     g = known(vmid)
     l = [x for x in pve("GET", f"/nodes/{NODE}/{g['type']}/{vmid}/snapshot") if x["name"] != "current"]
-    return {"ok": feature(g, "snapshot"), "list": sorted(({"name": x["name"], "time": x.get("snaptime", 0), "text": x.get("description", "").strip(), "ram": bool(x.get("vmstate"))}
+    return {"ok": can_snapshot(g), "folders": [v.split(",")[0] for v in host_folders(g).values()], "list": sorted(({"name": x["name"], "time": x.get("snaptime", 0), "text": x.get("description", "").strip(), "ram": bool(x.get("vmstate"))}
                                                          for x in l), key=lambda x: -x["time"])}
 
 
@@ -1965,18 +2076,21 @@ def snapshot(vmid, d):
     name, action, base = d.get("name"), d.get("action"), f"{g['type']}/{vmid}/snapshot"
     if not isinstance(name, str) or not SNAP_RE.fullmatch(name):
         raise Refuse("snapname")
+    folders = without_folders(g) if action in ("create", "rollback") else None   # a volta usa a configuração do snapshot, que não tem as pastas
+    if folders and (name in {x["name"] for x in pve("GET", f"/nodes/{NODE}/{base}")}) != (action == "rollback"):   # antes de desligar à toa
+        raise Refuse("snapused" if action == "create" else "snapgone")
     if action == "create":
         text = d.get("text") or None
         if text is not None and (not isinstance(text, str) or len(text) > 2000 or "\0" in text):
             raise Refuse("invalid")
         s = step("create", base, snapname=name, description=text, vmstate=1 if d.get("ram") is True and g["type"] == "qemu" and g["status"] == "running" else None)
     elif action == "rollback":
-        s = step("create", f"{base}/{name}/rollback", start=1 if is_on(g) else None)
+        s = step("create", f"{base}/{name}/rollback", start=1 if not folders and is_on(g) else None)
     elif action == "delete":
         s = step("delete", f"{base}/{name}")
     else:
         raise Refuse("action")
-    return long_task(vmid, {"create": "snapshot", "delete": "delsnapshot"}.get(action, action), [s])
+    return long_task(vmid, {"create": "snapshot", "delete": "delsnapshot"}.get(action, action), [s], **({"folders": folders} if folders else {}))
 
 
 # "read": hora da última leitura de cada storage; "bad": não respondeu; "off": desabilitado no Proxmox (ex.: servidor de backup que só liga à noite)
@@ -3117,6 +3231,7 @@ if __name__ == "__main__":
     threading.Thread(target=poll_pve, daemon=True).start()
     threading.Thread(target=poll_inner, daemon=True).start()
     threading.Thread(target=poll_reserved, daemon=True).start()
+    threading.Thread(target=mend_folders, daemon=True).start()
     threading.Thread(target=poll_backups, daemon=True).start()
     threading.Thread(target=poll_servers, daemon=True).start()
     srv = Server(BIND, H)

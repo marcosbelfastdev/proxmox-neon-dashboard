@@ -16,10 +16,11 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Memory, network, and notes** of each machine, on its card: swap in use, disks, and interfaces, with a pencil that changes RAM, swap, bridge, VLAN, IP address, firewall, and notes. A container can't be given less memory than it's using.
 - **Disks**: make a disk bigger and choose, in a table, which volumes inside the machine get the new space and how much each. Works on containers and on Linux VMs with the guest agent: ext4, XFS, and Btrfs, on LVM, on the last partition, or on the whole disk. On other systems only the disk grows. Move a disk to another storage; the old one is kept until you delete it.
 - **Tasks**: what Proxmox did with each machine, with the log.
-- **Snapshots, clones, and backups**: take, roll back, and delete snapshots; copy a machine; back it up; and restore a backup as a new machine or over the current one. Copies stay off, don't start with the host, and get new MAC addresses. If the backup storage is turned off, you still see the last list it gave.
+- **Snapshots, clones, and backups**: take, roll back, and delete snapshots, even of containers that use folders from the host (the dashboard shuts the container down, removes the folders for a moment, puts them back, and turns it on again); copy a machine; back it up; and restore a backup as a new machine or over the current one. Copies stay off, don't start with the host, and get new MAC addresses. If the backup storage is turned off, you still see the last list it gave.
 - **Boot order**: drag every VM and container into place and save it all at once. Only the numbers that need to change are written.
 - **Restart the host**, now, after some time, or on a date and time, with a warning about what stops and what won't come back on its own.
 - **No leftovers**: a container, service, or guest that no longer exists disappears from your cards and stacks, and leaves the settings after 24 hours. The wait is there because an update can remove a container for a moment.
+- **Fold what you don't need**: a closed card shows only the name, CPU, and RAM. Open it, and disks and details, containers, services, and each Compose project open and close on their own. Stacks fold too. Your browser remembers all of it.
 - **Your order**: group cards by CT, VM, and remote machine, and sort them by number or name.
 - **Reserved vs. real**: how much RAM and disk you've promised to guests compared with what the host has.
 - **Sign-in with your Proxmox realms**: PAM, PVE, LDAP, AD, and OpenID.

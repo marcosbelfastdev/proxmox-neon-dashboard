@@ -61,6 +61,8 @@ def upid(kind, v, n):
 def pve(method, path, data=None, **k):
     if path.endswith("/snapshot"):
         return [{"name": "current"}, *SNAPS.get(int(path.split("/")[4]), [])]
+    if path.endswith("/storage"):
+        return [{"storage": "local-lvm", "type": "lvmthin"}, {"storage": "tank", "type": "zfspool"}]
     if path.endswith("/config"):
         return {"description": notes[int(path.split("/")[4])], "digest": "abc"}
     if "/tasks?" in path:
@@ -100,7 +102,7 @@ p.read_disk = read_disk
 p.feature = lambda g, name: g["id"] != 108
 
 
-def long_task(vmid, what, steps, new=None):
+def long_task(vmid, what, steps, new=None, folders=None):
     """Takes 4 seconds and really does the snapshots."""
     w = p.work["w%d" % len(p.work)] = {"id": "w%d" % len(p.work), "vmid": vmid, "what": what, "new": new, "start": time.time(), "end": None, "error": None}
     print("steps:", steps, flush=True)
@@ -143,6 +145,8 @@ class Demo(p.H):
 
 fill()
 p.inner.update({101: {"items": [], "custom": False, "error": None}, 108: {"custom": False, "error": None, "items": [
-    {"kind": "docker", "name": n, "st": "running", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")]}})
+    {"kind": "docker", "name": n, "st": "running", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")] + [
+    {"kind": "docker", "name": "updater", "st": "exited", "on": False, "bad": False, "group": None, "text": "", "health": ""}] + [
+    {"kind": "service", "name": n, "st": "running", "on": True, "bad": False, "group": None, "text": "", "health": ""} for n in ("ssh", "cron")]}})
 if __name__ == "__main__":
     ThreadingHTTPServer(("127.0.0.1", int((sys.argv[1:] or ["8099"])[0])), Demo).serve_forever()
