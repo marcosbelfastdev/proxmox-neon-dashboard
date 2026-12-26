@@ -757,7 +757,7 @@ def save_prefs(user, d):
             and isinstance(projects, list) and len(projects) <= 300
             and all(isinstance(v, str) and re.fullmatch(r"[1-9]\d{0,9}/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", v) for v in projects)
             and isinstance(sections, list) and len(sections) <= 1000
-            and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}/(more|docker|service|stack)", v) for v in sections)
+            and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}/(more|docker|service|loose|stack)", v) for v in sections)
             and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
         raise Refuse("invalid")
     new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "sections": sorted(set(sections)), "login": login,

@@ -141,7 +141,6 @@ table.dk{width:100%;border-collapse:collapse;margin:2px 0 12px;font-size:12.5px;
 #lg.y{white-space:pre;overflow-wrap:normal;tab-size:2;padding-left:0}.y .f{position:sticky;left:0;width:fit-content;padding:0 10px 6px;color:var(--ydim);white-space:normal;overflow-wrap:anywhere}.yf{counter-reset:l;width:max-content;min-width:100%}.yf+.yf{margin-top:16px}.y p{padding:0 10px}
 .y .l{counter-increment:l}.y .l::before{content:counter(l);display:inline-block;width:3.2em;margin-right:12px;padding-right:8px;text-align:right;color:var(--ydim);opacity:.65;border-right:1px solid var(--rule);user-select:none;-webkit-user-select:none}
 .yk{color:var(--ykey)}.ys{color:var(--ystr)}.yn{color:var(--ynum)}.yv{color:var(--yvar)}.yc{color:var(--ydim);font-style:italic}.yp{color:var(--ydim)}
-.lo{margin:4px 0 2px}
 .more{min-width:34px;padding:3px 8px!important}
 /* fixed: .card is relative, which would pin the menu to the page instead of the visible area */
 #menu{position:fixed;margin:0;inset:auto;padding:7px;min-width:210px;max-width:min(320px,calc(100vw - 20px));max-height:min(60vh,calc(100dvh - 20px));overflow:auto;overscroll-behavior:contain;color:var(--ink);background:var(--glass),var(--pop)}
@@ -446,9 +445,11 @@ const members=(g,p)=>g.inner.items.filter(i=>i.kind=='docker'&&i.group==p);
 function dockers(g,l){
   const by=Map.groupBy(l,i=>i.group||''),row=(i,g1)=>itemRow(g.id,i,'',g1),multi=[...by].filter(([p,m])=>p&&m.length>1).sort((a,b)=>b[1].some(isLive)-a[1].some(isLive)||a[0].localeCompare(b[0]));
   const loose=l.filter(i=>!multi.some(([p])=>p==i.group));
-  return(multi.length?`<div class="cpjs">${multi.map(([p,m])=>{const on=m.filter(isLive).length,b=busy.has(g.id+'/~'+p),open=!shutP.has(g.id+'/'+p);
-    return`<div class="cpj" role="group" aria-label="${esc(t('compose.label',{name:p}))}"><div class="cpjh"><button class="tog gt" aria-expanded="${open}" data-gt="${esc(p)}" data-id="${g.id}"><i class="chev"></i>${icon('compose')}<i class="dot ${m.some(i=>i.bad)?'bad':on==m.length?'on':on?'part':''}"></i><div class="t"><h5 title="${esc(p)}">${esc(p)}</h5><div class="sub">${esc(b?t('action.wait'):t('compose.count',{on,n:m.length}))}</div></div></button>${ctl(g.id,p,[on<m.length,on>0],b||m.some(i=>busy.has(g.id+'/'+i.name)),'g')}${ymlBtn(g.id,p)}</div>${open?`<div class="items">${m.map(i=>row(i,1)).join('')}</div>`:''}</div>`}).join('')}</div>`:'')
-    +(loose.length?(multi.length?`<p class="note lo">${esc(t('compose.loose'))}</p>`:'')+`<div class="items">${loose.map(i=>row(i)).join('')}</div>`:'')}
+  if(!multi.length)return`<div class="items">${loose.map(i=>row(i)).join('')}</div>`;
+  /* the ones outside any project get the same box, with four blocks as the icon and no buttons for the whole group */
+  const open=shown(g.id,'loose'),rest=!loose.length?'':`<div class="cpj" role="group" aria-label="${esc(t('compose.loose'))}"><div class="cpjh"><button class="tog gt" aria-expanded="${open}" data-sec="loose" data-id="${g.id}"><i class="chev"></i><svg class="ic compose" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>${sumDot(loose)}<div class="t"><h5>${esc(t('compose.loose'))}</h5><div class="sub">${esc(t('compose.count',{on:loose.filter(isLive).length,n:loose.length}))}</div></div></button></div>${open?`<div class="items">${loose.map(i=>row(i,0)).join('')}</div>`:''}</div>`;
+  return`<div class="cpjs">${multi.map(([p,m])=>{const on=m.filter(isLive).length,b=busy.has(g.id+'/~'+p),open=!shutP.has(g.id+'/'+p);
+    return`<div class="cpj" role="group" aria-label="${esc(t('compose.label',{name:p}))}"><div class="cpjh"><button class="tog gt" aria-expanded="${open}" data-gt="${esc(p)}" data-id="${g.id}"><i class="chev"></i>${icon('compose')}<i class="dot ${m.some(i=>i.bad)?'bad':on==m.length?'on':on?'part':''}"></i><div class="t"><h5 title="${esc(p)}">${esc(p)}</h5><div class="sub">${esc(b?t('action.wait'):t('compose.count',{on,n:m.length}))}</div></div></button>${ctl(g.id,p,[on<m.length,on>0],b||m.some(i=>busy.has(g.id+'/'+i.name)),'g')}${ymlBtn(g.id,p)}</div>${open?`<div class="items">${m.map(i=>row(i,1)).join('')}</div>`:''}</div>`}).join('')}${rest}</div>`}
 function items(g){
   const n=g.inner; if(g.type=='qemu')return'';
   if(!n)return`<p class="note">${esc(t('svc.reading'))}</p>`;

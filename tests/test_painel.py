@@ -514,10 +514,10 @@ class Prefs(unittest.TestCase):
     PREFS = {"theme": "neon", "language": "en-US", "collapsed": [108], "login": None}
 
     def test_sections(self):
-        p.save_prefs("a@pve", {**self.PREFS, "sections": ["s-0a1b2c/stack", "108/more", "108/more"]})
-        self.assertEqual(p.read_prefs()["a@pve"]["sections"], ["108/more", "s-0a1b2c/stack"])
+        p.save_prefs("a@pve", {**self.PREFS, "sections": ["s-0a1b2c/stack", "108/more", "108/more", "108/loose"]})
+        self.assertEqual(p.read_prefs()["a@pve"]["sections"], ["108/loose", "108/more", "s-0a1b2c/stack"])
         p.save_prefs("a@pve", self.PREFS)   # a page still open from before the sections existed keeps what was saved
-        self.assertEqual(p.read_prefs()["a@pve"]["sections"], ["108/more", "s-0a1b2c/stack"])
+        self.assertEqual(p.read_prefs()["a@pve"]["sections"], ["108/loose", "108/more", "s-0a1b2c/stack"])
 
     def test_refusals(self):
         for bad in (["108/other"], ["../more"], [1], "108/more"):
