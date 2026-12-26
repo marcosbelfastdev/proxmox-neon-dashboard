@@ -510,6 +510,17 @@ class Read(Base):
         self.assertEqual(p.first_notes("#%23 T%C3%ADtulo\n#\n#<b>x</b> **y**\narch: amd64\n[snap]\n#z\n"), "Título x y")
 
 
+class HostCpu(unittest.TestCase):
+    def test_share(self):
+        self.assertAlmostEqual(p.cpu_share((1000, 800), (1200, 950)), .25)
+        self.assertEqual(p.cpu_share((1000, 800), (1200, 1000)), 0)
+        self.assertIsNone(p.cpu_share((1000, 800), (1000, 800)))
+
+    def test_ticks(self):   # guest (o 9º campo) já está em user: não pode contar duas vezes
+        with mock.patch.object(p.Path, "read_text", lambda self: "cpu  100 1 20 800 5 0 2 0 90 0\ncpu0 1 2 3\n"):
+            self.assertEqual(p.cpu_ticks(), (928, 805))
+
+
 class Prefs(unittest.TestCase):
     PREFS = {"theme": "neon", "language": "en-US", "collapsed": [108], "login": None}
 

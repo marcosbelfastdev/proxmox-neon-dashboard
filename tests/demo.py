@@ -140,6 +140,8 @@ class Demo(p.H):
     def do_GET(self):
         if self.path == "/api/state":
             fill()
+        if self.path == "/api/host/cpu":
+            p.host_cpu["cpu"] = .1 + time.time() % 10 / 40
         super().do_GET()
 
 

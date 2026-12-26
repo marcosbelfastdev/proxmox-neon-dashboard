@@ -363,13 +363,14 @@ function setB(root,id,u,T,free){
   requestAnimationFrame(()=>b.querySelector('.fill').style.clipPath=`inset(0 ${100-p}% 0 0 round 6px)`);
   b.querySelector('.track').style.filter=`drop-shadow(0 0 calc(${2+p/12}px*var(--glow)) ${col(p)})`}
 
+const hostCpu=()=>setG($('#hg'),'CPU',S.node.cpu*100,pct(S.node.cpu*100,1,1),t('host.threads',{n:S.node.cpus}));
 function host(){
   const n=S.node; if(!n.name)return;
   $('#hn').textContent=n.name;const hc=conBtn(machine(0))+(S.can?.restart?`<button class="b" data-reboot data-tip="${esc(t('node.tip'))}" aria-haspopup="dialog" aria-label="${esc(t('node.restart'))}">${ic('restart')}</button>`:'');if(sig.hc!=hc){sig.hc=hc;$('#hc').innerHTML=hc}
   if(!$('#hg').children.length){
     $('#hg').innerHTML=ring('CPU',0,t('host.cpu'),'',116)+ring('RAM',0,t('host.ram'),'',116)+(n.temp!=null?semi('temp',t('host.temp')):'');
     $('#hs').innerHTML=[t('host.uptime'),t('host.running'),t('host.load'),...(n.fan?[t('host.fan',{max:nf(n.fan[1]/60,0)})]:[])].map(l=>`<div><div class="num"></div><div class="lbl">${l}</div></div>`).join('')}
-  setG($('#hg'),'CPU',n.cpu*100,pct(n.cpu*100),t('host.threads',{n:n.cpus}));
+  hostCpu();
   setG($('#hg'),'RAM',pc(n.mem,n.maxmem),pct(pc(n.mem,n.maxmem)),t('size.of',{used:size(n.mem),total:size(n.maxmem)}));
   if(n.temp!=null)setG($('#hg'),'temp',n.temp,unit(n.temp,'celsius','short').replace(' ',''),t('host.processor'));
   const G=S.guests.filter(g=>g.type!='docker'),run=l=>l.filter(g=>g.status=='running').length,on=run(S.guests);
@@ -512,7 +513,7 @@ async function openTasks(g){const me=tk={id:g.id,open:new Set,logs:{}};$('#tkh')
     await new Promise(r=>setTimeout(r,3000));while(tk==me&&me.list&&me.list.every(x=>x.end)&&![...me.open].some(u=>me.logs[u]?.running))await new Promise(r=>setTimeout(r,3000))}}
 function drawTasks(){const l=$('#tkl'),f=l.contains(document.activeElement)&&document.activeElement.closest('details')?.dataset.u;
   const h=tk.list.map(x=>{const ok=x.status=='OK',warn=/^WARNINGS/.test(x.status||'');return`<details data-u="${esc(x.upid)}" ${tk.open.has(x.upid)?'open':''}><summary><i class="chev"></i><i class="dot ${!x.end?'hold':ok?'on':warn?'bad':''}"></i><div class="t"><div>${esc(taskName(x.type))}</div><div class="sub">${esc([!x.end?t('cf.task.running'):ok?t('cf.task.ok'):x.status,moment(x.start),x.end&&x.end-x.start>=60?up(x.end-x.start):x.end?unit(x.end-x.start,'second','narrow'):'',x.user].filter(Boolean).join(' · '))}</div></div></summary><pre tabindex="0"></pre></details>`}).join('');
-  if(tk.was==h)return;tk.was=h;l.innerHTML=h;for(const u of tk.open)taskText(u);if(f)l.querySelector(`[data-u="${CSS.escape(f)}"] summary`)?.focus()}
+  if(tk.was==h)return;tk.was=h;l.innerHTML=h;for(const u of tk.open)taskText(u);if(f)l.querySelector(`[data-u="${CSS.escape(f)}"] summary`)?.focus({preventScroll:true})}
 function taskText(u){const p=$(`#tkl [data-u="${CSS.escape(u)}"] pre`),x=tk.logs[u];if(p){const end=p.scrollHeight-p.scrollTop-p.clientHeight<30;p.textContent=x?x.err||x.lines.join('\n'):t('cf.tasks.loading');if(end)p.scrollTop=p.scrollHeight}}
 async function taskLog(me,u){try{const r=await fetch('api/tarefa?'+new URLSearchParams({upid:u}),{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));me.logs[u]=j}catch(x){me.logs[u]={err:x.message}}if(tk==me)taskText(u)}
 $('#tkl').addEventListener('toggle',e=>{const u=e.target.dataset.u;if(!tk||!u)return;if(!e.target.open)return tk.open.delete(u);tk.open.add(u);taskText(u);if(!tk.logs[u]||tk.logs[u].running||tk.logs[u].err)taskLog(tk,u)},true);
@@ -619,7 +620,7 @@ const bootNow=()=>S.guests.filter(g=>g.boot).sort((a,b)=>(a.boot.order??1/0)-(b.
 function bootList(){const now=bootNow();if(bootNew){bootNew=[...bootNew.filter(i=>now.includes(i)),...now.filter(i=>!bootNew.includes(i))];if(String(bootNew)==String(now))bootNew=null}return bootNew||now}
 function bootView(){if(moving)return;const l=bootList(),can=!!S.can?.boot;$('#bundo').hidden=$('#bsave').hidden=$('#bhow').hidden=!can;$('#bundo').disabled=$('#bsave').disabled=!bootNew;$('#count').textContent=bootNew?t('boot.unsaved'):'';$('#bgrid').classList.toggle('canmove',can);
   const h=l.map((id,i)=>{const g=S.guests.find(g=>g.id==id),b=g.boot;return`<article class="card ${b.onboot?'':'off'}" data-key="${id}"><div class="bo"><span class="num">${nf(i+1)}</span><i class="dot ${g.paused?'hold':g.status=='running'?'on':''}"></i><div class="t"><h3 title="${esc(g.name)}">${esc(g.name)}</h3><div class="sub">${esc(where(id))} · ${esc([t(b.onboot?'boot.auto':'boot.manual'),b.onboot&&b.up?t('boot.wait',{time:unit(b.up,'second')}):''].filter(Boolean).join(', '))}</div></div>${can?grip(g.name,'tip.drag'):''}</div></article>`}).join('');
-  if(sig.boot!=h){const f=document.activeElement?.closest?.('#bgrid [data-key]')?.dataset.key;sig.boot=h;$('#bgrid').innerHTML=h;if(f)$(`#bgrid [data-key="${f}"] .grip`)?.focus()}}
+  if(sig.boot!=h){const f=document.activeElement?.closest?.('#bgrid [data-key]')?.dataset.key;sig.boot=h;$('#bgrid').innerHTML=h;if(f)$(`#bgrid [data-key="${f}"] .grip`)?.focus({preventScroll:true})}}
 sortable($('#bgrid'),'.bo',k=>{bootNew=k.map(Number);sig.boot='';bootView()});
 $('#bundo').onclick=()=>{bootNew=null;bootView()};
 $('#bsave').onclick=async()=>{const b=$('#bsave'),ids=bootNew;if(!ids)return;b.disabled=$('#bundo').disabled=true;b.textContent=t('action.wait');
@@ -657,7 +658,8 @@ function guests(){
       (!open?on&&g.cpu!=null?`<div class="mini">${barH('mc',t('host.cpu'))}${barH('mr',t('host.ram'))}</div>`:'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'),'',104,hwBtn(g))}${ring('RAM',0,t('host.ram'),'',104,ramBtn(g))}</div>`}${workNote(g)}${hwNext(g)}${ramNext(g)}${metaOut?'<div class="meta" style="margin-top:12px"></div>':''}${moreSec(g,more)}${more?`${g.maxswap?barH('s',t('cf.swap')):''}${barH('d',t('guest.disk'))}${g.volumes?.length?`<div class="vols"><h4>${esc(t('guest.volumes'))} <span>${nf(g.volumes.length,0)}</span></h4>${g.volumes.map(v=>barH('v:'+v.name,v.name)).join('')}</div>`:''}${cfg(g)}${metaOut?'':'<div class="meta" style="margin-top:12px"></div>'}`:''}</div><div>${items(g)}</div></div>`
         :`<div class="body"><div>${workNote(g)}<div class="meta"></div>${g.conf?moreSec(g,more)+(more?cfg(g):''):''}</div></div>`);
       if(el.classList.contains('calm')){const a=el.querySelectorAll('.arc,.fill');a.forEach(x=>x.classList.add('new'));setTimeout(()=>a.forEach(x=>x.classList.remove('new')),400)}
-      if(fk)el.querySelector(fk)?.focus()}
+      // sem preventScroll, a página pula até o último botão clicado sempre que o cartão é refeito
+      if(fk)el.querySelector(fk)?.focus({preventScroll:true})}
     if(!open&&on&&g.cpu!=null){setB(el,'mc',g.cpu,1);el.querySelector('[data-b=mc] .row span:last-child').textContent=pct(g.cpu*100,g.cpu<.1?1:0);setB(el,'mr',g.mem,g.maxmem);el.querySelector('[data-b=mr]').classList.toggle('soft',!!g.memHost)}
     const sm=el.querySelector('[data-sec=more]>span');if(sm){const d=g.disk!=null&&g.maxdisk?pc(g.disk,g.maxdisk):null,x=on&&!more&&d!=null?`${t('guest.disk')} ${pct(d)}`:'';if(sm.textContent!=x)sm.textContent=x;sm.closest('.sec').classList.toggle('warn',!!x&&d>=85)}
     if(open){const m=el.querySelector('.meta'),lk=g.lock&&g.lock!='suspended'?[t('guest.lock',{lock:g.lock})]:[];
@@ -679,6 +681,11 @@ async function load(){let got=false;
   }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
 function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(v=='stacks')stacksView();else if(v=='boot'){bootView();layout()}else if(v){accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
 langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
+// só a CPU do host, uma vez por segundo; se falhar, o load() é quem avisa
+(async function tick(){const at=Date.now();
+  if(!document.hidden&&S?.node?.name&&!view())try{const r=await fetch('api/host/cpu',{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if(r.ok){const{cpu}=await r.json();if(cpu!=null&&S?.node?.name){S.node.cpu=cpu;hostCpu()}}}catch{}
+  setTimeout(tick,Math.max(100,1000-(Date.now()-at)))})();
 document.addEventListener('visibilitychange',()=>document.hidden||load());
 
 /* label that says what an icon button does: on hover, or when it gets keyboard focus; never on touch */
@@ -832,8 +839,8 @@ function stacksView(){if(moving)return;$('#sgrid').classList.add('canmove');
     return`<article class="card ${on?'':'off'}" data-key="${s.id}"><div class="head"><button class="b fold" aria-expanded="${open}" data-sec="stack" data-id="${s.id}" aria-label="${esc(s.name)}"><i class="chev"></i></button><i class="dot ${!n||!on?'':on==n?'on':'bad'}"></i><div class="snt"><h3 class="sn" title="${esc(s.name)}">${esc(s.name)}</h3><div class="sub">${esc(t('stack.count',{on:nf(on,0),n:nf(n,0)}))}</div></div><div class="pwr">${[['start',n&&on<n,'stack.start'],['stop',on,'stack.stop'],['edit',1,'stack.edit']].filter(x=>x[1]).map(([a,,k])=>`<button class="b" data-s="${a}" data-sid="${s.id}" data-tip="${esc(t('tip.'+k))}" aria-label="${esc(t(k)+': '+s.name)}" ${r?'disabled':''}>${ic(a)}</button>`).join('')}${S.stacks.length>1?grip(s.name,'tip.drag.stack'):''}</div></div>
     ${r?`<p class="note" role="status">${esc(t(j.action=='start'?'stack.starting':'stack.stopping',{done:nf(j.done,0),n:nf(j.total,0)}))}</p>`:''}${j&&!r?j.errors.map(x=>`<p class="note err">${esc(x.name+': '+errText(x))}</p>`).join(''):''}
     ${!open?'':n?`<div class="items">${s.items.map(i=>itemRow(i.vmid,i,where(i.vmid,i.guest))).join('')}</div>`:`<p class="note">${esc(t('stack.none'))}</p>`}</article>`}).join('')||`<p class="note">${esc(t('stack.empty'))}</p>`;
-  if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log,b.dataset.yml,b.dataset.sec].join()==fk)?.focus();
-  if(fg)$(`#sgrid [data-key="${fg}"] .grip`)?.focus();layout()}
+  if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log,b.dataset.yml,b.dataset.sec].join()==fk)?.focus({preventScroll:true});
+  if(fg)$(`#sgrid [data-key="${fg}"] .grip`)?.focus({preventScroll:true});layout()}
 /* dragging starts from what is on screen, so an alphabetical view turns into the user's own order */
 sortable($('#sgrid'),'.head',async k=>{setOrder({...order,stacks:'manual'});S.stacks.sort((a,b)=>k.indexOf(a.id)-k.indexOf(b.id));stackSig='';stacksView();try{await post('api/stacks/ordem',{ids:k})}catch(x){toast(x.message,1);load()}});
 function jobsDone(){for(const id of watching){const s=S.stacks.find(s=>s.id==id);if(s?.job?.running)continue;watching.delete(id);
@@ -927,7 +934,7 @@ $('#con').onclose=()=>{const me=cn;cn=null;me?.eye?.disconnect();me?.ws?.close()
 /* who has a console: only containers and VMs need setting up */
 let ca=null,caOpen=false;   // caOpen: go straight to the console after saving
 function accessList(){const l=[machine(0),...S.guests.filter(g=>g.type!='docker').sort((a,b)=>a.id-b.id)],h=l.map(g=>{const c=g.console;return`<div class="it">${ic("console").replace("<svg","<svg class=\"ic\"")}<div class="t"><div>${esc(g.name)}</div><div class="sub">${esc(g.id?where(g.id):t('con.host'))} · ${esc(c?`${c.user}@${c.host||(g.ip||'').split('/')[0]} · ${t(c.auth=='key'?'con.by.key':'con.by.password')}`:t('con.none'))}</div></div><button class="b" data-acc="${g.id}" aria-label="${esc(t(c?'theme.edit':'con.setup')+' '+g.name)}">${esc(t(c?'theme.edit':'con.setup'))}</button></div>`}).join('');
-  if(sig.acc!=h){const f=document.activeElement?.dataset?.acc;sig.acc=h;$('#cl').innerHTML=h;if(f)$(`[data-acc="${f}"]`)?.focus()}}
+  if(sig.acc!=h){const f=document.activeElement?.dataset?.acc;sig.acc=h;$('#cl').innerHTML=h;if(f)$(`[data-acc="${f}"]`)?.focus({preventScroll:true})}}
 $('#cl').onclick=e=>{const b=e.target.closest('[data-acc]');if(b)editAccess(machine(b.dataset.acc))};
 async function editAccess(g,then=false){if(!g)return;hideTip();const c=g.console;caOpen=then;
   try{const r=await fetch('api/servidores',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));

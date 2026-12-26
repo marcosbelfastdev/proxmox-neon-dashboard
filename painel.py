@@ -310,6 +310,34 @@ def nic_bytes():
     return None
 
 
+def cpu_ticks():
+    """(total, ocioso) do host em /proc/stat; o tempo das máquinas virtuais já está dentro de "user"."""
+    f = [int(x) for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+    return sum(f), f[3] + f[4]
+
+
+def cpu_share(last, now):
+    return min(1, max(0, 1 - (now[1] - last[1]) / (now[0] - last[0]))) if now[0] > last[0] else None
+
+
+host_cpu = {"cpu": None}   # uso da CPU do host no último segundo
+
+
+def poll_cpu():
+    """O Proxmox só recalcula a CPU a cada poucos segundos; aqui a leitura é direto do kernel, uma vez por segundo."""
+    last = None
+    while True:
+        try:
+            now = cpu_ticks()
+            if last:
+                host_cpu["cpu"] = cpu_share(last, now)
+            last = now
+        except (OSError, ValueError, IndexError) as e:
+            host_cpu["cpu"] = last = None
+            print("cpu:", repr(e), file=sys.stderr, flush=True)
+        time.sleep(1)
+
+
 def poll_pve():
     last = None
     while True:
@@ -2958,10 +2986,14 @@ class H(BaseHTTPRequestHandler):
             out["guests"] = [{**g, "backups": backup_count(g)} for g in out["guests"]]
             out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"])} for g in out["guests"] + server_cards()]
             out["node"] = {**out["node"], "console": console_info(0)}
+            if out["node"].get("name") and host_cpu["cpu"] is not None:
+                out["node"]["cpu"] = host_cpu["cpu"]
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"])} for s in stacks]
             return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "now": time.time()})
+        if path == "/api/host/cpu":
+            return self.send(200, host_cpu) if logged else self.send(401, {"error": "session"})
         if path == "/saude":
             ok = not state["error"] and time.time() - state["updated"] < 60
             return self.send(200 if ok else 503, {"ok": ok})
@@ -3229,6 +3261,7 @@ class Server(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     threading.Thread(target=poll_pve, daemon=True).start()
+    threading.Thread(target=poll_cpu, daemon=True).start()
     threading.Thread(target=poll_inner, daemon=True).start()
     threading.Thread(target=poll_reserved, daemon=True).start()
     threading.Thread(target=mend_folders, daemon=True).start()

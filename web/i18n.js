@@ -2,7 +2,7 @@
 const I={lang:'en-US',d:{}};
 const t=(k,a={})=>(I.d[k]??k).replace(/\{(\w+)\}/g,(_,x)=>a[x]??'');
 const nf=(v,d=1)=>v.toLocaleString(I.lang,{maximumFractionDigits:d});
-const pct=(v,d=0)=>(v/100).toLocaleString(I.lang,{style:'percent',maximumFractionDigits:d});
+const pct=(v,d=0,m=0)=>(v/100).toLocaleString(I.lang,{style:'percent',minimumFractionDigits:m,maximumFractionDigits:d});
 const unit=(n,u,w='long')=>new Intl.NumberFormat(I.lang,{style:'unit',unit:u,unitDisplay:w,maximumFractionDigits:0}).format(n);
 const ago=(n,u,w='long')=>new Intl.RelativeTimeFormat(I.lang,{style:w}).format(-n,u);
 const clock=s=>new Date(s*1000).toLocaleTimeString(I.lang);
