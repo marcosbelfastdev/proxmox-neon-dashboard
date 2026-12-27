@@ -842,6 +842,16 @@ class Processes(unittest.TestCase):
                           ("/lxc/8/ns/system.slice/cron.service", (None, "cron")), ("/lxc/8/ns/system.slice/system-getty.slice/getty@tty1.service", (None, "getty@tty1")), ("/lxc/8/ns/init.scope", (None, None))):
             self.assertEqual(p.unit_of(path), out)
 
+    def test_stack_total(self):
+        items = [{"vmid": v, "kind": k, "name": n} for v, k, n in ((8, "docker", "a"), (8, "docker", "b"), (9, "service", "c"), (7, "docker", "off"), (4, "service", "vm"))]
+        on = {"status": "running", "cpus": 4, "maxmem": 1000}
+        guests = {8: on, 9: on, 7: {**on, "status": "stopped"}, 4: on}
+        last = {8: (10, {("docker", "a"): (5, 1), ("docker", "b"): (90, 1), ("docker", "other"): (0, 1)}), 9: (10, {})}
+        now = {8: (12, {("docker", "a"): (7, 100), ("docker", "b"): (1, 50), ("docker", "other"): (9, 900)}), 9: (12, {("service", "c"): (3, 50)})}
+        u = p.stack_total(items, guests, last, now)   # b came back, c has just started: neither counts for CPU yet
+        self.assertEqual(u, {"cpu": 1 / 8, "cpus": 8, "mem": 200, "maxmem": 2000, "blind": [4]})
+        self.assertIsNone(p.stack_total(items[3:4], guests, last, now))
+
     def test_docker_is_asked_only_for_a_new_container(self):
         p.docker_seen.clear()
         with mock.patch.object(p, "pct", return_value=mock.Mock(stdout="aa music\n")) as m:

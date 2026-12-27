@@ -2102,6 +2102,78 @@ def docker_names(vmid, ids):
     return names
 
 
+def unit_use(vmid):
+    """{(tipo, nome): (segundos de CPU, bytes de RAM)} de cada container e serviço de um CT, pelo cgroup. Só lê o host."""
+    found = []
+    for d, dirs, _ in os.walk(f"/sys/fs/cgroup/lxc/{vmid}"):
+        box, unit = unit_of(d)
+        if box or unit:
+            dirs.clear()    # a conta do cgroup já inclui o que está dentro dele
+            try:
+                cpu = int(re.search(r"^usage_usec (\d+)", Path(d, "cpu.stat").read_text(), re.M)[1]) / 1e6
+                m = dict(l.split() for l in Path(d, "memory.stat").read_text().splitlines())
+                # sem o cache de disco, que o kernel devolve quando alguém precisa
+                ram = max(0, int(Path(d, "memory.current").read_text()) - int(m["file"]) + int(m["shmem"]) - int(m.get("slab_reclaimable", 0)))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue    # parou no meio da leitura
+            found.append((box, unit, cpu, ram))
+    names = docker_names(vmid, {f[0] for f in found if f[0]})
+    out = {}
+    for box, unit, cpu, ram in found:
+        k = ("docker", names.get(box)) if box else ("service", unit)
+        old = out.get(k, (0, 0))
+        out[k] = (old[0] + cpu, old[1] + ram)
+    return out
+
+
+def stack_total(items, guests, last, now):
+    """O uso de uma stack: a soma dos containers e serviços dela, sobre o total das máquinas ligadas onde ela está."""
+    cpu = ram = cpus = top = 0
+    blind = []
+    for v in sorted({i["vmid"] for i in items}):
+        g = guests.get(v)
+        if not g or g["status"] != "running":
+            continue
+        if v not in now or v not in last:
+            blind.append(v)
+            continue
+        (t0, a), (t1, b) = last[v], now[v]
+        cpus, top = cpus + (g.get("cpus") or 0), top + (g.get("maxmem") or 0)
+        for k in {(i["kind"], i["name"]) for i in items if i["vmid"] == v}:
+            if k in b:
+                ram += b[k][1]
+                if k in a and t1 > t0:   # um container religado recomeça do zero
+                    cpu += max(0, b[k][0] - a[k][0]) / (t1 - t0)
+    return {"cpu": min(1, cpu / cpus), "cpus": cpus, "mem": ram, "maxmem": top, "blind": blind} if cpus and top else None
+
+
+stack_use = {}   # id da stack -> uso agora
+
+
+def poll_stacks():
+    """A cada 2 s, e só enquanto alguém olha."""
+    global stack_use
+    last, err = {}, None
+    while True:
+        try:
+            if not watching():
+                last, stack_use = {}, {}
+            else:
+                guests = {g["id"]: g for g in state["guests"] + server_cards()}
+                now = {}
+                for v in {i["vmid"] for s in stacks for i in s["items"]}:
+                    if guests.get(v, {}).get("type") == "lxc" and guests[v]["status"] == "running":
+                        now[v] = (time.monotonic(), unit_use(v))
+                if last:
+                    stack_use = {s["id"]: u for s in stacks if (u := stack_total(s["items"], guests, last, now))}
+                last, err = now, None
+        except Exception as e:
+            if repr(e) != err:
+                print("stacks:", repr(e), file=sys.stderr, flush=True)
+            last, stack_use, err = {}, {}, repr(e)
+        time.sleep(2)
+
+
 def ct_pids(vmid):
     """{pid: cgroup} de tudo o que roda no CT."""
     pids = {}
@@ -3734,6 +3806,7 @@ class H(BaseHTTPRequestHandler):
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"])} for s in stacks]
+            out["use"] = stack_use
             return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "now": time.time()})
         if re.fullmatch(r"/api/rede/\d{1,5}", path):
             if not logged:
@@ -4047,6 +4120,7 @@ if __name__ == "__main__":
     threading.Thread(target=resume_slow, daemon=True).start()
     threading.Thread(target=poll_cpu, daemon=True).start()
     threading.Thread(target=poll_inner, daemon=True).start()
+    threading.Thread(target=poll_stacks, daemon=True).start()
     threading.Thread(target=poll_reserved, daemon=True).start()
     threading.Thread(target=mend_folders, daemon=True).start()
     threading.Thread(target=poll_backups, daemon=True).start()
