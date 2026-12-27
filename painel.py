@@ -338,6 +338,42 @@ def fan():
     return None
 
 
+# O que a página acompanha: a CPU das máquinas listadas (desligada nas outras) e a rede do host. Vale para todos os aparelhos.
+WATCH_FILE = SETTINGS / "monitoramento.json"
+
+
+def clean_watch(d, code="invalid"):
+    if not (isinstance(d, dict) and isinstance(d.get("cpu"), list) and len(d["cpu"]) <= 1000 and all(type(v) is int and 0 < v < 2 * 10**9 for v in d["cpu"])
+            and type(d.get("net")) is bool):
+        raise Refuse(code)
+    return {"cpu": sorted(set(d["cpu"])), "net": d["net"]}
+
+
+try:
+    watch = clean_watch(json.loads(WATCH_FILE.read_text()))
+except FileNotFoundError:
+    watch = {"cpu": [], "net": True}
+
+
+def save_watch(d):
+    global watch
+    new = clean_watch(d)
+    with lock:
+        write_private(WATCH_FILE, new)
+        watch = new
+    poke.set()
+    return new
+
+
+def set_watch(d):
+    """Um clique: {"net": bool} ou {"cpu": vmid, "on": bool}."""
+    if type(d.get("net")) is bool:
+        return save_watch({**watch, "net": d["net"]})
+    if type(d.get("cpu")) is not int or type(d.get("on")) is not bool:
+        raise Refuse("invalid")
+    return save_watch({**watch, "cpu": [v for v in watch["cpu"] if v != d["cpu"]] + [d["cpu"]] * d["on"]})
+
+
 def nic_bytes():
     for line in Path("/proc/net/dev").read_text().splitlines():
         name, _, rest = line.partition(":")
@@ -402,14 +438,17 @@ def poll_pve():
     last, asked = None, True
     while True:
         try:
-            now, b = time.time(), nic_bytes()
+            now, b = time.time(), nic_bytes() if watch["net"] else None
+            if not watch["net"]:
+                history.clear()
+                last = None
             if last and b:
                 dt = now - last[0]
                 history.append([round(now), max(0, b[0] - last[1][0]) / dt, max(0, b[1] - last[1][1]) / dt])
             if b:
                 last = (now, b)
             if not asked and not watching() and not slow and now - state["updated"] < READ_EVERY:
-                asked = poke.wait(4)   # página fechada: só a rede, para o gráfico não ter buracos
+                asked = poke.wait(4 if watch["net"] else READ_EVERY)   # página fechada: só a rede, para o gráfico não ter buracos
                 poke.clear()
                 continue
             res = pve("GET", "/cluster/resources")
@@ -2060,6 +2099,7 @@ def restore_settings(d):
         raise Refuse("setfile")
     access = {c["id"]: c for c in map(clean_access, access)}
     rhythm = clean_pace(d["pace"], "setfile") if d.get("pace") is not None else None
+    seen = clean_watch(d["watch"], "setfile") if d.get("watch") is not None else None
     with lock:
         merged = {**groups, **{x["id"]: x for x in stacks if x["id"] not in groups}}   # na ordem do arquivo
         if len(merged) > MAX_STACKS:
@@ -2087,6 +2127,8 @@ def restore_settings(d):
             stacks = list(merged.values())
     if rhythm:
         save_pace(rhythm)
+    if seen:
+        save_watch(seen)
     wake.set()
 
 
@@ -3822,6 +3864,7 @@ class H(BaseHTTPRequestHandler):
             out["guests"] = [{**g, "backups": backup_count(g)} for g in out["guests"]]
             out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell), "slow": slow_info(g["id"]), "boxes": len(boxes.get(g["id"], []))} for g in out["guests"] + server_cards()]
             out["pace"] = pace
+            out["watch"] = watch
             out["node"] = {**out["node"], "console": console_info(0, shell)}
             if out["node"].get("name") and host_cpu["cpu"] is not None:
                 out["node"]["cpu"] = host_cpu["cpu"]
@@ -3852,7 +3895,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/preferencias":
             return self.send(200, read_prefs().get(logged) or {}) if logged else self.send(401, {"error": "session"})
         if path == "/api/ajustes":
-            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace}) if logged else self.send(401, {"error": "session"})
+            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace, "watch": watch}) if logged else self.send(401, {"error": "session"})
         if re.fullmatch(r"/api/services/\d{1,10}", path):
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -3983,6 +4026,13 @@ class H(BaseHTTPRequestHandler):
             try:
                 out = console_action(self.path, d)
                 print(f"acao usuario={user!r} id={d.get('id')} acao={self.path!r} ssh={d.get('user')!r} por={d.get('auth')!r} resultado={out}", flush=True)
+                return self.send(200, out)
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path == "/api/monitoramento":
+            try:
+                out = set_watch(d)
+                print(f"acao usuario={user!r} acao='monitoramento' resultado={out}", flush=True)
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)

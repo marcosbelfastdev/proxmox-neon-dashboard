@@ -50,7 +50,7 @@ h2 small{font:400 12.5px var(--bf);letter-spacing:0;color:var(--dim);margin-left
 /* cartão refeito: anéis e barras já nascem no valor, sem reanimar */
 .calm .new{transition:none!important}
 .chart{position:relative;height:178px;margin-top:8px;touch-action:pan-y}
-.chart svg{width:100%;height:100%;display:block}
+.chart svg{width:100%;height:100%;display:block}.card .chart.no{height:auto;min-height:0;flex:none}
 .nh{display:flex;align-items:center;justify-content:space-between;gap:10px}.nh .lbl{min-width:0}.nh select{flex:none;font-size:13px;min-height:36px}@media(max-width:640px){.nh select{min-height:42px;font-size:16px}}
 .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--dim)}
 .key i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:7px;vertical-align:middle}
@@ -245,7 +245,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   <section class="host" aria-label="Host">
     <div class="card"><div class="hh"><h3 id="hn"></h3><div class="pwr" id="hc"></div></div><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
       <div class="lbl rs" data-t="host.reserved"></div><div id="rs"></div><p class="note" id="rn"></p></div>
-    <div class="card"><div class="nh"><div class="lbl" data-t="host.network"></div><select id="nspan"></select></div>
+    <div class="card"><div class="nh"><div class="lbl"><span data-t="host.network"></span><button class="hwb" id="nwatch"></button></div><select id="nspan"></select></div>
       <div class="chart" id="chart"></div><div class="key" id="key"></div></div>
     <div class="card"><div class="lbl" data-t="host.storage"></div><div id="st"></div></div>
   </section>
@@ -266,7 +266,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
       <label class="f" id="poffl"><span data-t="pace.off"></span><select id="poff"></select></label>
       <div class="acts"><button class="b" id="padd" data-t="pace.add"></button></div></div>
     <div class="card" id="set"><h3 data-t="set.backup"></h3><p class="note" data-t="set.text"></p>
-      <ul><li data-t="set.i.themes"></li><li data-t="set.i.stacks"></li><li data-t="set.i.servers"></li><li data-t="set.i.consoles"></li><li data-t="set.i.pace"></li><li data-t="set.i.services"></li><li data-t="set.i.cards"></li><li data-t="set.i.prefs"></li></ul>
+      <ul><li data-t="set.i.themes"></li><li data-t="set.i.stacks"></li><li data-t="set.i.servers"></li><li data-t="set.i.consoles"></li><li data-t="set.i.pace"></li><li data-t="set.i.watch"></li><li data-t="set.i.services"></li><li data-t="set.i.cards"></li><li data-t="set.i.prefs"></li></ul>
       <div class="acts"><button class="b" id="tdown" data-t="set.download"></button><button class="b" id="tup" data-t="set.restore"></button><input type="file" id="tfile" accept=".json,application/json" hidden></div></div>
   </section>
 </main>
@@ -428,6 +428,8 @@ $('#nspan').onchange=()=>{setSpan(+$('#nspan').value);hover=null;if(S)chart()};
 async function loadPast(){const m=netSpan;asked=Date.now();let r;try{const q=await fetch('api/rede/'+m,{cache:'no-store'});if(!q.ok)throw 0;r=await q.json()}catch{r=null}
   if(m!=netSpan)return;if(r)past={...r,m};else if(!past)past={m,step:60,points:[],err:1};if(S&&!view())chart()}
 function chart(){
+  const nb=$('#nwatch'),on=S.watch?.net!==false,nk=on+I.lang;if(nb.was!=nk){nb.was=nk;nb.innerHTML=ic(on?'eye':'eyeoff');nb.dataset.tip=watchTip(on);nb.setAttribute('aria-label',watchTip(on)+': '+t('host.network'));nb.setAttribute('aria-pressed',on)}
+  $('#nspan').hidden=!on;$('#chart').classList.toggle('no',!on);if(!on){$('#key').innerHTML='';$('#chart').innerHTML=`<p class="note">${esc(t('watch.isoff'))}</p>`;return}
   const el=$('#chart'),live=netSpan<=LIVE,W=el.clientWidth,H=el.clientHeight;if(!live&&Date.now()-asked>3e4)loadPast();
   const l=S.net.at(-1),d=live?S.net:past?.points||[],secs=netSpan*60,far=live?90:(past?.step||60)*2.5;
   $('#key').innerHTML=l?`<span><i style="background:var(--cyan)"></i>${esc(t('host.in'))} <b>${size(l[1])}/s</b></span><span><i style="background:var(--violet)"></i>${esc(t('host.out'))} <b>${size(l[2])}/s</b></span>`:'';
@@ -462,7 +464,7 @@ const icon=k=>`<svg class="ic ${k}" viewBox="0 0 24 24" role="img" aria-label="$
 const menuBtn=(id,i)=>`<button class="b more" data-menu data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}" aria-haspopup="menu" data-tip="${esc(t('tip.menu'))}" aria-label="${esc(t('stack.menu',{name:i.name}))}">⋯</button>`;
 /* start, stop and restart: only the ones that make sense right now */
 const ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[k]}"/></svg>`;
-const CTL={procs:'M3 12h4l3-8 4 16 3-8h4',console:'M8 9l3 3-3 3M13 15h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2',yaml:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5',copy:'M9.7 8h9.6A1.7 1.7 0 0 1 21 9.7v9.6a1.7 1.7 0 0 1-1.7 1.7H9.7A1.7 1.7 0 0 1 8 19.3V9.7A1.7 1.7 0 0 1 9.7 8M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4',save:'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12',edit:'M4 20h4L18.5 9.5a2.83 2.83 0 0 0-4-4L4 16zM13.5 6.5l4 4',log:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M9 9h1M9 13h6M9 17h6',grow:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',shrink:'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',close:'M6 6l12 12M18 6 6 18',down:'M12 5v14M6 13l6 6 6-6',choose:'M3.5 5.5 5 7l2.5-2.5M3.5 11.5 5 13l2.5-2.5M3.5 17.5 5 19l2.5-2.5M11 6h9M11 12h9M11 18h9',start:'M7 4.5v15L19.5 12z',stop:'M6 6h12v12H6z',restart:'M19.933 13.041a8 8 0 1 1-9.925-8.788c3.899-1 7.935 1.007 9.425 4.747M20 4v5h-5'};
+const CTL={eye:'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6',eyeoff:'M9.9 5.7A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.7 3.4M6.3 7.2A16.5 16.5 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9 9 0 0 0 4.6-1.3M10 10.1a2.8 2.8 0 0 0 3.9 3.9M4 4l16 16',procs:'M3 12h4l3-8 4 16 3-8h4',console:'M8 9l3 3-3 3M13 15h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2',yaml:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5',copy:'M9.7 8h9.6A1.7 1.7 0 0 1 21 9.7v9.6a1.7 1.7 0 0 1-1.7 1.7H9.7A1.7 1.7 0 0 1 8 19.3V9.7A1.7 1.7 0 0 1 9.7 8M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4',save:'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12',edit:'M4 20h4L18.5 9.5a2.83 2.83 0 0 0-4-4L4 16zM13.5 6.5l4 4',log:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M9 9h1M9 13h6M9 17h6',grow:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',shrink:'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',close:'M6 6l12 12M18 6 6 18',down:'M12 5v14M6 13l6 6 6-6',choose:'M3.5 5.5 5 7l2.5-2.5M3.5 11.5 5 13l2.5-2.5M3.5 17.5 5 19l2.5-2.5M11 6h9M11 12h9M11 18h9',start:'M7 4.5v15L19.5 12z',stop:'M6 6h12v12H6z',restart:'M19.933 13.041a8 8 0 1 1-9.925-8.788c3.899-1 7.935 1.007 9.425 4.747M20 4v5h-5'};
 const isLive=i=>i.on||i.st=='restarting'||i.st=='activating'||i.health=='paused';
 /* power buttons of a guest: only the ones that make sense in its current state */
 Object.assign(CTL,{resume:CTL.start,reboot:CTL.restart,shutdown:'M7 6a7.75 7.75 0 1 0 10 0M12 4v8',suspend:'M9 5v14M15 5v14',wake:'M7 4.5v15L19.5 12zM9.8 3v18M13.6 3v18',grip:'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',hibernate:'M12 3h.393a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z'});
@@ -511,6 +513,11 @@ function items(g){
     return`<div class="sec">${secBtn(g.id,k,icon(k)+(!open&&l.length?sumDot(l):''),t(title),`<span>${esc(open||!l.length?nf(l.length,0):t('compose.count',{on:l.filter(isLive).length,n:l.length}))}</span>`)}${extra||''}</div>`+(!open?'':l.length?k=='docker'?dockers(g,l):`<div class="items">${l.map(row).join('')}</div>`:`<p class="note">${esc(t(n.custom?'svc.nochoice':'svc.none'))}</p>`)};
   return(n.error?`<p class="note err">${esc(errText(n.error))}</p>`:'')+sec('docker','kind.dockers')+(n.systemd===false?'':sec('service','kind.services',`<button class="b" data-svc="${g.id}" data-tip="${esc(t('svc.choose'))}" aria-haspopup="dialog" aria-label="${esc(t('svc.choose')+': '+g.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL.choose}"/></svg></button>`))}
 /* cores and sockets: the pencil beside the number, and what is saved but only applies after the VM is off */
+/* one click: follow the CPU of a machine, or the host network */
+const cpuOn=g=>!!S.watch?.cpu.includes(g.id),watchTip=on=>t(on?'watch.off':'watch.on');
+const watchBtn=g=>`<button class="hwb" data-w="${g.id}" aria-pressed="${cpuOn(g)}" data-tip="${esc(watchTip(cpuOn(g)))}" aria-label="${esc(`${watchTip(cpuOn(g))}: ${t('host.cpu')}, ${g.name}`)}">${ic(cpuOn(g)?'eye':'eyeoff')}</button>`;
+async function setWatch(x){hideTip();try{S.watch=await post('api/monitoramento',x);past=null;asked=0;if(!view()){chart();guests()}}catch(e){toast(e.message,1)}}
+$('#nwatch').onclick=()=>setWatch({net:!S?.watch?.net});
 const hwBtn=g=>S.can?.cpu&&g.hw&&!g.lock?`<button class="hwb" data-hw="${g.id}" data-tip="${esc(t(g.type=='qemu'?'hw.edit.vm':'hw.edit'))}" aria-haspopup="dialog" aria-label="${esc(t(g.type=='qemu'?'hw.edit.vm':'hw.edit')+': '+g.name)}">${ic('edit')}</button>`:'';
 const hwNext=g=>{const x=g.hw?.next;return x?`<p class="note nx"><b>${esc(t('hw.next',{sockets:nf(x.sockets),cores:nf(x.cores),n:nf(x.sockets*x.cores)}))}</b><br>${esc(t('hw.next.text',{sockets:nf(g.hw.sockets),cores:nf(g.hw.cores)}))}</p>`:''};
 let hw=null;
@@ -700,22 +707,22 @@ function guests(){
     const on=g.status=='running',ext=g.type=='docker',T=g.type=='lxc'?'CT':'VM',id='g'+g.id,open=!shut.has(g.id);seen.add(id);
     let el=document.getElementById(id); if(!el){el=document.createElement('article');el.id=id;grid.append(el)}
     if(grid.children[ix]!==el)grid.insertBefore(el,grid.children[ix]);
-    const cnt=(g.inner?.items||[]).filter(i=>shown(g.id,i.kind)).length,more=shown(g.id,'more'),metaOut=!on||!!g.paused||!!g.lock||g.cpu==null,mp=pc(g.mem,g.maxmem),hot=on&&(g.cpu>=.85||(mp>=85&&!g.memHost)||pc(g.disk??0,g.maxdisk)>=85);
+    const cnt=(g.inner?.items||[]).filter(i=>shown(g.id,i.kind)).length,more=shown(g.id,'more'),metaOut=!on||!!g.paused||!!g.lock||g.cpu==null,mp=pc(g.mem,g.maxmem),hot=on&&(cpuOn(g)&&g.cpu>=.85||(mp>=85&&!g.memHost)||pc(g.disk??0,g.maxdisk)>=85);
     el.className=`card ${sig[id]?'calm':''} ${on?hot?'hot':'':'off'} ${on&&open&&cnt>12?'wide':''}`;
-    const k=JSON.stringify([on,open,!!g.console?.ready,doing.get(g.id),g.hw,S.can,g.conf,g.maxswap,running(g).map(w=>w.id),Array.isArray(g.backups)?[g.backups[0],since(g.backups[1]||0)]:g.backups,g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP,'|',...flip].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
+    const k=JSON.stringify([on,open,!!g.console?.ready,doing.get(g.id),g.hw,S.can,g.conf,g.maxswap,running(g).map(w=>w.id),Array.isArray(g.backups)?[g.backups[0],since(g.backups[1]||0)]:g.backups,g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,cpuOn(g),on&&g.inner,[...busy,'|',...shutP,'|',...flip].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
     if(sig[id]!=k){el.classList.toggle('calm',!!sig[id]);sig[id]=k;
-      const f=document.activeElement,fk=el.contains(f)?(f.dataset.sec?`[data-sec=${f.dataset.sec}]`:f.dataset.cf?`[data-cf=${f.dataset.cf}]`:f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.yml?`[data-yml="${CSS.escape(f.dataset.yml)}"]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.con?'[data-con]':f.dataset.pr?'[data-pr]':f.dataset.hw?'[data-hw]':f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
+      const f=document.activeElement,fk=el.contains(f)?(f.dataset.sec?`[data-sec=${f.dataset.sec}]`:f.dataset.cf?`[data-cf=${f.dataset.cf}]`:f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.yml?`[data-yml="${CSS.escape(f.dataset.yml)}"]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.con?'[data-con]':f.dataset.pr?'[data-pr]':f.dataset.hw?'[data-hw]':f.dataset.w?'[data-w]':f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
       el.innerHTML=`<div class="head"><button class="tog" aria-expanded="${open}" data-tog="${g.id}"><i class="chev"></i><i class="dot ${g.paused?'hold':on?'on':''}"></i><h3>${esc(g.name)}</h3><span class="sub">${ext?esc(t('srv.tag')):`${T} ${g.id}`}</span></button>
         ${ext?`<div class="pwr">${procBtn(g)+conBtn(g)}</div><button class="b" data-srv="${g.id}">${esc(t('theme.edit'))}</button>`:`<div class="pwr">${power(g)}</div>`}</div>`+
-      (!open?on&&g.cpu!=null?`<div class="mini">${barH('mc',t('host.cpu'))}${barH('mr',t('host.ram'))}</div>`:'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'),'',104,hwBtn(g))}${ring('RAM',0,t('host.ram'),'',104,ramBtn(g))}</div>`}${workNote(g)}${hwNext(g)}${ramNext(g)}${metaOut?'<div class="meta" style="margin-top:12px"></div>':''}${moreSec(g,more)}${more?`${g.maxswap?barH('s',t('cf.swap')):''}${barH('d',t('guest.disk'))}${g.volumes?.length?`<div class="vols"><h4>${esc(t('guest.volumes'))} <span>${nf(g.volumes.length,0)}</span></h4>${g.volumes.map(v=>barH('v:'+v.name,v.name)).join('')}</div>`:''}${cfg(g)}${metaOut?'':'<div class="meta" style="margin-top:12px"></div>'}`:''}</div><div>${items(g)}</div></div>`
+      (!open?on&&g.cpu!=null?`<div class="mini">${cpuOn(g)?barH('mc',t('host.cpu')):''}${barH('mr',t('host.ram'))}</div>`:'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'),'',104,hwBtn(g)+watchBtn(g))}${ring('RAM',0,t('host.ram'),'',104,ramBtn(g))}</div>`}${workNote(g)}${hwNext(g)}${ramNext(g)}${metaOut?'<div class="meta" style="margin-top:12px"></div>':''}${moreSec(g,more)}${more?`${g.maxswap?barH('s',t('cf.swap')):''}${barH('d',t('guest.disk'))}${g.volumes?.length?`<div class="vols"><h4>${esc(t('guest.volumes'))} <span>${nf(g.volumes.length,0)}</span></h4>${g.volumes.map(v=>barH('v:'+v.name,v.name)).join('')}</div>`:''}${cfg(g)}${metaOut?'':'<div class="meta" style="margin-top:12px"></div>'}`:''}</div><div>${items(g)}</div></div>`
         :`<div class="body"><div>${workNote(g)}<div class="meta"></div>${g.conf?moreSec(g,more)+(more?cfg(g):''):''}</div></div>`);
       if(el.classList.contains('calm')){const a=el.querySelectorAll('.arc,.fill');a.forEach(x=>x.classList.add('new'));setTimeout(()=>a.forEach(x=>x.classList.remove('new')),400)}
       // sem preventScroll, a página pula até o último botão clicado sempre que o cartão é refeito
       if(fk)el.querySelector(fk)?.focus({preventScroll:true})}
-    if(!open&&on&&g.cpu!=null){setB(el,'mc',g.cpu,1);el.querySelector('[data-b=mc] .row span:last-child').textContent=pct(g.cpu*100,g.cpu<.1?1:0);setB(el,'mr',g.mem,g.maxmem);el.querySelector('[data-b=mr]').classList.toggle('soft',!!g.memHost)}
+    if(!open&&on&&g.cpu!=null){if(cpuOn(g)){setB(el,'mc',g.cpu,1);el.querySelector('[data-b=mc] .row span:last-child').textContent=pct(g.cpu*100,g.cpu<.1?1:0)}setB(el,'mr',g.mem,g.maxmem);el.querySelector('[data-b=mr]').classList.toggle('soft',!!g.memHost)}
     const sm=el.querySelector('[data-sec=more]>span');if(sm){const d=g.disk!=null&&g.maxdisk?pc(g.disk,g.maxdisk):null,x=on&&!more&&d!=null?`${t('guest.disk')} ${pct(d)}`:'';if(sm.textContent!=x)sm.textContent=x;sm.closest('.sec').classList.toggle('warn',!!x&&d>=85)}
     if(open){const m=el.querySelector('.meta'),lk=g.lock&&g.lock!='suspended'?[t('guest.lock',{lock:g.lock})]:[];
-      if(on){if(g.cpu!=null){setG(el,'CPU',g.cpu*100,pct(g.cpu*100,g.cpu<.1?1:0),t('guest.vcpu',{n:g.cpus}));setG(el,'RAM',mp,pct(mp),t('size.of',{used:size(g.mem),total:size(g.maxmem)}),g.memHost?'var(--dim)':undefined)}if(more&&g.maxswap)setB(el,'s',g.swap,g.maxswap);setB(el,'d',g.disk,g.maxdisk);for(const v of g.volumes||[])setB(el,'v:'+v.name,v.total-v.free,v.total,v.free)}
+      if(on){if(g.cpu!=null){cpuOn(g)?setG(el,'CPU',g.cpu*100,pct(g.cpu*100,g.cpu<.1?1:0),t('guest.vcpu',{n:g.cpus})):setG(el,'CPU',0,'–',t('watch.short'),'transparent');setG(el,'RAM',mp,pct(mp),t('size.of',{used:size(g.mem),total:size(g.maxmem)}),g.memHost?'var(--dim)':undefined)}if(more&&g.maxswap)setB(el,'s',g.swap,g.maxswap);setB(el,'d',g.disk,g.maxdisk);for(const v of g.volumes||[])setB(el,'v:'+v.name,v.total-v.free,v.total,v.free)}
       const mh=(ext?[...(on?[g.uptime?t('guest.up',{time:up(g.uptime)}):'',g.os]:[g.error?errText(g.error):t('top.connecting')]),g.ip,g.via?t('srv.through',{guest:where(g.via,S.guests.find(x=>x.id==g.via)?.name)}):'',...(on&&g.cpu==null?[t('guest.vcpu',{n:g.cpus}),t('guest.ram',{size:size(g.maxmem)})]:[])]:[g.paused?t(g.canResume?'guest.paused':'guest.halted',{state:g.paused}):on?t('guest.up',{time:up(g.uptime)}):g.lock=='suspended'?t('guest.hibernated'):t('guest.stopped'),g.conf?.nets.some(n=>n.ip?.includes('/'))?'':g.ip,...(on&&g.maxswap===0?[t('cf.noswap')]:[]),...(on?[]:[{x:t('guest.vcpu',{n:g.cpus}),b:hwBtn(g)},{x:t('guest.ram',{size:size(g.maxmem)}),b:ramBtn(g)},t('guest.disksize',{size:size(g.maxdisk)})]),...(g.memHost?[t('guest.memhost')]:[]),...lk]).filter(Boolean).map(x=>`<span>${esc(x.x??x)}${x.b||''}</span>`).join('');if(m&&m.was!=mh){m.was=mh;m.innerHTML=mh}}
   });
   [...grid.children].forEach(e=>{if(!seen.has(e.id)){e.remove();delete sig[e.id]}});layout()}
@@ -765,6 +772,7 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   if(b.dataset.con)return useConsole(b.dataset.con,b)
   if(b.dataset.pr)return openProcs(b.dataset.pr);
   if(b.dataset.prs)return openProcs(null,b.dataset.prs);
+  if(b.dataset.w)return setWatch({cpu:+b.dataset.w,on:b.getAttribute('aria-pressed')!='true'});
   if(b.dataset.hw)return openHw(+b.dataset.hw);
   if(b.dataset.cf)return openCf(+b.dataset.id,b.dataset.cf);
   if(b.classList.contains('grip'))return;
@@ -1156,7 +1164,7 @@ const PACK='painel-proxmox',PACK1='painel-proxmox-temas',same=(a,b)=>['name','gl
 const names=l=>new Intl.ListFormat(I.lang).format(l);
 async function settings(){const r=await fetch('api/ajustes',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));return j}
 $('#tdown').onclick=async()=>{try{const s=await settings(),d=new Date(),day=[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:PACK,version:2,date:d.toISOString(),current:prefs(),themes:s.themes,services:s.services,stacks:s.stacks,servers:s.servers,consoles:s.consoles,pace:s.pace},null,1)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:PACK,version:2,date:d.toISOString(),current:prefs(),themes:s.themes,services:s.services,stacks:s.stacks,servers:s.servers,consoles:s.consoles,pace:s.pace,watch:s.watch},null,1)],{type:'application/json'}));
   a.download=`dashboard-settings-${day}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}catch(x){toast(x.message,1)}};
 $('#tup').onclick=()=>$('#tfile').click();
 $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -1168,7 +1176,7 @@ $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
     const cs=(v2&&p.stacks||[]).filter(x=>now.stacks.some(m=>m.id==x?.id&&JSON.stringify(m)!=JSON.stringify(x))).map(x=>x.name);if(cs.length)w.push(t('set.warn.stacks',{names:names(cs)}));
     if(sv){const df=[...new Set([...Object.keys(sv),...Object.keys(now.services)])].filter(k=>JSON.stringify(sv[k])!=JSON.stringify(now.services[k]));if(df.length)w.push(t('set.warn.services',{names:names(df.map(k=>{const g=S.guests.find(g=>g.id==k);return where(+k,g?.name)}))}))}
     if(!await ask(t('set.ask'),t(v2?'set.ask.text':'set.ask.old',{n:nf(p.themes.length,0)}),w.join(' '),t('set.restore')))return;
-    await post('api/ajustes',{themes:p.themes,...(sv?{services:sv,stacks:p.stacks||[],servers:p.servers||[],consoles:p.consoles||[],pace:p.pace??null}:{})});
+    await post('api/ajustes',{themes:p.themes,...(sv?{services:sv,stacks:p.stacks||[],servers:p.servers||[],consoles:p.consoles||[],pace:p.pace??null,watch:p.watch??null}:{})});
     await loadThemes();
     if(typeof cur.login=='string'&&cur.login)localStorage.setItem('login',cur.login);
     await usePrefs(cur);

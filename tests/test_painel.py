@@ -537,6 +537,16 @@ class Read(Base):
             p.agent_inside(2)
             e.assert_not_called()
 
+    def test_monitoring_switches(self):
+        with mock.patch.object(p, "watch", {"cpu": [], "net": True}), tempfile.TemporaryDirectory() as d, mock.patch.object(p, "WATCH_FILE", Path(d, "m.json")):
+            self.assertEqual(p.set_watch({"cpu": 108, "on": True}), {"cpu": [108], "net": True})
+            self.assertEqual(p.set_watch({"cpu": 108, "on": True})["cpu"], [108])
+            self.assertEqual(p.set_watch({"net": False}), {"cpu": [108], "net": False})
+            self.assertEqual(json.loads(p.WATCH_FILE.read_text()), {"cpu": [108], "net": False})
+            self.assertEqual(p.set_watch({"cpu": 108, "on": False})["cpu"], [])
+            for bad in ({}, {"cpu": "108", "on": True}, {"cpu": True, "on": True}, {"cpu": 108}, {"cpu": -1, "on": True}, {"net": 1}):
+                self.refused("invalid", p.set_watch, bad)
+
     def test_default_memory(self):
         self.assertEqual(p.details("lxc", 1, True)["ram"], {"memory": 512, "swap": 512, "next": None})
 
