@@ -28,7 +28,7 @@ h2 small{font:400 12.5px var(--bf);letter-spacing:0;color:var(--dim);margin-left
 
 .host{display:grid;gap:16px;grid-template-columns:minmax(330px,1.25fr) minmax(330px,1.5fr) minmax(270px,1fr)}
 .lbl{color:var(--dim);font-size:12.5px}
-.gauges{display:flex;justify-content:space-around;gap:8px;flex-wrap:wrap}#sgrid .gauges{margin:10px 0 12px}
+.gauges{display:flex;justify-content:space-around;gap:8px;flex-wrap:wrap}
 .g{text-align:center;min-width:0}
 .g svg{display:block;margin:auto;overflow:visible}
 .g .arc{transition:stroke-dashoffset .8s ease,stroke .4s}
@@ -48,7 +48,7 @@ h2 small{font:400 12.5px var(--bf);letter-spacing:0;color:var(--dim);margin-left
 /* o degradê ocupa a barra inteira; só se recorta a parte usada */
 .fill{height:100%;border-radius:6px;background:linear-gradient(90deg,var(--cyan) 0 12%,var(--violet) 60%,var(--mag) 95%);transition:clip-path .8s ease}
 /* cartão refeito: anéis e barras já nascem no valor, sem reanimar */
-.calm .new,#sgrid .new{transition:none!important}
+.calm .new{transition:none!important}
 .chart{position:relative;height:178px;margin-top:8px;touch-action:pan-y}
 .chart svg{width:100%;height:100%;display:block}
 .nh{display:flex;align-items:center;justify-content:space-between;gap:10px}.nh .lbl{min-width:0}.nh select{flex:none;font-size:13px;min-height:36px}@media(max-width:640px){.nh select{min-height:42px;font-size:16px}}
@@ -891,24 +891,14 @@ function head(){const v=view(),n=S.node;
 onhashchange=()=>{if(S){draw();scrollTo(0,0)}};
 $('#tabs').onclick=e=>{const b=e.target.closest('.tb');if(b)location.hash=b.dataset.view};
 function stacksView(){if(moving)return;$('#sgrid').classList.add('canmove');
-  const sg=JSON.stringify([S.stacks,S.stacks.map(stackProcs),S.stacks.map(s=>!!stackSum(s)),[...busy],I.lang,order.stacks,[...flip].filter(x=>x.endsWith('/stack'))]);if(sg==stackSig)return stackUse();const again=!!stackSig;stackSig=sg;
+  const sg=JSON.stringify([S.stacks,S.stacks.map(stackProcs),[...busy],I.lang,order.stacks,[...flip].filter(x=>x.endsWith('/stack'))]);if(sg==stackSig)return;stackSig=sg;
   const f=document.activeElement,fg=f?.matches?.('#sgrid .grip')&&f.closest('[data-key]').dataset.key,fk=$('#sgrid').contains(f)&&!fg?[f.dataset.s,f.dataset.sid,f.dataset.c,f.dataset.n,f.dataset.id,f.dataset.log,f.dataset.yml,f.dataset.sec,f.dataset.prs].join():null;
   $('#sgrid').innerHTML=(order.stacks=='name'?[...S.stacks].sort(byName):S.stacks).map(s=>{const on=s.items.filter(i=>i.on).length,n=s.items.length,j=s.job,r=j?.running,open=shown(s.id,'stack');
     return`<article class="card ${on?'':'off'}" data-key="${s.id}"><div class="head"><button class="b fold" aria-expanded="${open}" data-sec="stack" data-id="${s.id}" aria-label="${esc(s.name)}"><i class="chev"></i></button><i class="dot ${!n||!on?'':on==n?'on':'bad'}"></i><div class="snt"><h3 class="sn" title="${esc(s.name)}">${esc(s.name)}</h3><div class="sub">${esc(t('stack.count',{on:nf(on,0),n:nf(n,0)}))}</div></div><div class="pwr">${stackProcs(s)?`<button class="b" data-prs="${s.id}" data-tip="${esc(t('proc.open'))}" aria-haspopup="dialog" aria-label="${esc(t('proc.open')+': '+s.name)}">${ic('procs')}</button>`:''}${[['start',n&&on<n,'stack.start'],['stop',on,'stack.stop'],['edit',1,'stack.edit']].filter(x=>x[1]).map(([a,,k])=>`<button class="b" data-s="${a}" data-sid="${s.id}" data-tip="${esc(t('tip.'+k))}" aria-label="${esc(t(k)+': '+s.name)}" ${r?'disabled':''}>${ic(a)}</button>`).join('')}${S.stacks.length>1?grip(s.name,'tip.drag.stack'):''}</div></div>
     ${r?`<p class="note" role="status">${esc(t(j.action=='start'?'stack.starting':'stack.stopping',{done:nf(j.done,0),n:nf(j.total,0)}))}</p>`:''}${j&&!r?j.errors.map(x=>`<p class="note err">${esc(x.name+': '+errText(x))}</p>`).join(''):''}
-    ${!stackSum(s)?'':open?`<div class="gauges">${ring('CPU',0,t('host.cpu'),'')}${ring('RAM',0,t('host.ram'),'')}</div><p class="note blind" hidden></p>`:`<div class="mini">${barH('mc',t('host.cpu'))}${barH('mr',t('host.ram'))}</div>`}
     ${!open?'':n?`<div class="items">${s.items.map(i=>itemRow(i.vmid,i,where(i.vmid,i.guest))).join('')}</div>`:`<p class="note">${esc(t('stack.none'))}</p>`}</article>`}).join('')||`<p class="note">${esc(t('stack.empty'))}</p>`;
   if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log,b.dataset.yml,b.dataset.sec,b.dataset.prs].join()==fk)?.focus({preventScroll:true});
-  if(fg)$(`#sgrid [data-key="${fg}"] .grip`)?.focus({preventScroll:true});
-  if(again){const a=$('#sgrid').querySelectorAll('.arc,.fill');a.forEach(x=>x.classList.add('new'));setTimeout(()=>a.forEach(x=>x.classList.remove('new')),400)}
-  stackUse();layout()}
-/* the whole use of the machines a stack lives on, each one counted once; the ones that are off stay out */
-function stackSum(s){const u={cpu:0,cpus:0,mem:0,maxmem:0,blind:[]};for(const v of stackVms(s)){const g=machine(v);if(g?.status!='running')continue;if(g.cpu==null||g.mem==null||!g.cpus||!g.maxmem){u.blind.push(v);continue}
-  u.cpu+=g.cpu*g.cpus;u.cpus+=g.cpus;u.mem+=g.mem;u.maxmem+=g.maxmem}return u.cpus?{...u,cpu:u.cpu/u.cpus}:null}
-function stackUse(){for(const s of S.stacks){const u=stackSum(s),el=u&&$(`#sgrid [data-key="${s.id}"]`);if(!el)continue;const c=u.cpu*100,cx=pct(c,c<10?1:0),mp=pc(u.mem,u.maxmem);
-  setG(el,'CPU',c,cx,t('guest.vcpu',{n:nf(u.cpus,0)}));setG(el,'RAM',mp,pct(mp,mp<10?1:0),t('size.of',{used:size(u.mem),total:size(u.maxmem)}));
-  if(el.querySelector('[data-b=mc]')){setB(el,'mc',u.cpu,1);el.querySelector('[data-b=mc] .row span:last-child').textContent=cx;setB(el,'mr',u.mem,u.maxmem)}
-  const b=el.querySelector('.blind');if(b){b.hidden=!u.blind.length;b.textContent=u.blind.length?t('proc.missing',{names:names(u.blind.map(v=>machine(v)?.name||String(v)))}):''}}}
+  if(fg)$(`#sgrid [data-key="${fg}"] .grip`)?.focus({preventScroll:true});layout()}
 /* dragging starts from what is on screen, so an alphabetical view turns into the user's own order */
 sortable($('#sgrid'),'.head',async k=>{setOrder({...order,stacks:'manual'});S.stacks.sort((a,b)=>k.indexOf(a.id)-k.indexOf(b.id));stackSig='';stacksView();try{await post('api/stacks/ordem',{ids:k})}catch(x){toast(x.message,1);load()}});
 function jobsDone(){for(const id of watching){const s=S.stacks.find(s=>s.id==id);if(s?.job?.running)continue;watching.delete(id);
