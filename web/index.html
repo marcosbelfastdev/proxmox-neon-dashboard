@@ -51,6 +51,7 @@ h2 small{font:400 12.5px var(--bf);letter-spacing:0;color:var(--dim);margin-left
 .calm .new{transition:none!important}
 .chart{position:relative;height:178px;margin-top:8px;touch-action:pan-y}
 .chart svg{width:100%;height:100%;display:block}
+.nh{display:flex;align-items:center;justify-content:space-between;gap:10px}.nh .lbl{min-width:0}.nh select{flex:none;font-size:13px;min-height:36px}@media(max-width:640px){.nh select{min-height:42px;font-size:16px}}
 .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--dim)}
 .key i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:7px;vertical-align:middle}
 .key b{color:var(--ink);font-weight:700}
@@ -236,7 +237,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   <section class="host" aria-label="Host">
     <div class="card"><div class="hh"><h3 id="hn"></h3><div class="pwr" id="hc"></div></div><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
       <div class="lbl rs" data-t="host.reserved"></div><div id="rs"></div><p class="note" id="rn"></p></div>
-    <div class="card"><div class="lbl" data-t="host.network"></div>
+    <div class="card"><div class="nh"><div class="lbl" data-t="host.network"></div><select id="nspan"></select></div>
       <div class="chart" id="chart"></div><div class="key" id="key"></div></div>
     <div class="card"><div class="lbl" data-t="host.storage"></div><div id="st"></div></div>
   </section>
@@ -408,27 +409,39 @@ function host(){
   $('#count').textContent=t('guests.count',{on,off:S.guests.length-on})}
 
 let hover=null;
+/* period of the network chart, in minutes: up to ten it is the live reading, beyond that the history Proxmox keeps */
+const SPANS=[5,10,30,60,360,720,1440,10080,43200],LIVE=10,spanName=m=>m<60?unit(m,'minute'):m<=1440?unit(m/60,'hour'):unit(m/1440,'day');
+let netSpan=+localStorage.getItem('rede'),past=null,asked=0;if(!SPANS.includes(netSpan))netSpan=10;
+function spanList(){$('#nspan').innerHTML=SPANS.map(m=>`<option value="${m}">${esc(spanName(m))}</option>`).join('');$('#nspan').value=netSpan;$('#nspan').setAttribute('aria-label',t('host.span'))}
+function setSpan(m){if(!SPANS.includes(m))return;netSpan=m;past=null;asked=0;localStorage.setItem('rede',m);$('#nspan').value=m}
+$('#nspan').onchange=()=>{setSpan(+$('#nspan').value);hover=null;if(S)chart()};
+async function loadPast(){const m=netSpan;asked=Date.now();let r;try{const q=await fetch('api/rede/'+m,{cache:'no-store'});if(!q.ok)throw 0;r=await q.json()}catch{r=null}
+  if(m!=netSpan)return;if(r)past={...r,m};else if(!past)past={m,step:60,points:[],err:1};if(S&&!view())chart()}
 function chart(){
-  const el=$('#chart'),d=S.net,W=el.clientWidth,H=el.clientHeight; if(d.length<2){el.innerHTML=`<p class="note">${esc(t('host.collecting'))}</p>`;return}
-  const L=62,B=20,T=8,t1=d.at(-1)[0],t0=t1-600,v=d.filter(p=>p[0]>=t0);
+  const el=$('#chart'),live=netSpan<=LIVE,W=el.clientWidth,H=el.clientHeight;if(!live&&Date.now()-asked>3e4)loadPast();
+  const l=S.net.at(-1),d=live?S.net:past?.points||[],secs=netSpan*60,far=live?90:(past?.step||60)*2.5;
+  $('#key').innerHTML=l?`<span><i style="background:var(--cyan)"></i>${esc(t('host.in'))} <b>${size(l[1])}/s</b></span><span><i style="background:var(--violet)"></i>${esc(t('host.out'))} <b>${size(l[2])}/s</b></span>`:'';
+  if(d.length<2){el.innerHTML=`<p class="note">${esc(t(live?'host.collecting':past?.err?'host.nohistory':past?'host.collecting':'top.connecting'))}</p>`;return}
+  const B=20,T=8,t1=live?d.at(-1)[0]:Math.max(S.now,d.at(-1)[0]),t0=t1-secs,v=d.filter(p=>p[0]>=t0);if(!v.length)return;
+  const runs=v.reduce((a,p,k)=>(k&&p[0]-v[k-1][0]<=far?a.at(-1).push(p):a.push([p]),a),[]);   /* a stretch without readings stays empty */
   /* the highest point on screen sets the scale on every reading, so it always reaches near the top; the lines stay on round values */
-  const raw=Math.max(1024,...v.map(p=>Math.max(p[1],p[2]))),max=raw*1.05,steps=[0,1,2,3,4].flatMap(e=>[1,2,5,10,20,50,100,200,500].map(m=>m*1024**e)),step=steps.find(s=>s*4>raw),marks=[0,1,2,3].filter(k=>step*k<=max);
-  const x=s=>L+(s-t0)/600*(W-L-6),y=b=>T+(1-b/max)*(H-T-B);
-  const line=i=>v.map((p,k)=>(k?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[i]).toFixed(1)).join('');
-  const area=i=>`${line(i)}L${x(t1)} ${y(0)}L${x(v[0][0])} ${y(0)}Z`;
+  const raw=Math.max(1024,...v.map(p=>Math.max(p[1],p[2]))),max=raw*1.05,steps=[0,1,2,3,4].flatMap(e=>[1,2,5,10,20,50,100,200,500].map(m=>m*1024**e)),step=steps.find(s=>s*4>raw),marks=[0,1,2,3].filter(k=>step*k<=max),L=Math.max(62,...marks.map(k=>k?(size(step*k)+'/s').length*6.8+10:0));   /* room for the longest label */
+  const x=s=>L+(s-t0)/secs*(W-L-6),y=b=>T+(1-b/max)*(H-T-B);
+  const trace=(r,i)=>r.map((p,k)=>(k?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[i]).toFixed(1)).join(''),line=i=>runs.map(r=>trace(r,i)).join('');
+  const area=i=>runs.map(r=>`${trace(r,i)}L${x(r.at(-1)[0]).toFixed(1)} ${y(0)}L${x(r[0][0]).toFixed(1)} ${y(0)}Z`).join('');
+  const when=(s,o)=>new Intl.DateTimeFormat(I.lang,o).format(s*1000),hm={hour:'2-digit',minute:'2-digit'},dm={day:'numeric',month:'short'},mark=m=>!m?t('host.now'):netSpan>1440?when(t1-m*60,dm):netSpan>=360?when(t1-m*60,hm):ago(m,'minute','short');
   const c=['','var(--cyan)','var(--violet)'];
   el.innerHTML=`<svg role="img" aria-label="${esc(t('host.traffic'))}"><defs>${[1,2].map(i=>`<linearGradient id="a${i}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${c[i]}" stop-opacity=".4"/><stop offset="1" stop-color="${c[i]}" stop-opacity="0"/></linearGradient>`).join('')}</defs>
   ${marks.map(k=>`<line x1="${L}" x2="${W-6}" y1="${y(step*k)}" y2="${y(step*k)}" stroke="var(--rule)"/><text x="${L-8}" y="${y(step*k)+4}" text-anchor="end" font-size="11" fill="var(--dim)">${k?size(step*k)+'/s':'0'}</text>`).join('')}
-  ${[10,5,0].map(m=>`<text x="${x(t1-m*60)}" y="${H-3}" font-size="11" fill="var(--dim)" text-anchor="${m==10?'start':m?'middle':'end'}">${m?ago(m,'minute','short'):t('host.now')}</text>`).join('')}
+  ${[netSpan,netSpan/2,0].map(m=>`<text x="${x(t1-m*60)}" y="${H-3}" font-size="11" fill="var(--dim)" text-anchor="${m==netSpan?'start':m?'middle':'end'}">${esc(mark(m))}</text>`).join('')}
   ${[2,1].map(i=>`<path d="${area(i)}" fill="url(#a${i})"/><path d="${line(i)}" fill="none" stroke="${c[i]}" stroke-width="2" stroke-linejoin="round" style="filter:drop-shadow(0 0 calc(5px*var(--glow)) ${c[i]})"/>`).join('')}
   <line id="cx" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
   const show=()=>{const tip=el.querySelector('.tip'),cx=el.querySelector('#cx');if(hover==null){tip.hidden=true;cx.setAttribute('visibility','hidden');return}
     const p=v.reduce((a,b)=>Math.abs(x(b[0])-hover)<Math.abs(x(a[0])-hover)?b:a),X=x(p[0]);
     cx.setAttribute('x1',X);cx.setAttribute('x2',X);cx.setAttribute('visibility','visible');tip.hidden=false;
-    tip.innerHTML=`${clock(p[0])}<br>${esc(t('host.in'))} ${size(p[1])}/s<br>${esc(t('host.out'))} ${size(p[2])}/s`;
+    tip.innerHTML=`${esc(live?clock(p[0]):when(p[0],netSpan>720?{...dm,...hm}:hm))}<br>${esc(t('host.in'))} ${size(p[1])}/s<br>${esc(t('host.out'))} ${size(p[2])}/s`;
     tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,X>W/2?X-tip.offsetWidth-10:X+10))+'px'};
-  el.onpointermove=e=>{hover=e.clientX-el.getBoundingClientRect().left;show()};el.onpointerleave=()=>{hover=null;show()};show();
-  const l=d.at(-1);$('#key').innerHTML=`<span><i style="background:${c[1]}"></i>${esc(t('host.in'))} <b>${size(l[1])}/s</b></span><span><i style="background:${c[2]}"></i>${esc(t('host.out'))} <b>${size(l[2])}/s</b></span>`}
+  el.onpointermove=e=>{hover=e.clientX-el.getBoundingClientRect().left;show()};el.onpointerleave=()=>{hover=null;show()};show()}
 
 function svcStatus(i){
   const s=i.st=='raw'?i.status:t('svc.'+i.st,i.n?{time:unit(i.n,i.unit),ago:ago(i.n,i.unit)}:{});
@@ -708,7 +721,7 @@ async function load(){let got=false;
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
   }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
 function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(v=='stacks')stacksView();else if(v=='boot'){bootView();layout()}else if(v){paceList();accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
-langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
+langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);spanList();S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 // só a CPU do host, uma vez por segundo; se falhar, o load() é quem avisa
 (async function tick(){const at=Date.now();
   if(!document.hidden&&S?.node?.name&&!view())try{const r=await fetch('api/host/cpu',{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(5000)});
@@ -1068,7 +1081,7 @@ $('#tdel').onclick=async()=>{const d=draft;if(!await ask(t('theme.ask',{name:d.n
 
 /* o que é deste navegador também fica no servidor (para o backup); navegador novo começa com o que foi usado por último */
 let adopt=fresh;
-const prefs=()=>({theme:theme.id,backgrounds:Object.fromEntries(Object.entries(backs).sort(([a],[b])=>a<b?-1:1)),language:I.lang,collapsed:[...shut].sort((a,b)=>a-b),projects:[...shutP].sort(),sections:[...flip].sort(),login:localStorage.getItem('login'),order});
+const prefs=()=>({theme:theme.id,network:netSpan,backgrounds:Object.fromEntries(Object.entries(backs).sort(([a],[b])=>a<b?-1:1)),language:I.lang,collapsed:[...shut].sort((a,b)=>a-b),projects:[...shutP].sort(),sections:[...flip].sort(),login:localStorage.getItem('login'),order});
 async function usePrefs(p){
   if(p.backgrounds&&typeof p.backgrounds=='object'){setBacks(p.backgrounds);applyTheme(theme)}
   const th=all().find(x=>x.id==p.theme);if(th){rememberTheme(th);list();repaint()}
@@ -1076,6 +1089,7 @@ async function usePrefs(p){
   if(Array.isArray(p.projects)){shutP.clear();p.projects.filter(x=>typeof x=='string').forEach(x=>shutP.add(x));localStorage.setItem('projetos',JSON.stringify([...shutP]))}
   if(Array.isArray(p.sections)){flip.clear();p.sections.filter(x=>typeof x=='string').forEach(x=>flip.add(x));localStorage.setItem('secoes',JSON.stringify([...flip]))}
   if(okOrder(p.order))setOrder(p.order);
+  if(SPANS.includes(p.network)&&p.network!=netSpan){setSpan(p.network);if(S&&!view())chart()}
   const L=$('#lang');if(p.language!=I.lang&&[...L.options].some(o=>o.value==p.language)){L.value=p.language;await L.onchange()}}
 async function syncPrefs(){if(!S||draft)return;try{
   if(adopt){const r=await fetch('api/preferencias',{cache:'no-store'});if(!r.ok)return;const p=await r.json();await loadThemes();

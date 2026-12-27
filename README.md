@@ -71,7 +71,7 @@ Edit `/etc/painel-pve.env` and run `systemctl restart painel-pve`.
 | `PVE_NODE` | host name | Node name in Proxmox |
 | `PVE_NAME` | same as `PVE_NODE` | Name in the certificate of the Proxmox API |
 | `TLS_CERT`, `TLS_KEY` | the Proxmox certificate | Certificate for the dashboard |
-| `NIC` | default route | Network interface in the chart |
+| `NIC` | default route | Network interface in the chart, up to 10 minutes; longer periods come from Proxmox and add up all physical interfaces |
 | `OPENID_PATH` | `/openid` | OpenID return path. Allow `https://HOST:PORT/openid` in your provider |
 | `FRAME_ANCESTORS` | none | Sites that can embed the dashboard, separated by spaces |
 | `IP_TAG_PREFIX` | none | If you tag guests with the end of their IP (`1.20`), the beginning (`192.168.`) |

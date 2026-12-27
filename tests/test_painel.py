@@ -812,6 +812,43 @@ inspect) f=$3; shift 3; case "$f" in *Running*) grep -qx "$1" run && echo true |
             self.refused("when", p.restart_host, "ana", 5, True)
 
 
+class NetworkChart(unittest.TestCase):
+    """The network chart beyond ten minutes: what Proxmox recorded, averaged into at most 240 points."""
+    def test_points(self):
+        rows = [{"time": t, "netin": 100, "netout": 50} for t in range(0, 86400, 60)] + [{"time": 86400}]
+        r = p.net_points(rows, 1440, 86400)
+        self.assertEqual((r["step"], len(r["points"]), r["points"][5][1:]), (360, 240, [100, 50]))
+        self.assertEqual(p.net_points(rows, 30, 86400)["step"], 60)
+        self.assertTrue(all(q[0] >= 86400 - 1800 for q in p.net_points(rows, 30, 86400)["points"]))
+        self.assertEqual(p.net_points([], 60, 86400)["points"], [])
+
+    def test_hole_stays_a_hole(self):
+        rows = [{"time": t, "netin": 1, "netout": 1} for t in range(0, 3600, 60) if not 600 <= t < 1800]
+        times = [q[0] for q in p.net_points(rows, 60, 3600)["points"]]
+        self.assertEqual(max(b - a for a, b in zip(times, times[1:])), 1260)
+
+    def test_asks_proxmox_once(self):
+        p.net_cache.clear()
+        with mock.patch.object(p, "pve", return_value=[]) as m:
+            p.net_history(10080), p.net_history(10080)
+        self.assertEqual(m.call_count, 1)
+        self.assertIn("timeframe=week", m.call_args[0][1])
+
+    def test_same_periods_in_the_page(self):
+        js = (Path(p.__file__).parent / "web/index.html").read_text()
+        self.assertEqual([*p.SPANS], json.loads(js.split("SPANS=")[1].split("]")[0] + "]"))
+        self.assertEqual(max(k for k, v in p.SPANS.items() if not v), int(js.split("LIVE=")[1].split(",")[0]))
+
+    def test_kept_with_the_preferences(self):
+        d = {"theme": "nord", "language": "en-US", "collapsed": [], "login": None}
+        p.save_prefs("rui@pam", {**d, "network": 1440})
+        p.save_prefs("rui@pam", d)
+        self.assertEqual(p.read_prefs()["rui@pam"]["network"], 1440)
+        for bad in (7, "60", True, None):
+            with self.assertRaises(p.Refuse):
+                p.save_prefs("rui@pam", {**d, "network": bad})
+
+
 class Backgrounds(unittest.TestCase):
     """Each theme can wear another background; the choice travels with the person's preferences."""
     def save(self, **more):

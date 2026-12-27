@@ -11,7 +11,7 @@
  "alert.stale": "O Proxmox não respondeu à última leitura. Os números podem estar desatualizados.",
  "alert.offline": "Não foi possível contactar o painel no servidor. A tentar novamente…",
  "alert.page": "Algo nesta página não pôde ser mostrado: {detail}. Os dados continuam a ser atualizados.",
- "host.network": "Rede do anfitrião, últimos 10 minutos",
+ "host.network": "Rede do anfitrião",
  "host.traffic": "Tráfego de rede do anfitrião",
  "host.collecting": "A recolher as primeiras medições…",
  "host.uptime": "Ligado há",

@@ -314,6 +314,29 @@ def nic_bytes():
     return None
 
 
+# Períodos do gráfico de rede, em minutos. Até LIVE_SPAN a página usa a leitura ao vivo (history); acima, o histórico que o próprio Proxmox grava.
+SPANS = {5: None, 10: None, 30: "hour", 60: "hour", 360: "day", 720: "day", 1440: "day", 10080: "week", 43200: "month"}
+net_cache = {}   # minutos -> (quando, resposta)
+
+
+def net_points(rows, minutes, now, most=240):
+    """[hora, entrada, saída] em bytes por segundo, com a média de cada trecho; trechos sem medição ficam de fora."""
+    rows = [(r["time"], r["netin"], r["netout"]) for r in rows if r.get("netin") is not None and r.get("netout") is not None and now - minutes * 60 <= r["time"] <= now]
+    gaps = [b[0] - a[0] for a, b in zip(rows, rows[1:])]
+    step = max(min(gaps, default=60), -(-minutes * 60 // most))
+    parts = {}
+    for r in rows:
+        parts.setdefault(int(r[0] // step), []).append(r)
+    return {"step": step, "points": [[round(sum(c) / len(c)) for c in zip(*p)] for _, p in sorted(parts.items())]}
+
+
+def net_history(minutes):
+    now, old = time.time(), net_cache.get(minutes)
+    if not old or now - old[0] > 25:
+        old = net_cache[minutes] = (now, net_points(pve("GET", f"/nodes/{NODE}/rrddata?timeframe={SPANS[minutes]}&cf=AVERAGE"), minutes, now))
+    return old[1]
+
+
 def cpu_ticks():
     """(total, ocioso) do host em /proc/stat; o tempo das máquinas virtuais já está dentro de "user"."""
     f = [int(x) for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
@@ -813,6 +836,7 @@ def save_prefs(user, d):
     projects = d.get("projects", read_prefs().get(user, {}).get("projects", []))   # grupos do Compose recolhidos: "108/nome"
     sections = d.get("sections", read_prefs().get(user, {}).get("sections", []))   # seções fora do padrão: "108/more", "<stack>/stack"
     backs = d.get("backgrounds", read_prefs().get(user, {}).get("backgrounds", {}))   # tema -> fundo escolhido
+    span = d.get("network", read_prefs().get(user, {}).get("network", 10))   # período do gráfico de rede, em minutos
     order = d.get("order") or {"group": "none", "sort": "id", "running": True}
     if not (isinstance(order, dict) and order.get("group") in ("none", "ct", "vm", "docker") and order.get("sort") in ("id", "name")
             and type(order.get("running")) is bool and order.get("stacks", "manual") in ("manual", "name")):
@@ -823,12 +847,12 @@ def save_prefs(user, d):
             and all(isinstance(v, str) and re.fullmatch(r"[1-9]\d{0,9}/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", v) for v in projects)
             and isinstance(sections, list) and len(sections) <= 1000
             and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}/(more|docker|service|loose|stack)", v) for v in sections)
-            and isinstance(backs, dict) and len(backs) <= 200
+            and type(span) is int and span in SPANS and isinstance(backs, dict) and len(backs) <= 200
             and all(re.fullmatch(r"[a-z0-9-]{1,40}", k) and isinstance(b, dict) and set(b) == {"color", "pattern"} and isinstance(b["color"], str)
                     and (b["color"] in BACKS or re.fullmatch(r"x-[a-z0-9-]{1,30}", b["color"])) and b["pattern"] in PATTERNS for k, b in backs.items())
             and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
         raise Refuse("invalid")
-    new = {"theme": theme, "backgrounds": backs, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "sections": sorted(set(sections)), "login": login,
+    new = {"theme": theme, "backgrounds": backs, "network": span, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "sections": sorted(set(sections)), "login": login,
            "order": {"stacks": "manual", **{k: order[k] for k in ("group", "sort", "running", "stacks") if k in order}}}
     with lock:
         prefs = read_prefs()
@@ -3483,6 +3507,17 @@ class H(BaseHTTPRequestHandler):
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"])} for s in stacks]
             return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "now": time.time()})
+        if re.fullmatch(r"/api/rede/\d{1,5}", path):
+            if not logged:
+                return self.send(401, {"error": "session"})
+            n = int(path.rsplit("/", 1)[1])
+            if not SPANS.get(n):
+                return self.send(404, {"error": "notfound"})
+            try:
+                return self.send(200, net_history(n))
+            except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
+                print("rede:", repr(e), file=sys.stderr, flush=True)
+                return self.send(502, {"error": "unknown"})
         if path == "/api/host/cpu":
             return self.send(200, host_cpu) if logged else self.send(401, {"error": "session"})
         if path == "/saude":
