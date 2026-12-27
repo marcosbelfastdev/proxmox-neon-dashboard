@@ -1176,6 +1176,7 @@ def serve_pace():
 # Dentro do CT ou da VM. O Docker sobe tudo de uma vez; um container parado com `docker stop` ele deixa parado. Então, quando a máquina
 # desliga, a lista do que rodava é anotada e tudo é parado; quando ela liga, a lista sobe um por vez, primeiro quem os outros
 # precisam (depends_on do Compose). Se a máquina cair sem desligar, não há lista e o Docker sobe tudo junto, como sempre.
+# Com `restart: always` o Docker ligaria até os parados; por isso, enquanto a máquina está desligada, eles ficam em `unless-stopped`.
 GUEST_PACE = r"""#!/bin/sh
 # Starts the containers of this machine one at a time after a boot. Installed by Proxmox Neon Dashboard.
 # To stop them one at a time before a shutdown: neon-pace stop. To give up and start them again: neon-pace resume
@@ -1188,26 +1189,36 @@ order() {
     { id[NR] = $1; name[NR] = $2; proj[NR] = $3; deps[NR] = $5; if ($3 != "") at[$3 "|" $4] = NR }
     END { for (i = 1; i <= NR; i++) print depth(i, 0) "|" name[i] "|" id[i] }' | sort -t'|' -k1,1n -k2,2 | cut -d'|' -f3
 }
+# With "restart: always" Docker starts even the stopped ones at boot: until they're back they stay as "unless-stopped"
+hold() {
+  l=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}} {{.Id}}' $(cat $D/list) 2>/dev/null | awk '$1 == "always" { print $2 }')
+  [ -z "$l" ] || { echo "$l" >> $D/always; docker update --restart=unless-stopped $l >/dev/null 2>&1; }
+}
+back() {
+  [ -s $D/always ] || return 0
+  docker update --restart=always $(sort -u $D/always) >/dev/null 2>&1
+  rm -f /var/lib/neon-pace/always
+}
 case "$1" in
   order) shift; order "$@" ;;
-  keep) mkdir -p $D; touch $D/off; cat > $D/list.new; mv $D/list.new $D/list ;;
-  forget) rm -f /var/lib/neon-pace/list ;;
+  keep) mkdir -p $D; touch $D/off; cat > $D/list.new; mv $D/list.new $D/list; hold ;;
+  forget) rm -f /var/lib/neon-pace/list; back ;;
   boot)
     rm -f /var/lib/neon-pace/off /var/lib/neon-pace/stopping
-    [ -s $D/list ] || exit 0
+    [ -s $D/list ] || [ -s $D/always ] || exit 0
     i=0; until docker info >/dev/null 2>&1; do i=$((i+1)); [ $i -lt 90 ] || { echo "Docker did not answer"; exit 1; }; sleep 2; done
     up=$(cat $D/up 2>/dev/null); first=1; bad=
-    for c in $(order $(cat $D/list)); do
+    for c in $(order $(cat $D/list 2>/dev/null)); do
       [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" = true ] && continue
       [ -n "$first" ] || sleep "${up:-0}"
       [ ! -e $D/off ] || exit 0
       first=; docker start "$c" >/dev/null && echo "started $(docker inspect -f '{{.Name}}' "$c")" || bad="$bad $c"
     done
     for c in $bad; do sleep "${up:-0}"; [ ! -e $D/off ] || exit 0; docker start "$c" >/dev/null || echo "did not start: $c"; done
-    rm -f /var/lib/neon-pace/list ;;
+    back; rm -f /var/lib/neon-pace/list ;;
   stop)
     down=$(cat $D/down 2>/dev/null); first=1; touch $D/off $D/stopping
-    { docker ps -q --no-trunc; cat $D/list 2>/dev/null; } | sort -u > $D/list.new; mv $D/list.new $D/list
+    { docker ps -q --no-trunc; cat $D/list 2>/dev/null; } | sort -u > $D/list.new; mv $D/list.new $D/list; hold
     for c in $(order $(cat $D/list) | awk '{ l[NR] = $0 } END { for (i = NR; i; i--) print l[i] }'); do
       [ -n "$first" ] || sleep "${down:-0}"
       [ -e $D/stopping ] || exit 0
@@ -1217,7 +1228,7 @@ case "$1" in
   bye)
     case "$(systemctl is-system-running)" in stopping) ;; *) exit 0 ;; esac
     touch $D/off
-    { docker ps -q --no-trunc; cat $D/list 2>/dev/null; } | sort -u > $D/list.new; mv $D/list.new $D/list
+    { docker ps -q --no-trunc; cat $D/list 2>/dev/null; } | sort -u > $D/list.new; mv $D/list.new $D/list; hold
     l=$(docker ps -q); [ -z "$l" ] || docker stop $l >/dev/null ;;
 esac
 exit 0
@@ -1240,7 +1251,7 @@ WantedBy=multi-user.target
 PACE_SETUP = """command -v docker >/dev/null 2>&1 && [ -d /run/systemd/system ] || { echo NO; exit 0; }
 p=/usr/local/sbin/neon-pace u=/etc/systemd/system/neon-pace.service
 if [ "$1" = - ]; then
-  [ -e $u ] || exit 0; [ ! -s /var/lib/neon-pace/list ] || exit 0
+  [ -e $u ] || exit 0; [ ! -s /var/lib/neon-pace/list ] && [ ! -s /var/lib/neon-pace/always ] || exit 0
   systemctl disable -q --now neon-pace.service; rm -f /usr/local/sbin/neon-pace /etc/systemd/system/neon-pace.service /var/lib/neon-pace/up /var/lib/neon-pace/down /var/lib/neon-pace/off /var/lib/neon-pace/stopping; systemctl daemon-reload; exit
 fi
 set -e; mkdir -p /var/lib/neon-pace; echo "$1" > /var/lib/neon-pace/up; echo "$4" > /var/lib/neon-pace/down
@@ -1314,7 +1325,7 @@ def slow_stop(vmid, action, pid):
             # sem isto os containers parados aqui não voltariam quando a máquina ligar
             sync_pace(vmid, usual(vmid) or x)
             synced.pop(vmid, None)
-            r = run(vmid, "sh", "-c", '{ docker ps -q --no-trunc; cat /var/lib/neon-pace/list 2>/dev/null; } | sort -u | sh /usr/local/sbin/neon-pace keep')
+            r = run(vmid, "sh", "-c", '{ docker ps -q --no-trunc; cat /var/lib/neon-pace/list 2>/dev/null; } | sort -u | sh /usr/local/sbin/neon-pace keep', timeout=60)
             if r.returncode:
                 raise Refuse("pacein", detail=r.stderr.strip()[:200])
         note_slow(vmid, {"action": action, "profile": pid, "time": time.time()})

@@ -817,7 +817,8 @@ class Pace(Base):
             D = Path(d)
             (D / "docker").write_text("""#!/bin/sh
 cd %s; case $1 in info) ;; ps) cat run;; stop) shift; for c; do echo "stop $c" >> log; grep -vx "$c" run > r2; mv r2 run; done;; start) echo "start $2" >> log; [ "$2" != "$(cat broken)" ] && echo $2 >> run;;
-inspect) f=$3; shift 3; case "$f" in *Running*) grep -qx "$1" run && echo true || echo false;; '{{.Name}}') echo /$1;; *) for c; do grep "^$c|" all; done;; esac;; esac
+update) p=${2#*=}; shift 2; echo "$p $*" >> pol; for c; do sed "s/^[a-z-]* $c$/$p $c/" policy > p2; mv p2 policy; done;;
+inspect) f=$3; shift 3; case "$f" in *Policy*) for c; do grep " $c$" policy; done;; *Running*) grep -qx "$1" run && echo true || echo false;; '{{.Name}}') echo /$1;; *) for c; do grep "^$c|" all; done;; esac;; esac
 """ % d)
             (D / "systemctl").write_text("#!/bin/sh\necho stopping\n")
             (D / "sleep").write_text(f"#!/bin/sh\necho sleep $1 >> {d}/log\n")
@@ -826,6 +827,7 @@ inspect) f=$3; shift 3; case "$f" in *Running*) grep -qx "$1" run && echo true |
             (D / "all").write_text("w|/web|app|web|api:service_started:false\na|/api|app|api|db:service_healthy:true,cache:x:y\nd|/db|app|db|\nz|/alone|||\n")
             (D / "run").write_text("w\na\nd\nz\n")
             (D / "broken").write_text("")
+            (D / "policy").write_text("always w\nunless-stopped a\nalways d\nno z\n")
             (D / "neon-pace").write_text(p.GUEST_PACE.replace("/var/lib/neon-pace", d + "/st"))
             (D / "st").mkdir()
             (D / "st/up").write_text("15\n")
@@ -838,10 +840,13 @@ inspect) f=$3; shift 3; case "$f" in *Running*) grep -qx "$1" run && echo true |
             self.assertEqual(go("order", "w", "a", "gone", "d", "z")[0], ["z", "d", "a", "w"])
             self.assertEqual(go("boot")[1], [])           # nothing was noted: nothing to do
             self.assertEqual(sorted(go("bye")[1]), ["stop a", "stop d", "stop w", "stop z"])
+            self.assertEqual((D / "policy").read_text(), "unless-stopped w\nunless-stopped a\nunless-stopped d\nno z\n")   # or Docker would start them by itself
             self.assertEqual(go("boot")[1], ["start z", "sleep 15", "start d", "sleep 15", "start a", "sleep 15", "start w"])
-            self.assertFalse((D / "st/list").exists())
+            self.assertFalse((D / "st/list").exists() or (D / "st/always").exists())
+            self.assertEqual((D / "policy").read_text(), "always w\nunless-stopped a\nalways d\nno z\n")
             self.assertEqual(go("stop")[1], ["stop w", "sleep 8", "stop a", "sleep 8", "stop d", "sleep 8", "stop z"])
             go("bye")                                     # the shutdown after it keeps the list
+            self.assertEqual(sorted((D / "st/always").read_text().split()), ["d", "w"])
             (D / "broken").write_text("d")
             self.assertEqual(go("boot")[1][-2:], ["sleep 15", "start d"])
             self.assertEqual(sorted((D / "run").read_text().split()), ["a", "w", "z"])
@@ -850,6 +855,8 @@ inspect) f=$3; shift 3; case "$f" in *Running*) grep -qx "$1" run && echo true |
             go("stop")
             self.assertEqual(sorted((D / "st/list").read_text().split()), ["a", "d", "w", "z"])
             self.assertTrue((D / "st/stopping").exists())
+            go("forget")
+            self.assertEqual((D / "policy").read_text(), "always w\nunless-stopped a\nalways d\nno z\n")
 
     def test_scripts_can_ask(self):
         import socket
