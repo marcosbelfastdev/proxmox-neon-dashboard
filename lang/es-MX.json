@@ -78,5 +78,11 @@
  "err.bootsome": "Algunas máquinas no se cambiaron: {detail}",
  "err.vanished": "{name} ya no existe y se quitó de la lista.",
  "con.add": "Agregar conexión",
- "pace.add": "Agregar perfil"
+ "pace.add": "Agregar perfil",
+ "sch.addrule": "Agregar hora",
+ "sch.put": "Agregar a un horario",
+ "tip.sch.put": "Agregar todo este stack a un horario",
+ "sch.putall": "Agregar «{name}» a un horario",
+ "sch.taken.ask": "¿Agregar solo los demás?",
+ "sch.taken.yes": "Agregar los demás"
 }

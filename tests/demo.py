@@ -200,9 +200,15 @@ class Demo(p.H):
 
 fill()
 p.inner.update({400: p.vm_inner(VM_BOXES), 101: {"items": [], "custom": False, "error": None}, 108: {"custom": False, "error": None, "items": [
-    {"kind": "docker", "name": n, "st": "running", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")] + [
-    {"kind": "docker", "name": "updater", "st": "exited", "on": False, "bad": False, "group": None, "text": "", "health": ""}] + [
-    {"kind": "service", "name": n, "st": "running", "on": True, "bad": False, "group": None, "text": "", "health": ""} for n in ("ssh", "cron")]}})
+    {"kind": "docker", "name": n, "st": "active", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")] + [
+    {"kind": "docker", "name": "updater", "st": "inactive", "on": False, "bad": False, "group": None, "text": "", "health": ""}] + [
+    {"kind": "service", "name": n, "st": "active", "on": True, "bad": False, "group": None, "text": "", "health": ""} for n in ("ssh", "cron")]}})
+p.SETTINGS.mkdir(parents=True, exist_ok=True)
+MEDIA = [{"vmid": 108, "kind": "docker", "name": n} for n in ("photos", "music", "films")]
+p.stack_action("/api/stacks", {"name": "Media", "items": MEDIA})
+p.stack_action("/api/stacks", {"name": "Everything at home", "items": [*MEDIA, {"vmid": 108, "kind": "docker", "name": "updater"}, {"vmid": 108, "kind": "service", "name": "cron"}]})
+p.stack_action("/api/stacks", {"name": "Off at night", "items": MEDIA[1:], "sched": True, "on": True, "rules": [
+    {"action": "stop", "at": "23:00", "days": [6, 0, 1, 2, 3]}, {"action": "start", "at": "07:00", "days": [0, 1, 2, 3, 4]}, {"action": "start", "at": "09:30", "days": [5, 6]}]})
 p.HEAT_PCT = p.DATA / "max_perf_pct"
 p.DATA.mkdir(parents=True, exist_ok=True)
 p.HEAT_PCT.write_text("60")
@@ -211,4 +217,5 @@ p.heat = p.clean_heat({**p.NO_HEAT, "on": True, "profiles": [{"name": "Gentle", 
 p.heat_now = {**p.COOL, "limit": 60, "by": "Gentle"}
 p.cpu_clock = lambda: {"mhz": 2300 + int(time.time() * 97) % 400, "maxmhz": 4500, "limit": p.heat_now["limit"] if p.heat["on"] else None, "limitBy": p.heat_now["by"]}
 if __name__ == "__main__":
+    p.threading.Thread(target=p.poll_agenda, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", int((sys.argv[1:] or ["8099"])[0])), Demo).serve_forever()

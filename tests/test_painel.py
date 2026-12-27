@@ -1118,5 +1118,132 @@ class Heat(Base):
             self.assertEqual(waits, [(None, "77"), (None, "77"), (5, "90"), (5, "80"), (None, "100")])
 
 
+class Schedules(Base):
+    A, B = {"vmid": 1, "kind": "docker", "name": "web"}, {"vmid": 1, "kind": "service", "name": "cron"}
+    NIGHT = [{"action": "stop", "at": "23:00", "days": [0, 1, 2, 3, 4]}, {"action": "start", "at": "07:00", "days": [4, 0, 0, 1]}]
+
+    def setUp(self):
+        super().setUp()
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.started = []
+        m = mock.patch.multiple(p, STACKS_FILE=Path(d.name, "s.json"), stacks=[], jobs={}, inner={1: {"items": []}}, missing={})
+        m.start()
+        self.addCleanup(m.stop)
+
+    def add(self, name="Night", items=None, **k):
+        return p.stack_action("/api/stacks", {"name": name, "items": [self.A] if items is None else items, "sched": True, "on": True, "rules": self.NIGHT, **k})["id"]
+
+    @staticmethod
+    def at(day, h, m=0, s=0):
+        return p.time.mktime((2024, 1, day, h, m, s, 0, 0, -1))   # January 1, 2024 was a Monday
+
+    def test_saves_and_keeps_the_times(self):
+        i = self.add()
+        self.assertEqual(p.stacks[0]["rules"], [{"action": "start", "at": "07:00", "days": [0, 1, 4]}, self.NIGHT[0]])
+        p.stack_action("/api/stacks", {"id": i, "name": "Night", "items": [self.A, self.B]})   # the menu sends only the items
+        self.assertEqual((len(p.stacks[0]["items"]), len(p.stacks[0]["rules"]), p.stacks[0]["on"], p.stacks[0]["sched"]), (2, 2, True, True))
+        self.assertEqual(json.loads(p.STACKS_FILE.read_text()), p.stacks)
+
+    def test_kind_never_changes(self):
+        i = p.stack_action("/api/stacks", {"name": "plain", "items": [self.A]})["id"]
+        p.stack_action("/api/stacks", {"id": i, "name": "plain", "items": [self.A], "sched": True, "on": True, "rules": self.NIGHT})
+        self.assertEqual(p.stacks, [{"id": i, "name": "plain", "items": [self.A]}])
+
+    def test_an_item_is_in_one_schedule_only(self):
+        first = self.add()
+        p.stack_action("/api/stacks", {"name": "plain", "items": [self.A]})   # ordinary stacks may repeat it
+        with self.assertRaises(p.Refuse) as e:
+            self.add("Other")
+        self.assertEqual(e.exception.out, {"error": "inschedule", "item": "web", "stack": "Night"})
+        other = self.add("Other", [self.B])
+        self.refused("inschedule", p.stack_action, "/api/stacks", {"id": first, "name": "Night", "items": [self.A, self.B]})
+        p.stack_action("/api/stacks/apagar", {"id": other})
+        p.stack_action("/api/stacks", {"id": first, "name": "Night", "items": [self.A, self.B]})
+
+    def test_restoring_a_file_keeps_the_rule(self):
+        self.add()
+        x = {"id": "s-" + "0" * 12, "name": "File", "items": [self.A], "sched": True, "on": True, "rules": []}
+        self.refused("inschedule", p.restore_settings, {"themes": [], "stacks": [x]})
+        self.assertEqual(len(p.stacks), 1)
+
+    def test_bad_times(self):
+        ok = self.NIGHT[0]
+        for r in ({"action": "restart"}, {"at": "24:00"}, {"at": "7:00"}, {"at": "07:00\n"}, {"at": None}, {"days": []}, {"days": [7]}, {"days": [True]}, {"days": "0"}):
+            with self.assertRaises(p.Refuse, msg=r) as e:
+                self.add(rules=[{**ok, **r}])
+            self.assertEqual(e.exception.out["error"], "stack")
+        for k in ({"rules": None}, {"on": 1}, {"sched": 1}, {"rules": [ok] * (p.MAX_RULES + 1)}):
+            with self.assertRaises(p.Refuse, msg=k):
+                self.add(**k)
+        with self.assertRaises(p.Refuse) as e:
+            self.add(rules=[ok, {"action": "start", "at": "23:00", "days": [4, 5]}])
+        self.assertEqual(e.exception.out, {"error": "samehour", "time": "23:00"})
+        self.add(rules=[ok, {"action": "start", "at": "23:00", "days": [5, 6]}])
+
+    def test_next(self):
+        self.add()
+        s = p.stacks[0]
+        self.assertEqual(p.next_rule(s, self.at(1, 6, 59)), {"action": "start", "day": 0, "at": "07:00"})
+        self.assertEqual(p.next_rule(s, self.at(1, 7)), {"action": "stop", "day": 0, "at": "23:00"})
+        self.assertEqual(p.next_rule(s, self.at(5, 23)), {"action": "start", "day": 0, "at": "07:00"})   # Friday night: Monday morning
+        one = {**s, "rules": [{"action": "stop", "at": "23:00", "days": [0]}]}
+        self.assertEqual(p.next_rule(one, self.at(1, 23, 30)), {"action": "stop", "day": 0, "at": "23:00"})
+        self.assertIsNone(p.next_rule({**s, "on": False}, self.at(1, 7)))
+        self.assertIsNone(p.next_rule({**s, "rules": []}, self.at(1, 7)))
+
+    def test_due(self):
+        i = self.add()
+        due = lambda a, b: p.due_rules(p.stacks, a, b)
+        self.assertEqual(due(self.at(1, 22, 59, 5), self.at(1, 22, 59, 50)), {})
+        self.assertEqual(due(self.at(1, 22, 59, 50), self.at(1, 23, 0, 1)), {i: "stop"})
+        self.assertEqual(due(self.at(1, 23, 0, 1), self.at(1, 23, 0, 40)), {})      # once per time
+        self.assertEqual(due(self.at(6, 22), self.at(7, 12)), {})                    # weekend
+        self.assertEqual(due(self.at(1, 22), self.at(1, 23, 50)), {i: "stop"})      # a little late
+        self.assertEqual(due(self.at(1, 22), self.at(2, 6)), {})                     # too late to stop
+        self.assertEqual(due(self.at(1, 22), self.at(2, 9)), {i: "start"})          # only the last one missed
+        self.assertEqual(due(0, self.at(2, 9)), {i: "start"})                        # a very old mark looks back one day only
+        p.stack_action("/api/stacks", {"id": i, "name": "Night", "items": [self.A], "on": False, "rules": self.NIGHT})
+        self.assertEqual(due(self.at(1, 22, 59), self.at(1, 23, 1)), {})
+
+    def tick(self, waiting, last, now):
+        with mock.patch.object(p, "stack_start", lambda i, a, auto=False: self.started.append((i, a, auto))):
+            return p.agenda_tick(waiting, last, now)
+
+    def test_waits_for_the_machines(self):
+        i, w, t = self.add(), {}, self.at(2, 7)
+        with mock.patch.dict(p.state, updated=1), mock.patch.object(p, "inner", {}):
+            last = self.tick(w, t - 60, t)
+            self.tick(w, last, t + 5)
+            self.assertEqual((self.started, list(w)), ([], [i]))
+            p.inner[1] = {"items": []}
+            self.tick(w, t + 5, t + 10)
+            self.assertEqual((self.started, w), ([(i, "start", True)], {}))
+            p.inner.clear()
+            self.tick(w, t - 60, t)
+            self.tick(w, t, t + p.AGENDA_WAIT)   # never answered: tries anyway, and the card shows the error
+            self.assertEqual(len(self.started), 2)
+
+    def test_removed_or_paused_meanwhile(self):
+        i, w, t = self.add(), {}, self.at(2, 7)
+        with mock.patch.dict(p.state, updated=1):
+            self.tick(w, t - 60, t)
+            p.stack_action("/api/stacks/apagar", {"id": i})
+            self.tick(w, t, t + 5)
+        self.assertEqual((self.started, w), ([], {}))
+        self.assertEqual(self.tick(w, t, t - 7200), t - 7200)   # the clock went back
+
+    def test_runs_in_order_and_skips_a_machine_that_is_off(self):
+        ran, off = [], {"vmid": 3, "kind": "docker", "name": "db"}
+        i = self.add(items=[self.A, off, self.B])
+        done = lambda v, *c, **k: ran.append((v, *c)) or subprocess.CompletedProcess(c, 0, "", "")
+        class Now:
+            def __init__(self, target, daemon): self.start = target
+        with mock.patch.multiple(p, run=done, inspect=lambda v: None, gap_of=lambda v, w: 0, remember_stopped=lambda *a, **k: None), mock.patch.object(p.threading, "Thread", Now):
+            p.stack_start(i, "stop", auto=True)
+        self.assertEqual([(r[0], r[-1]) for r in ran], [(1, "cron.service"), (1, "web")])
+        self.assertEqual((p.jobs[i]["done"], p.jobs[i]["errors"], p.jobs[i]["auto"]), (3, [], True))
+
+
 if __name__ == "__main__":
     unittest.main()

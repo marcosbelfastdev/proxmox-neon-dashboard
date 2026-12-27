@@ -302,5 +302,11 @@
  "pace.text": "Os containers fecham e iniciam um de cada vez, com uma pausa entre eles, para não sobrecarregar o processador. A máquina que tem perfis próprios usa os seus; as outras usam os globais.",
  "pace.cancel.text": "Os containers que já fecharam voltam a iniciar, um de cada vez.",
  "node.slow": "Fechar antes um de cada vez, com o perfil predefinido de cada máquina (pelo menos {time})",
- "node.closing": "A fechar os containers, um de cada vez. O host reinicia quando estiverem todos fechados."
+ "node.closing": "A fechar os containers, um de cada vez. O host reinicia quando estiverem todos fechados.",
+ "sch.times.text": "Tudo o que está aqui liga ou desliga a cada hora indicada, nos dias marcados, no fuso horário do servidor.",
+ "sch.delete": "Eliminar agendamento",
+ "sch.deleted": "Agendamento “{name}” eliminado.",
+ "sch.saved": "Agendamento “{name}” guardado.",
+ "sch.addrule": "Adicionar horário",
+ "sch.rmrule": "Remover horário"
 }

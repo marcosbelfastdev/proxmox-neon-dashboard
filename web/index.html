@@ -89,10 +89,12 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .tabs{display:flex;gap:5px;margin-bottom:18px;padding:0 8px;border-bottom:1px solid var(--bline)}
 .tb{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:42px;padding:6px 22px;font:700 13.5px var(--bf);color:var(--dim);white-space:nowrap;border:1px solid var(--soft);border-bottom:0;border-radius:var(--rb) var(--rb) 0 0;background:var(--sunk)}
 .tb:hover{color:var(--ink)}.tb:focus-visible{outline:2px solid var(--ring);outline-offset:-4px}.tb[aria-pressed=true]{color:var(--ink);background:var(--bg);border-color:var(--bline);box-shadow:inset 0 3px 0 var(--ring);margin-bottom:-1px}
-@media(max-width:640px){.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:0}.tb{min-height:44px;padding:6px 4px}.tb:nth-child(-n+2){border-bottom:1px solid var(--soft);border-radius:var(--rb);margin-bottom:0!important}}
+@media(max-width:640px){.tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:0}.tb{min-height:44px;padding:6px 4px;grid-column:span 2;white-space:normal;text-align:center;line-height:1.2;overflow-wrap:anywhere}.tb:nth-child(n+4){grid-column:span 3}.tb:nth-child(-n+3){border-bottom:1px solid var(--soft);border-radius:var(--rb);margin-bottom:0!important}}
 .bar2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:30px 0 12px}
 .bar2 h2{margin:0;flex:1 1 auto}
-.snt{flex:1;min-width:0}.sn{font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.snt{flex:1;min-width:0}.rl{display:grid;gap:4px;margin:2px 0 10px;font-size:13.5px;font-variant-numeric:tabular-nums}.rl div{display:flex;gap:10px;align-items:baseline}.rl b{min-width:72px}.rl span{color:var(--dim);overflow-wrap:anywhere}
+#srl .rr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule)}#srl .rr :is(input,select){margin:0;min-height:42px}#srl .rr>.b{display:grid;place-items:center;width:40px;min-height:40px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}#srl .rr>.b:hover{color:var(--ink)}#srl .rr>.b svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+#srl .dd{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}#srl .dd .b{min-height:40px;padding:0 2px;font-size:12.5px;font-weight:400;color:var(--dim);background:none;box-shadow:none}#srl .dd .b[aria-pressed=true]{color:var(--ink);border-color:var(--ring);background:var(--sunk);font-weight:700}#srs .ck{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14px;cursor:pointer}#sform #son{width:20px;height:20px;margin:0;accent-color:var(--cyan)}#sradd{margin-top:12px}#srw:empty{display:none}.sn{font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #vset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;align-items:start}#vset .card{padding:20px 22px}#vset h3{font-size:17px;margin:0 0 8px}#vset .note{margin:0 0 12px}#vset .f{display:block;margin-top:14px}#vset .f span{display:block;margin-bottom:6px}
 :is(#ord,#pset) select{width:100%;min-height:42px;font-size:14px}:is(#ord,#pset,#hset) .ck{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px;font-size:14px;cursor:pointer}:is(#ord,#pset,#hset) input[type=checkbox]{width:20px;height:20px;accent-color:var(--cyan)}
 #set .acts{display:flex;gap:10px;margin-top:16px}#set .acts .b{min-height:40px}
@@ -162,7 +164,7 @@ table.dk{width:100%;border-collapse:collapse;margin:2px 0 12px;font-size:12.5px;
 #sed[open],#srv[open],#cax[open]{display:flex;flex-direction:column;width:min(620px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px)}
 #sform,#hform,#cform{overflow:auto;overscroll-behavior:contain;margin:0 -10px;padding:3px 10px;scrollbar-width:thin}
 #sform h4,#hform h4{font:700 13px var(--bf);margin:18px 0 4px}
-#sform input,:is(#hform,#cform) :is(input,select){display:block;width:100%;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}
+#sform :is(input,select),:is(#hform,#cform) :is(input,select){display:block;width:100%;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}
 #sed .acts,#srv .acts,#cax .acts{flex-wrap:wrap}
 .two{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:12px}
 :is(#hkey,#ckey){margin:10px 0;padding:10px 12px;font:12.5px/1.5 var(--bf);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb);user-select:all}
@@ -241,7 +243,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   </header>
   <p id="alert" role="alert" hidden></p>
   <div id="sched" role="status" hidden><span></span><button class="b" id="scx" data-t="node.cancel"></button></div>
-  <nav class="tabs" id="tabs"><button class="tb" data-view="" data-t="view.machines"></button><button class="tb" data-view="stacks" data-t="view.stacks"></button><button class="tb" data-view="boot" data-t="view.boot"></button><button class="tb" data-view="settings" data-t="set.button"></button></nav>
+  <nav class="tabs" id="tabs"><button class="tb" data-view="" data-t="view.machines"></button><button class="tb" data-view="stacks" data-t="view.stacks"></button><button class="tb" data-view="agenda" data-t="view.agenda"></button><button class="tb" data-view="boot" data-t="view.boot"></button><button class="tb" data-view="settings" data-t="set.button"></button></nav>
   <section class="host" aria-label="Host">
     <div class="card"><div class="hh"><h3 id="hn"></h3><div class="pwr" id="hc"></div></div><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
       <div class="lbl rs" data-t="host.reserved"></div><div id="rs"></div><p class="note" id="rn"></p></div>
@@ -347,7 +349,9 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <div class="acts"><button class="b" type="button" id="ccan" data-t="action.cancel"></button><button class="b" id="csave" data-t="srv.connect"></button></div></form></dialog>
 <dialog class="card" id="sed"><h3 id="set1"></h3>
   <form id="sform"><label class="f"><span data-t="theme.name"></span><input type="text" id="sname" maxlength="60" required autocomplete="off"></label>
-    <h4><span data-t="stack.items"></span> <span id="scount"></span></h4><p class="note" data-t="stack.order"></p><div id="sin"></div>
+    <div id="srs"><h4 data-t="sch.times"></h4><p class="note" data-t="sch.times.text"></p><label class="ck"><input type="checkbox" id="son"><span data-t="sch.on"></span></label><div id="srl"></div>
+      <button type="button" class="b" id="sradd" data-t="sch.addrule"></button><p class="note err" id="srw"></p></div>
+    <h4><span id="sih"></span> <span id="scount"></span></h4><p class="note" data-t="stack.order"></p><div id="sin"></div>
     <h4 data-t="stack.add"></h4><input type="search" id="sfind" autocomplete="off" autocapitalize="none" spellcheck="false"><div id="sout"></div></form>
   <div class="acts"><button class="b danger" id="sdel" data-t="stack.delete"></button><button class="b" id="scan" data-t="action.cancel"></button><button class="b" form="sform" data-t="theme.save"></button></div></dialog>
 <dialog class="card" id="srv"><h3 id="srt"></h3>
@@ -491,7 +495,7 @@ const icon=k=>`<svg class="ic ${k}" viewBox="0 0 24 24" role="img" aria-label="$
 const menuBtn=(id,i)=>`<button class="b more" data-menu data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}" aria-haspopup="menu" data-tip="${esc(t('tip.menu'))}" aria-label="${esc(t('stack.menu',{name:i.name}))}">⋯</button>`;
 /* start, stop and restart: only the ones that make sense right now */
 const ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CTL[k]}"/></svg>`;
-const CTL={eye:'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6',eyeoff:'M9.9 5.7A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.7 3.4M6.3 7.2A16.5 16.5 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9 9 0 0 0 4.6-1.3M10 10.1a2.8 2.8 0 0 0 3.9 3.9M4 4l16 16',procs:'M3 12h4l3-8 4 16 3-8h4',console:'M8 9l3 3-3 3M13 15h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2',yaml:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5',copy:'M9.7 8h9.6A1.7 1.7 0 0 1 21 9.7v9.6a1.7 1.7 0 0 1-1.7 1.7H9.7A1.7 1.7 0 0 1 8 19.3V9.7A1.7 1.7 0 0 1 9.7 8M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4',save:'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12',edit:'M4 20h4L18.5 9.5a2.83 2.83 0 0 0-4-4L4 16zM13.5 6.5l4 4',log:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M9 9h1M9 13h6M9 17h6',grow:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',shrink:'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',close:'M6 6l12 12M18 6 6 18',down:'M12 5v14M6 13l6 6 6-6',choose:'M3.5 5.5 5 7l2.5-2.5M3.5 11.5 5 13l2.5-2.5M3.5 17.5 5 19l2.5-2.5M11 6h9M11 12h9M11 18h9',start:'M7 4.5v15L19.5 12z',stop:'M6 6h12v12H6z',restart:'M19.933 13.041a8 8 0 1 1-9.925-8.788c3.899-1 7.935 1.007 9.425 4.747M20 4v5h-5'};
+const CTL={sched:'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 7.5V12l3 2',eye:'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6',eyeoff:'M9.9 5.7A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.7 3.4M6.3 7.2A16.5 16.5 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9 9 0 0 0 4.6-1.3M10 10.1a2.8 2.8 0 0 0 3.9 3.9M4 4l16 16',procs:'M3 12h4l3-8 4 16 3-8h4',console:'M8 9l3 3-3 3M13 15h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2',yaml:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5',copy:'M9.7 8h9.6A1.7 1.7 0 0 1 21 9.7v9.6a1.7 1.7 0 0 1-1.7 1.7H9.7A1.7 1.7 0 0 1 8 19.3V9.7A1.7 1.7 0 0 1 9.7 8M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4',save:'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12',edit:'M4 20h4L18.5 9.5a2.83 2.83 0 0 0-4-4L4 16zM13.5 6.5l4 4',log:'M14 3v4a1 1 0 0 0 1 1h4M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2M9 9h1M9 13h6M9 17h6',grow:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',shrink:'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',close:'M6 6l12 12M18 6 6 18',down:'M12 5v14M6 13l6 6 6-6',choose:'M3.5 5.5 5 7l2.5-2.5M3.5 11.5 5 13l2.5-2.5M3.5 17.5 5 19l2.5-2.5M11 6h9M11 12h9M11 18h9',start:'M7 4.5v15L19.5 12z',stop:'M6 6h12v12H6z',restart:'M19.933 13.041a8 8 0 1 1-9.925-8.788c3.899-1 7.935 1.007 9.425 4.747M20 4v5h-5'};
 const isLive=i=>i.on||i.st=='restarting'||i.st=='activating'||i.health=='paused';
 /* power buttons of a guest: only the ones that make sense in its current state */
 Object.assign(CTL,{resume:CTL.start,reboot:CTL.restart,shutdown:'M7 6a7.75 7.75 0 1 0 10 0M12 4v8',suspend:'M9 5v14M15 5v14',wake:'M7 4.5v15L19.5 12zM9.8 3v18M13.6 3v18',grip:'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',hibernate:'M12 3h.393a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z'});
@@ -764,7 +768,7 @@ async function load(){let got=false;
     if(S.error||age>30){live(false,t('top.stale'));alertBox(t('alert.stale')+(S.error?` (${S.error})`:''))}
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
   }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
-function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(v=='stacks')stacksView();else if(v=='boot'){bootView();layout()}else if(v){paceList();heatList();accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
+function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=!inStacks();$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(inStacks())stacksView();else if(v=='boot'){bootView();layout()}else if(v){paceList();heatList();accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
 langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);spanList();S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 // só a CPU do host, uma vez por segundo; se falhar, o load() é quem avisa
 (async function tick(){const at=Date.now();
@@ -794,7 +798,7 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   if('menu'in b.dataset){const r=b.getBoundingClientRect();return openMenu(b.dataset,r.right,r.bottom+4)}
   if(b.dataset.yml)return openYaml(+b.dataset.id,b.dataset.yml);
   if(b.dataset.log)return openLog(+b.dataset.id,b.dataset.log,b.dataset.n);
-  if(b.dataset.s)return stackDo(b.dataset.s,b.dataset.sid);
+  if(b.dataset.s)return stackDo(b.dataset.s,b.dataset.sid,b);
   if(b.dataset.con)return useConsole(b.dataset.con,b)
   if(b.dataset.pr)return openProcs(b.dataset.pr);
   if(b.dataset.prs)return openProcs(null,b.dataset.prs);
@@ -915,39 +919,52 @@ async function saveServices(show){$('#ssave').disabled=$('#sauto').disabled=true
 $('#ssave').onclick=()=>saveServices([...pick.on]);$('#sauto').onclick=()=>saveServices(null);$('#scancel').onclick=()=>$('#svc').close();
 
 /* stacks: grupos de containers e serviços criados pelo usuário */
-const view=()=>['stacks','boot','settings'].find(v=>location.hash=='#'+v)||'',inStacks=()=>view()=='stacks',sameItem=(a,b)=>a.vmid==b.vmid&&a.kind==b.kind&&a.name==b.name,bare=i=>({vmid:i.vmid,kind:i.kind,name:i.name});
+const view=()=>['stacks','agenda','boot','settings'].find(v=>location.hash=='#'+v)||'',inStacks=()=>['stacks','agenda'].includes(view()),group=()=>S.stacks.filter(s=>!s.sched==(view()!='agenda')),byKind=k=>S.stacks.filter(s=>!!s.sched==k).sort(byName),sameItem=(a,b)=>a.vmid==b.vmid&&a.kind==b.kind&&a.name==b.name,bare=i=>({vmid:i.vmid,kind:i.kind,name:i.name});
 const where=(id,name)=>id>=1e9?S.guests.find(g=>g.id==id)?.name||'':`${S.guests.find(g=>g.id==id)?.type=='qemu'?'VM':'CT'} ${id}${name?` (${name})`:''}`;
 let watching=new Set,stackSig='';
 function head(){const v=view(),n=S.node;
   if(n?.name){$('#nname').textContent=n.name;$('#who').textContent=S.user; $('#nsub').textContent=`Proxmox VE ${n.version} · kernel ${n.kernel} · ${n.model.replace(/\(R\)|\(TM\)| CPU/g,'')}`;}
-  $('#vt').textContent=t({stacks:'stack.title',boot:'view.boot',settings:'set.button'}[v]||'guests.title');$('#hnew').hidden=!!v;$('#snew').hidden=v!='stacks';if(v!='boot')$('#bundo').hidden=$('#bsave').hidden=true;$('#bm').setAttribute('aria-label',t('top.menu'));for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.dataset.view==v);if(v&&v!='boot')$('#count').textContent=''}
+  $('#vt').textContent=t({stacks:'stack.title',agenda:'view.agenda',boot:'view.boot',settings:'set.button'}[v]||'guests.title');$('#hnew').hidden=!!v;$('#snew').hidden=!inStacks();$('#snew').textContent=t(v=='agenda'?'sch.new':'stack.new');if(v!='boot')$('#bundo').hidden=$('#bsave').hidden=true;$('#bm').setAttribute('aria-label',t('top.menu'));for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.dataset.view==v);if(v&&v!='boot')$('#count').textContent=''}
 onhashchange=()=>{if(S){draw();scrollTo(0,0)}};
 $('#tabs').onclick=e=>{const b=e.target.closest('.tb');if(b)location.hash=b.dataset.view};
-function stacksView(){if(moving)return;$('#sgrid').classList.add('canmove');
-  const sg=JSON.stringify([S.stacks,S.stacks.map(stackProcs),[...busy],I.lang,order.stacks,[...flip].filter(x=>x.endsWith('/stack'))]);if(sg==stackSig)return;stackSig=sg;
+/* schedules: stacks that start and stop on their own; a container or service is in one of them at most */
+const NET=/tailscale|netbird|wireguard|adguard|unbound|opnsense|nginx|authentik/i,WEEK=()=>/-(US|CA|MX|BR)$/.test(I.lang)?[6,0,1,2,3,4,5]:[0,1,2,3,4,5,6];   // 0 is Monday
+const dayName=(d,w='short')=>new Intl.DateTimeFormat(I.lang,{weekday:w,timeZone:'UTC'}).format(Date.UTC(2024,0,1+d)).replace(/\.$/,''),hour=x=>new Intl.DateTimeFormat(I.lang,{hour:'numeric',minute:'2-digit',timeZone:'UTC'}).format(Date.UTC(2024,0,1,...x.split(':').map(Number)));
+function dayText(l){if(l.length==7)return t('sch.daily');const w=WEEK().filter(d=>l.includes(d)),out=[];for(const d of w){const r=out.at(-1);if(r&&WEEK().indexOf(d)==WEEK().indexOf(r.at(-1))+1)r.push(d);else out.push([d])}
+  return out.map(r=>r.length>2?`${dayName(r[0])}–${dayName(r.at(-1))}`:r.map(d=>dayName(d)).join(', ')).join(', ')}
+const act=a=>t(a=='start'?'sch.start':'sch.stop'),elsewhere=(i,id)=>S.stacks.find(s=>s.sched&&s.id!=id&&s.items.some(x=>sameItem(x,i)));
+function times(s){const x=s.next,j=s.job;return(s.rules.length?`<div class="rl">${s.rules.map(r=>`<div><b>${esc(hour(r.at))}</b><span>${esc(`${act(r.action)} · ${dayText(r.days)}`)}</span></div>`).join('')}</div>`:'')+
+  `<p class="note">${esc(!s.rules.length?t('sch.norules'):!s.on?t('sch.paused'):t('sch.next',{action:act(x.action),day:dayName(x.day,'long'),time:hour(x.at)}))}${j?.auto&&!j.running?'<br>'+esc(t('sch.last',{action:act(j.action),day:dayName(j.day,'long'),time:hour(j.at)})):''}</p>`}
+async function putIn(items,id,name){const s=S.stacks.find(x=>x.id==id),bad=items.filter(i=>elsewhere(i,id)),ok=items.filter(i=>!bad.includes(i)&&!s?.items.some(x=>sameItem(x,i)));
+  if(bad.length){const why=t('sch.taken',{names:names(bad.map(i=>`${i.name} (${elsewhere(i,id).name})`))});if(!ok.length)return toast(why,1);if(!await ask(t('sch.taken.ask'),why,'',t('sch.taken.yes')))return}
+  if(!s)return editStack({name,items:ok,sched:true});if(!ok.length)return toast(t('sch.already',{name:s.name}));
+  try{await post('api/stacks',{id,name:s.name,items:[...s.items,...ok].map(bare)});await load();toast(t('stack.added.all',{item:name,name:s.name,n:nf(ok.length,0)}))}catch(x){toast(x.message,1)}}
+function stacksView(){if(moving)return;$('#sgrid').classList.add('canmove');const ag=view()=='agenda',all=group();
+  const sg=JSON.stringify([ag,all,all.map(stackProcs),byKind(true).length,[...busy],I.lang,order.stacks,[...flip].filter(x=>x.endsWith('/stack'))]);if(sg==stackSig)return;stackSig=sg;
   const f=document.activeElement,fg=f?.matches?.('#sgrid .grip')&&f.closest('[data-key]').dataset.key,fk=$('#sgrid').contains(f)&&!fg?[f.dataset.s,f.dataset.sid,f.dataset.c,f.dataset.n,f.dataset.id,f.dataset.log,f.dataset.yml,f.dataset.sec,f.dataset.prs].join():null;
-  $('#sgrid').innerHTML=(order.stacks=='name'?[...S.stacks].sort(byName):S.stacks).map(s=>{const on=s.items.filter(i=>i.on).length,n=s.items.length,j=s.job,r=j?.running,open=shown(s.id,'stack');
-    return`<article class="card ${on?'':'off'}" data-key="${s.id}"><div class="head"><button class="b fold" aria-expanded="${open}" data-sec="stack" data-id="${s.id}" aria-label="${esc(s.name)}"><i class="chev"></i></button><i class="dot ${!n||!on?'':on==n?'on':'bad'}"></i><div class="snt"><h3 class="sn" title="${esc(s.name)}">${esc(s.name)}</h3><div class="sub">${esc(t('stack.count',{on:nf(on,0),n:nf(n,0)}))}</div></div><div class="pwr">${stackProcs(s)?`<button class="b" data-prs="${s.id}" data-tip="${esc(t('proc.open'))}" aria-haspopup="dialog" aria-label="${esc(t('proc.open')+': '+s.name)}">${ic('procs')}</button>`:''}${[['start',n&&on<n,'stack.start'],['stop',on,'stack.stop'],['edit',1,'stack.edit']].filter(x=>x[1]).map(([a,,k])=>`<button class="b" data-s="${a}" data-sid="${s.id}" data-tip="${esc(t('tip.'+k))}" aria-label="${esc(t(k)+': '+s.name)}" ${r?'disabled':''}>${ic(a)}</button>`).join('')}${S.stacks.length>1?grip(s.name,'tip.drag.stack'):''}</div></div>
+  $('#sgrid').innerHTML=(order.stacks=='name'?[...all].sort(byName):all).map(s=>{const on=s.items.filter(i=>i.on).length,n=s.items.length,j=s.job,r=j?.running,open=shown(s.id,'stack');
+    return`<article class="card ${on?'':'off'}" data-key="${s.id}"><div class="head"><button class="b fold" aria-expanded="${open}" data-sec="stack" data-id="${s.id}" aria-label="${esc(s.name)}"><i class="chev"></i></button><i class="dot ${!n||!on?'':on==n?'on':'bad'}"></i><div class="snt"><h3 class="sn" title="${esc(s.name)}">${esc(s.name)}</h3><div class="sub">${esc(t('stack.count',{on:nf(on,0),n:nf(n,0)}))}</div></div><div class="pwr">${stackProcs(s)?`<button class="b" data-prs="${s.id}" data-tip="${esc(t('proc.open'))}" aria-haspopup="dialog" aria-label="${esc(t('proc.open')+': '+s.name)}">${ic('procs')}</button>`:''}${[['start',n&&on<n,'stack.start'],['stop',on,'stack.stop'],['sched',!ag&&n,'sch.put'],['edit',1,ag?'sch.edit':'stack.edit']].filter(x=>x[1]).map(([a,,k])=>`<button class="b" data-s="${a}" data-sid="${s.id}" data-tip="${esc(t('tip.'+k))}" aria-label="${esc(t(k)+': '+s.name)}" ${r?'disabled':''}>${ic(a)}</button>`).join('')}${all.length>1?grip(s.name,'tip.drag.stack'):''}</div></div>
     ${r?`<p class="note" role="status">${esc(t(j.action=='start'?'stack.starting':'stack.stopping',{done:nf(j.done,0),n:nf(j.total,0)}))}</p>`:''}${j&&!r?j.errors.map(x=>`<p class="note err">${esc(x.name+': '+errText(x))}</p>`).join(''):''}
-    ${!open?'':n?`<div class="items">${s.items.map(i=>itemRow(i.vmid,i,where(i.vmid,i.guest))).join('')}</div>`:`<p class="note">${esc(t('stack.none'))}</p>`}</article>`}).join('')||`<p class="note">${esc(t('stack.empty'))}</p>`;
+    ${ag?times(s):''}${!open?'':n?`<div class="items">${s.items.map(i=>itemRow(i.vmid,i,where(i.vmid,i.guest))).join('')}</div>`:`<p class="note">${esc(t(ag?'sch.none':'stack.none'))}</p>`}</article>`}).join('')||`<p class="note">${esc(t(ag?'sch.empty':'stack.empty'))}</p>`;
   if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log,b.dataset.yml,b.dataset.sec,b.dataset.prs].join()==fk)?.focus({preventScroll:true});
   if(fg)$(`#sgrid [data-key="${fg}"] .grip`)?.focus({preventScroll:true});layout()}
 /* dragging starts from what is on screen, so an alphabetical view turns into the user's own order */
 sortable($('#sgrid'),'.head',async k=>{setOrder({...order,stacks:'manual'});S.stacks.sort((a,b)=>k.indexOf(a.id)-k.indexOf(b.id));stackSig='';stacksView();try{await post('api/stacks/ordem',{ids:k})}catch(x){toast(x.message,1);load()}});
 function jobsDone(){for(const id of watching){const s=S.stacks.find(s=>s.id==id);if(s?.job?.running)continue;watching.delete(id);
   if(s?.job){const e=s.job.errors.length;toast(e?t('stack.errors',{name:s.name,n:nf(e,0)}):t(s.job.action=='start'?'stack.started':'stack.stopped',{name:s.name}),e)}}}
-async function stackDo(a,id){const s=S.stacks.find(s=>s.id==id);if(!s)return;if(a=='edit')return editStack(s);
-  if(a=='stop'){const net=s.items.filter(i=>/tailscale|netbird|wireguard|adguard|unbound|opnsense|nginx|authentik/i.test(i.name)).map(i=>i.name);
+async function stackDo(a,id,b){const s=S.stacks.find(s=>s.id==id);if(!s)return;if(a=='edit')return editStack(s);
+  if(a=='sched'){const r=b.getBoundingClientRect(),l=byKind(true);return popMenu(`<p>${esc(t('sch.putall',{name:s.name}))}</p>`+l.map(x=>`<button role="menuitem" data-sid="${x.id}"><i></i>${esc(x.name)}</button>`).join('')+(l.length?'<hr>':'')+`<button role="menuitem"><i>+</i>${esc(t('sch.new'))}</button>`,r.right,r.bottom+4,c=>{$('#menu').hidePopover();putIn(s.items.map(bare),c.dataset.sid,s.name)})}
+  if(a=='stop'){const net=s.items.filter(i=>NET.test(i.name)).map(i=>i.name);
     if(!await ask(t('stack.ask.stop',{name:s.name}),t('stack.ask.stop.text',{names:names(s.items.map(i=>`${i.name} (${where(i.vmid)})`))}),net.length?t('stack.warn.net',{names:names(net)}):'',t('stack.stop')))return}
   try{await post('api/stacks/acao',{id,action:a});watching.add(id);await load()}catch(x){toast(`${s.name}: ${x.message}`,1)}}
 /* menu do item: botão direito ou ⋯. In Machine View, a container of a Compose project brings the whole project along, unless the user unticks it */
 const depOrder=l=>{const out=[],seen=new Set,go=i=>{if(seen.has(i))return;seen.add(i);for(const d of i.deps||[])l.filter(x=>x.svc==d).forEach(go);out.push(i)};[...l].sort(byName).forEach(go);return out};   // what others depend on starts first
 function openMenu(d,x,y){const it={vmid:+d.id,kind:d.k,name:d.n},m=$('#menu'),g=S.guests.find(g=>g.id==it.vmid),pj=!view()&&it.kind=='docker'&&g?.inner?.items.find(i=>i.kind=='docker'&&i.name==it.name)?.group,mates=pj?depOrder(members(g,pj)).map(i=>({vmid:it.vmid,kind:'docker',name:i.name})):[];
   let all=mates.length>1;const its=()=>all?mates:[it],has=(s,i)=>s.items.some(x=>sameItem(x,i)),tick=s=>{const n=its().filter(i=>has(s,i)).length;return n==its().length?'true':n?'mixed':'false'};
-  const fill=()=>{m.innerHTML=(mates.length>1?`<button role="menuitemcheckbox" aria-checked="${all}" data-all><i>${all?'✓':''}</i>${esc(t('stack.whole',{name:pj,n:nf(mates.length)}))}</button><hr>`:'')+`<p>${esc(t(S.stacks.length?'stack.addto':'stack.nostacks',{name:all?pj:it.name}))}</p>`+[...S.stacks].sort(byName).map(s=>{const h=tick(s);return`<button role="menuitemcheckbox" aria-checked="${h}" data-sid="${s.id}"><i>${{true:'✓',mixed:'–',false:''}[h]}</i>${esc(s.name)}</button>`}).join('')+`<hr><button role="menuitem"><i>+</i>${esc(t('stack.new'))}</button>`};fill();
+  const fill=()=>{m.innerHTML=(mates.length>1?`<button role="menuitemcheckbox" aria-checked="${all}" data-all><i>${all?'✓':''}</i>${esc(t('stack.whole',{name:pj,n:nf(mates.length)}))}</button><hr>`:'')+[false,true].map(k=>{const l=byKind(k);return`<p>${esc(t(k?'sch.menu':l.length?'stack.addto':'stack.nostacks',{name:all?pj:it.name}))}</p>`+l.map(s=>{const h=tick(s);return`<button role="menuitemcheckbox" aria-checked="${h}" data-sid="${s.id}"><i>${{true:'✓',mixed:'–',false:''}[h]}</i>${esc(s.name)}</button>`}).join('')+`<button role="menuitem" data-new="${k?1:''}"><i>+</i>${esc(t(k?'sch.new':'stack.new'))}</button>`}).join('<hr>')};fill();
   m.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if('all'in b.dataset){all=!all;fill();m.querySelector('[data-all]').focus();return}
-    m.hidePopover();const l=its(),s=S.stacks.find(s=>s.id==b.dataset.sid);if(!s)return editStack({name:'',items:l});
-    const h=tick(s)=='true',n=l.length;
+    m.hidePopover();const l=its(),s=S.stacks.find(s=>s.id==b.dataset.sid);const label=l.length>1?pj:it.name;if(!s)return b.dataset.new?putIn(l,null,label):editStack({name:'',items:l});
+    const h=tick(s)=='true',n=l.length;if(s.sched&&!h&&l.some(i=>elsewhere(i,s.id)))return putIn(l,s.id,label);
     try{await post('api/stacks',{id:s.id,name:s.name,items:h?s.items.filter(i=>!l.some(x=>sameItem(i,x))).map(bare):[...s.items.map(bare),...l.filter(i=>!has(s,i))]});await load();toast(t((h?'stack.removed':'stack.added')+(n>1?'.all':''),{item:n>1?pj:it.name,name:s.name,n:nf(n)}))}catch(x){toast(x.message,1)}};
   menuAt(x,y)}
 function popMenu(h,x,y,go){const m=$('#menu');m.innerHTML=h;m.onclick=e=>{const b=e.target.closest('button');if(b)go(b)};menuAt(x,y)}
@@ -957,22 +974,29 @@ function menuAt(x,y){const m=$('#menu');
 for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('contextmenu',e=>{const r=e.target.closest('.it');if(r){e.preventDefault();openMenu(r.dataset,e.clientX,e.clientY)}});
 /* criar e editar */
 let sd=null;
-function editStack(s){sd={id:s.id,items:s.items.map(bare)};$('#set1').textContent=t(s.id?'stack.edit':'stack.new');$('#sname').value=s.name;$('#sfind').value='';$('#sfind').placeholder=t('stack.find');$('#sfind').setAttribute('aria-label',t('stack.find'));$('#sdel').hidden=!s.id;drawEdit();$('#sed').showModal();$('#sname').focus()}
-function drawEdit(){const q=$('#sfind').value.trim().toLowerCase(),nm=id=>S.guests.find(g=>g.id==id)?.name;
-  const line=(i,btns)=>`<div class="it">${icon(i.kind)}<div class="t"><div>${esc(i.name)}</div><div class="sub">${esc(where(i.vmid,nm(i.vmid)))}</div></div>${btns}</div>`;
+function editStack(s){const c=!!s.sched;sd={id:s.id,items:s.items.map(bare),sched:c,on:s.on??true,rules:structuredClone(s.rules||[])};$('#set1').textContent=t(c?s.id?'sch.edit':'sch.new':s.id?'stack.edit':'stack.new');$('#srs').hidden=!c;$('#son').checked=sd.on;$('#sih').textContent=t(c?'sch.items':'stack.items');$('#sdel').textContent=t(c?'sch.delete':'stack.delete');drawRules();$('#sname').value=s.name;$('#sfind').value='';$('#sfind').placeholder=t('stack.find');$('#sfind').setAttribute('aria-label',t('stack.find'));$('#sdel').hidden=!s.id;drawEdit();$('#sed').showModal();$('#sname').focus()}
+function drawRules(){$('#srl').innerHTML=sd.rules.map((r,n)=>`<div class="rr" data-rn="${n}"><select aria-label="${esc(t('sch.action'))}">${['stop','start'].map(a=>`<option value="${a}" ${r.action==a?'selected':''}>${esc(act(a))}</option>`).join('')}</select><input type="time" required value="${r.at}" aria-label="${esc(t('sch.time'))}"><button type="button" class="b" data-rr="${n}" data-tip="${esc(t('sch.rmrule'))}" aria-label="${esc(t('sch.rmrule'))}">${ic('close')}</button><div class="dd" role="group" aria-label="${esc(t('sch.days'))}">${WEEK().map(d=>`<button type="button" class="b" data-day="${d}" aria-pressed="${r.days.includes(d)}" aria-label="${esc(dayName(d,'long'))}">${esc(dayName(d))}</button>`).join('')}</div></div>`).join('')||`<p class="note">${esc(t('sch.norules'))}</p>`;$('#srw').textContent=''}
+$('#srl').onchange=e=>{const r=sd.rules[e.target.closest('.rr').dataset.rn];r[e.target.type=='time'?'at':'action']=e.target.value;netNote()};
+$('#sradd').onclick=()=>{const last=sd.rules.at(-1),a=last?.action=='stop'?'start':'stop';sd.rules.push({action:a,at:a=='stop'?'23:00':'07:00',days:last?[...last.days]:[0,1,2,3,4,5,6]});drawRules();netNote();$('#srl .rr:last-child select').focus()};
+function netNote(){const l=sd.sched&&sd.rules.some(r=>r.action=='stop')?sd.items.filter(i=>NET.test(i.name)).map(i=>i.name):[];$('#srw').textContent=l.length?t('stack.warn.net',{names:names(l)}):''}
+function drawEdit(){netNote();const q=$('#sfind').value.trim().toLowerCase(),nm=id=>S.guests.find(g=>g.id==id)?.name;
+  const line=(i,btns,also)=>`<div class="it">${icon(i.kind)}<div class="t"><div>${esc(i.name)}</div><div class="sub">${esc(where(i.vmid,nm(i.vmid)))}</div>${also?`<div class="sub wr">${esc(also)}</div>`:''}</div>${btns}</div>`;
   $('#scount').textContent=nf(sd.items.length,0);
-  $('#sin').innerHTML=sd.items.map((i,n)=>line(i,`<button class="b" type="button" data-up="${n}" aria-label="${esc(t('stack.up',{name:i.name}))}" ${n?'':'disabled'}>↑</button><button class="b" type="button" data-rm="${n}" aria-label="${esc(t('stack.remove')+' '+i.name)}">${esc(t('stack.remove'))}</button>`)).join('')||`<p class="note">${esc(t('stack.none'))}</p>`;
+  $('#sin').innerHTML=sd.items.map((i,n)=>line(i,`<button class="b" type="button" data-up="${n}" aria-label="${esc(t('stack.up',{name:i.name}))}" ${n?'':'disabled'}>↑</button><button class="b" type="button" data-rm="${n}" aria-label="${esc(t('stack.remove')+' '+i.name)}">${esc(t('stack.remove'))}</button>`)).join('')||`<p class="note">${esc(t(sd.sched?'sch.none':'stack.none'))}</p>`;
   const l=S.guests.flatMap(g=>(g.inner?.items||[]).map(i=>({vmid:g.id,kind:i.kind,name:i.name}))).filter(i=>!sd.items.some(x=>sameItem(x,i))&&`${i.name} ${where(i.vmid,nm(i.vmid))}`.toLowerCase().includes(q)).sort((a,b)=>byName(a,b)||a.vmid-b.vmid);
-  $('#sout').innerHTML=l.map(i=>line(i,`<button class="b" type="button" data-add='${esc(JSON.stringify(i))}' aria-label="${esc(t('stack.addone')+' '+i.name)}">${esc(t('stack.addone'))}</button>`)).join('')||`<p class="note">${esc(t('stack.nomatch'))}</p>`}
-$('#snew').onclick=()=>editStack({name:'',items:[]});$('#sfind').oninput=drawEdit;$('#scan').onclick=()=>$('#sed').close();
+  $('#sout').innerHTML=l.map(i=>{const o=sd.sched&&elsewhere(i,sd.id);return line(i,o?'':`<button class="b" type="button" data-add='${esc(JSON.stringify(i))}' aria-label="${esc(t('stack.addone')+' '+i.name)}">${esc(t('stack.addone'))}</button>`,o&&t('sch.in',{name:o.name}))}).join('')||`<p class="note">${esc(t('stack.nomatch'))}</p>`}
+$('#snew').onclick=()=>editStack({name:'',items:[],sched:view()=='agenda'});$('#sfind').oninput=drawEdit;$('#scan').onclick=()=>$('#sed').close();
 $('#sfind').onkeydown=e=>{if(e.key=='Enter')e.preventDefault()};
 $('#sform').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.rr){hideTip();sd.rules.splice(+d.rr,1);drawRules();return netNote()}
+  if(d.day){const r=sd.rules[b.closest('.rr').dataset.rn],n=+d.day;r.days=r.days.includes(n)?r.days.filter(x=>x!=n):[...r.days,n];return b.setAttribute('aria-pressed',r.days.includes(n))}
   if(d.add)sd.items.push(JSON.parse(d.add));else if(d.rm)sd.items.splice(+d.rm,1);else if(d.up){const n=+d.up;[sd.items[n-1],sd.items[n]]=[sd.items[n],sd.items[n-1]]}else return;
   drawEdit();if(d.up)$(`#sin [data-up="${Math.max(0,d.up-1)}"]`)?.focus()};
 $('#sform').onsubmit=async e=>{e.preventDefault();const name=$('#sname').value.trim();
-  try{await post('api/stacks',{...(sd.id?{id:sd.id}:{}),name,items:sd.items});$('#sed').close();await load();toast(t('stack.saved',{name}))}catch(x){toast(x.message,1)}};
-$('#sdel').onclick=async()=>{const s=S.stacks.find(s=>s.id==sd.id);if(!s||!await ask(t('theme.ask',{name:s.name}),t('stack.ask.delete'),'',t('stack.delete')))return;
-  try{await post('api/stacks/apagar',{id:s.id});$('#sed').close();await load();toast(t('stack.deleted',{name:s.name}))}catch(x){toast(x.message,1)}};
+  if(sd.sched&&sd.rules.some(r=>!r.days.length))return toast(t('sch.noday'),1);
+  try{await post('api/stacks',{...(sd.id?{id:sd.id}:{}),name,items:sd.items,...(sd.sched?{sched:true,on:$('#son').checked,rules:sd.rules}:{})});$('#sed').close();await load();toast(t(sd.sched?'sch.saved':'stack.saved',{name}))}catch(x){toast(x.message,1)}};
+$('#sdel').onclick=async()=>{const s=S.stacks.find(s=>s.id==sd.id);if(!s||!await ask(t('theme.ask',{name:s.name}),t(s.sched?'sch.ask.delete':'stack.ask.delete'),'',t(s.sched?'sch.delete':'stack.delete')))return;
+  try{await post('api/stacks/apagar',{id:s.id});$('#sed').close();await load();toast(t(s.sched?'sch.deleted':'stack.deleted',{name:s.name}))}catch(x){toast(x.message,1)}};
 
 /* servidores Docker de fora, por SSH */
 let hs=null;const keyLine=k=>`mkdir -p ~/.ssh && echo 'restrict,pty ${k}' >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`;
@@ -1224,7 +1248,7 @@ const PACK='painel-proxmox',PACK1='painel-proxmox-temas',same=(a,b)=>['name','gl
 const names=l=>new Intl.ListFormat(I.lang).format(l);
 async function settings(){const r=await fetch('api/ajustes',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));return j}
 $('#tdown').onclick=async()=>{try{const s=await settings(),d=new Date(),day=[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:PACK,version:2,date:d.toISOString(),current:prefs(),themes:s.themes,services:s.services,stacks:s.stacks,servers:s.servers,consoles:s.consoles,pace:s.pace,watch:s.watch},null,1)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:PACK,version:2,date:d.toISOString(),current:prefs(),themes:s.themes,services:s.services,stacks:s.stacks,servers:s.servers,consoles:s.consoles,pace:s.pace,watch:s.watch,heat:s.heat},null,1)],{type:'application/json'}));
   a.download=`dashboard-settings-${day}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}catch(x){toast(x.message,1)}};
 $('#tup').onclick=()=>$('#tfile').click();
 $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -1236,7 +1260,7 @@ $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
     const cs=(v2&&p.stacks||[]).filter(x=>now.stacks.some(m=>m.id==x?.id&&JSON.stringify(m)!=JSON.stringify(x))).map(x=>x.name);if(cs.length)w.push(t('set.warn.stacks',{names:names(cs)}));
     if(sv){const df=[...new Set([...Object.keys(sv),...Object.keys(now.services)])].filter(k=>JSON.stringify(sv[k])!=JSON.stringify(now.services[k]));if(df.length)w.push(t('set.warn.services',{names:names(df.map(k=>{const g=S.guests.find(g=>g.id==k);return where(+k,g?.name)}))}))}
     if(!await ask(t('set.ask'),t(v2?'set.ask.text':'set.ask.old',{n:nf(p.themes.length,0)}),w.join(' '),t('set.restore')))return;
-    await post('api/ajustes',{themes:p.themes,...(sv?{services:sv,stacks:p.stacks||[],servers:p.servers||[],consoles:p.consoles||[],pace:p.pace??null,watch:p.watch??null}:{})});
+    await post('api/ajustes',{themes:p.themes,...(sv?{services:sv,stacks:p.stacks||[],servers:p.servers||[],consoles:p.consoles||[],pace:p.pace??null,watch:p.watch??null,heat:p.heat??null}:{})});
     await loadThemes();
     if(typeof cur.login=='string'&&cur.login)localStorage.setItem('login',cur.login);
     await usePrefs(cur);

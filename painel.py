@@ -1156,7 +1156,117 @@ def clean_stack(d, sid_, code="stack"):
         i = {k: i[k] for k in ("vmid", "kind", "name")}
         if i not in out:
             out.append(i)
-    return {"id": sid_, "name": name.strip(), "items": out}
+    out = {"id": sid_, "name": name.strip(), "items": out}
+    if d.get("sched"):
+        if d["sched"] is not True or type(d.get("on")) is not bool:
+            raise Refuse(code)
+        out.update(sched=True, on=d["on"], rules=clean_rules(d.get("rules"), code))
+    return out
+
+
+# Uma stack de agendamento ("sched") liga e desliga sozinha: cada regra é uma ação, um horário e os dias da semana (0 = segunda), no
+# fuso do host. Um container ou serviço só pode estar em um agendamento; nas stacks comuns ele pode se repetir à vontade.
+MAX_RULES = 30
+AGENDA_FILE = DATA / "agenda.json"   # até que minuto os horários já foram olhados
+LATE = 3600             # desligar atrasado (o painel ou o host estava parado na hora) só até aqui; ligar atrasado vale por um dia
+AGENDA_WAIT = 600       # quanto esperar as máquinas responderem antes de agir assim mesmo
+
+
+def clean_rules(l, code="stack"):
+    if not isinstance(l, list) or len(l) > MAX_RULES:
+        raise Refuse(code)
+    out, taken_ = [], set()
+    for r in l:
+        if not (isinstance(r, dict) and r.get("action") in ("start", "stop") and isinstance(r.get("at"), str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", r["at"])
+                and isinstance(r.get("days"), list) and r["days"] and all(type(x) is int and 0 <= x <= 6 for x in r["days"])):
+            raise Refuse(code)
+        days = sorted(set(r["days"]))
+        if taken_ & {(x, r["at"]) for x in days}:
+            raise Refuse("samehour" if code == "stack" else code, time=r["at"])
+        taken_ |= {(x, r["at"]) for x in days}
+        out.append({"action": r["action"], "at": r["at"], "days": days})
+    return sorted(out, key=lambda r: (r["at"], r["days"]))
+
+
+def one_schedule(groups):
+    """Recusa quando um item está em dois agendamentos."""
+    seen = {}
+    for s in groups:
+        for i in s["items"] if s.get("sched") else ():
+            k = (i["vmid"], i["kind"], i["name"])
+            if k in seen:
+                raise Refuse("inschedule", item=i["name"], stack=seen[k])
+            seen[k] = s["name"]
+
+
+def next_rule(s, now):
+    """A próxima vez que o agendamento age: {"action","day","at"}"""
+    t = time.localtime(now)
+    at = "%02d:%02d" % (t.tm_hour, t.tm_min)
+    l = [((d - t.tm_wday) % 7 + (7 if d == t.tm_wday and r["at"] <= at else 0), r["at"], r["action"], d) for r in s["rules"] for d in r["days"]]
+    return dict(zip(("at", "action", "day"), min(l)[1:])) if l and s["on"] else None
+
+
+def due_rules(groups, last, now):
+    """O que venceu depois do minuto de `last` até agora: {id: ação}. De vários horários perdidos vale só o último."""
+    out = {}
+    for m in range(max(int(last) // 60 + 1, int(now) // 60 - 1440), int(now) // 60 + 1):
+        t = time.localtime(m * 60)
+        at = "%02d:%02d" % (t.tm_hour, t.tm_min)
+        for s in groups:
+            for r in s["rules"] if s.get("sched") and s["on"] else ():
+                if r["at"] == at and t.tm_wday in r["days"]:
+                    out[s["id"]] = (r["action"], m * 60)
+    return {i: a for i, (a, t) in out.items() if a == "start" or now - t <= LATE}
+
+
+def agenda_tick(waiting, last, now):
+    """Uma olhada nos horários. `waiting`: id -> (ação, até quando esperar as máquinas). Devolve o novo `last`."""
+    if now < last:
+        return now   # o relógio andou para trás
+    with lock:
+        groups = {s["id"]: s for s in stacks if s.get("sched")}
+    new = due_rules(groups.values(), last, now)
+    for i, a in new.items():
+        waiting[i] = (a, now + AGENDA_WAIT)
+        wake.set()      # sem ninguém olhando a página, a leitura das máquinas está parada
+        poke.set()
+    status = {g["id"]: g["status"] for g in state["guests"]}
+    for i, (a, until) in list(waiting.items()):
+        if i in new and now < until:
+            continue    # na próxima olhada, já com a leitura nova
+        if not groups.get(i, {}).get("on"):
+            waiting.pop(i)
+            continue
+        ready = state["updated"] and all(v in inner or a == "stop" and v < EXT and status.get(v) != "running" for v in {x["vmid"] for x in groups[i]["items"]})
+        if not ready and now < until:
+            continue
+        try:
+            stack_start(i, a, auto=True)
+            print(f"agendamento id={i} acao={a!r}", flush=True)
+        except Refuse as e:
+            if e.out["error"] == "stackbusy" and now < until:
+                continue
+            print(f"agendamento id={i} acao={a!r} recusado={e.out['error']}", flush=True)
+        waiting.pop(i)
+    return now
+
+
+def poll_agenda():
+    waiting = {}
+    try:
+        last = saved = float(json.loads(AGENDA_FILE.read_text())["last"])
+    except (OSError, ValueError, KeyError, TypeError):
+        last = saved = time.time()
+    while True:
+        try:
+            last = agenda_tick(waiting, last, time.time())
+            if int(last) // 60 != int(saved) // 60 and any(s.get("sched") for s in stacks):
+                write_private(AGENDA_FILE, {"last": last})
+                saved = last
+        except Exception as e:
+            print("agendamentos:", repr(e), file=sys.stderr, flush=True)
+        time.sleep(5 if waiting else 60.2 - time.time() % 60)
 
 
 def stack_action(path, d):
@@ -1182,9 +1292,11 @@ def stack_action(path, d):
             jobs.pop(i, None)
         else:
             i = i or "s-" + secrets.token_hex(6)
-            new = clean_stack(d, i)
+            old = cur.get(i, {})   # o tipo não muda depois de criada; quem só mexe nos itens não precisa mandar os horários
+            new = clean_stack({**{k: old[k] for k in ("on", "rules") if k in old}, **d, **({"sched": old.get("sched", False)} if old else {})}, i)
             # a tela não mostra o que sumiu há pouco; salvar não pode apagá-lo antes da hora
             new["items"] += [x for x in cur.get(i, {}).get("items", []) if is_gone(x["vmid"], x["kind"], x["name"]) and x not in new["items"]]
+            one_schedule([*(x for x in cur.values() if x["id"] != i), new])
             cur[i] = new
             if len(cur) > MAX_STACKS:
                 raise Refuse("stacklimit", max=MAX_STACKS)
@@ -1557,7 +1669,7 @@ def resume_slow():
             print(f"desligar devagar vmid={v}: não continuou: {e!r} {getattr(e, 'out', '')}", file=sys.stderr, flush=True)
 
 
-def stack_start(sid_, action):
+def stack_start(sid_, action, auto=False):
     """Liga na ordem da lista e desliga na ordem inversa, em segundo plano. Um erro não interrompe os outros."""
     with lock:
         s = next((x for x in stacks if x["id"] == sid_), None)
@@ -1568,7 +1680,7 @@ def stack_start(sid_, action):
             raise Refuse("stackempty")
         if sid_ in jobs and jobs[sid_]["running"]:
             raise Refuse("stackbusy")
-        job = jobs[sid_] = {"action": action, "done": 0, "total": len(todo), "running": True, "errors": []}
+        job = jobs[sid_] = {"action": action, "done": 0, "total": len(todo), "running": True, "errors": [], "auto": auto, "day": time.localtime().tm_wday, "at": time.strftime("%H:%M")}
         if action == "stop":
             todo.reverse()
 
@@ -1577,6 +1689,9 @@ def stack_start(sid_, action):
         try:
             for n, i in enumerate(todo):
                 try:
+                    if auto and action == "stop" and any(g["id"] == i["vmid"] and g["status"] != "running" for g in state["guests"]):
+                        job["done"] += 1   # a máquina inteira está desligada: não há o que parar
+                        continue
                     if i["vmid"] not in inner:
                         raise Refuse("notrunning")
                     if n and gap_of(i["vmid"], way) and item_status(i, {g["id"]: g for g in state["guests"] + server_cards()})["on"] != (action == "start"):
@@ -2268,6 +2383,7 @@ def restore_settings(d):
         merged = {**groups, **{x["id"]: x for x in stacks if x["id"] not in groups}}   # na ordem do arquivo
         if len(merged) > MAX_STACKS:
             raise Refuse("stacklimit", max=MAX_STACKS)
+        one_schedule([*(x for x in merged.values() if x["id"] not in groups), *groups.values()])
         if len({*servers, *hosts}) > MAX_SERVERS:
             raise Refuse("serverlimit", max=MAX_SERVERS)
         themes = {**{x["id"]: x for x in read_themes()}, **new}
@@ -4039,7 +4155,7 @@ class H(BaseHTTPRequestHandler):
                 out["node"]["cpu"] = host_cpu["cpu"]
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
-            out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"])} for s in stacks]
+            out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"]), **({"next": next_rule(s, time.time())} if s.get("sched") else {})} for s in stacks]
             return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "now": time.time()})
         if re.fullmatch(r"/api/rede/\d{1,5}", path):
             if not logged:
@@ -4366,6 +4482,7 @@ if __name__ == "__main__":
     serve_pace()
     threading.Thread(target=poll_heat, daemon=True).start()
     threading.Thread(target=poll_pve, daemon=True).start()
+    threading.Thread(target=poll_agenda, daemon=True).start()
     threading.Thread(target=resume_slow, daemon=True).start()
     threading.Thread(target=poll_cpu, daemon=True).start()
     threading.Thread(target=poll_inner, daemon=True).start()
