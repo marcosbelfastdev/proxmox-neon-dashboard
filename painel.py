@@ -3635,10 +3635,13 @@ def stop_run(upid):
 PBS_FILE = DATA / "servidores-backup.json"
 seen, seen_lock = {"jobs": 0, "raw": {}, "runs": {}, "early": []}, threading.Lock()
 job_cache = {}      # agendamento -> (configuração, hora, máquinas incluídas)
+pbs, pbs_at = {}, {}    # máquina -> última leitura do PBS dela; "endereço:porta" de um storage -> máquina que atende ali
 try:
-    pbs = json.loads(PBS_FILE.read_text())
-except (OSError, ValueError):
-    pbs = {}
+    d = json.loads(PBS_FILE.read_text())
+    pbs, pbs_at = {int(k): v for k, v in d["read"].items()}, d["at"]
+except (OSError, ValueError, KeyError, AttributeError):
+    pass
+certs = {}      # (endereço, porta) -> (hora, certificado que respondeu)
 
 
 def job_guests(j):
@@ -3678,8 +3681,10 @@ for p in version config/datastore config/s3 config/remote admin/sync admin/verif
   case $p in admin/sync) o="--sync-direction all";; nodes/localhost/tasks) o="--errors 1 --limit 20";; *) o=;; esac
   echo "@ $p"; proxmox-backup-debug api get "/$p" $o --output-format json 2>/dev/null | tr -d '\n'; echo
 done
+[ -s /etc/proxmox-backup/proxy.pem ] && { echo "@ cert"; openssl x509 -in /etc/proxmox-backup/proxy.pem -outform DER 2>/dev/null | sha256sum | sed 's/ .*/"/; s/^/"/'; }
 echo "@ end"
 """
+PBS_UNIT, PBS_PORT = "proxmox-backup-proxy", 8007
 
 
 def parse_pbs(text):
@@ -3702,7 +3707,8 @@ def parse_pbs(text):
                     "gc": {"end": g.get("last-run-endtime"), "status": g.get("last-run-state"), "next": g.get("next-run"), "disk": g.get("disk-bytes"), "data": g.get("index-data-bytes")}})
     v = got.get("version") or {}
     run_ = ("last-run-endtime", "last-run-state", "next-run", "schedule", "comment", "disable")
-    return {"version": f"{v.get('version', '')}.{v.get('release', '')}".strip("."), "stores": out,
+    cert = got.get("cert")
+    return {"cert": cert if isinstance(cert, str) and re.fullmatch(r"[0-9a-f]{64}", cert) else None, "version": f"{v.get('version', '')}.{v.get('release', '')}".strip("."), "stores": out,
             "s3": keep("config/s3", "id", "endpoint", "port", "region"), "remotes": keep("config/remote", "name", "host", "port", "comment"),
             "sync": keep("admin/sync", "id", "store", "ns", "remote", "remote-store", "remote-ns", "sync-direction", *run_), "verify": keep("admin/verify", "id", "store", "ns", *run_),
             "prune": keep("admin/prune", "id", "store", "ns", *KEEPS, *run_),
@@ -3716,8 +3722,25 @@ def addresses(name):
         return {name}
 
 
-def find_pbs(host):
-    """A máquina onde este PBS roda: uma VM ou CT daqui, ou um servidor cadastrado por SSH. None se nenhuma é."""
+def pbs_address(x):
+    """O endereço de um storage do tipo PBS, com a porta."""
+    return f"{x['server']}:{x.get('port') or PBS_PORT}"
+
+
+def served_cert(host, port):
+    """O certificado de quem atende neste endereço. É só para reconhecer a máquina: nada é enviado."""
+    old = certs.get((host, port))
+    if not old or not old[1] or time.time() - old[0] > 600:
+        try:
+            old = time.time(), hashlib.sha256(ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate((host, port), timeout=3))).hexdigest()
+        except (OSError, ValueError):
+            old = time.time(), None
+        certs[host, port] = old
+    return old[1]
+
+
+def machine_at(host):
+    """A VM, o CT ou a máquina remota que tem este endereço. None se nenhuma tem."""
     ips = addresses(host)
     if ips & {"127.0.0.1", "::1"} or host == HOST:
         return 0
@@ -3729,12 +3752,36 @@ def find_pbs(host):
         nets = [v.lower() for k, v in read_conf(g["type"], g["id"])[0].items() if re.fullmatch(r"net\d+", k)]
         if g.get("ip") in ips or any(m in v for m in macs for v in nets) or any(f"ip={i}/" in v for i in ips for v in nets):
             return g["id"]
-    i = next((i for i, s in list(servers.items()) if s["host"] == host or addresses(s["host"]) & ips), None)
-    old = pbs.get(host, {}).get("vmid")   # desligado, ninguém responde pelo IP: vale a máquina de antes, se ainda existe
-    return i if i is not None else old if old in {g["id"] for g in state["guests"]} else None
+    return next((i for i, s in list(servers.items()) if s["host"] == host or addresses(s["host"]) & ips), None)
 
 
-def read_pbs(host, i):
+def still_here(i):
+    return i == 0 or i in servers or i in {g["id"] for g in state["guests"]}
+
+
+def find_pbs(host, port, stores):
+    """A máquina onde roda o PBS deste endereço. O certificado decide, porque um endereço pode levar a servidores diferentes conforme a porta."""
+    cert, old = served_cert(host, port), pbs_at.get(f"{host}:{port}")
+    if cert:
+        i = next((i for i, x in pbs.items() if x.get("cert") == cert), None)
+        if i is not None:
+            return i
+    elif old is not None and still_here(old):   # desligado, ninguém responde: vale a máquina de antes
+        return old
+    i = machine_at(host)
+    has = {d["name"] for d in pbs.get(i, {}).get("stores", [])}
+    if has and not stores & has:
+        return None     # quem atende nesta porta é outro servidor
+    return i
+
+
+def installed_pbs():
+    """As máquinas ligadas que têm o PBS instalado, sendo ou não um storage do Proxmox."""
+    out = {i for i, u in list(units_now.items()) if PBS_UNIT in u}
+    return out | {0} if Path(f"/lib/systemd/system/{PBS_UNIT}.service").exists() else out
+
+
+def read_pbs(i):
     try:
         r = subprocess.run(["sh", "-c", PBS_PROBE], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60) if i == 0 else run(i, "sh", "-c", PBS_PROBE, timeout=60)
         if "NOPBS" in r.stdout:
@@ -3743,10 +3790,10 @@ def read_pbs(host, i):
             raise Refuse("inner", detail=(r.stderr.strip() or "?")[:160])
         new = {**parse_pbs(r.stdout), "read": time.time(), "error": None}
     except subprocess.TimeoutExpired:
-        new = {**pbs.get(host, {}), "error": {"error": "innertimeout"}}
+        new = {**pbs.get(i, {}), "error": {"error": "innertimeout"}}
     except (Refuse, OSError) as e:
-        new = {**pbs.get(host, {}), "error": e.out if isinstance(e, Refuse) else {"error": "inner", "detail": str(e)[:160]}}
-    pbs[host] = {**new, "vmid": i, "tried": time.time()}
+        new = {**pbs.get(i, {}), "error": e.out if isinstance(e, Refuse) else {"error": "inner", "detail": str(e)[:160]}}
+    pbs[i] = {**new, "tried": time.time()}
 
 
 def storage_list():
@@ -3766,29 +3813,42 @@ def read_storages():
     return sorted(out, key=lambda x: x["storage"])
 
 
+def look_pbs(was):
+    """Uma volta da leitura dos PBS. Devolve se algo mudou."""
+    want = {}
+    for x in storage_list():
+        if x.get("type") == "pbs" and x.get("server"):
+            want.setdefault(pbs_address(x), (x["server"], int(x.get("port") or PBS_PORT), set()))[2].add(x.get("datastore"))
+    up = {g["id"]: g["status"] == "running" and not g.get("paused") for g in state["guests"]}
+    on = lambda i: i == 0 or i >= EXT or bool(up.get(i))
+    before, here = (dict(pbs_at), set(pbs)), installed_pbs()
+    at = {k: find_pbs(*v) for k, v in want.items()}
+    pbs_at.clear()
+    pbs_at.update(at)
+    used = {i for i in at.values() if i is not None}
+    for i in [i for i in pbs if i not in used and (not still_here(i) or i not in here and on(i) and units_now.get(i))]:
+        del pbs[i]      # a máquina ou o PBS dela não existe mais
+    changed = before != (dict(pbs_at), set(pbs))
+    for i in used | {i for i in here if still_here(i)} | set(pbs):
+        old = pbs.get(i, {})
+        if not on(i):
+            changed |= bool(old.get("error"))
+            pbs[i] = {**old, "error": None}
+        elif not was.get(i) or time.time() - old.get("tried", 0) > 600 or old.get("error") and time.time() - old.get("tried", 0) > 60:
+            read_pbs(i)
+            changed = True
+        was[i] = on(i)
+    return changed
+
+
 def poll_pbs():
     """Cada PBS é lido a cada 10 min enquanto estiver ligado. Um que só acorda para os backups fica com a última leitura, que é gravada."""
     time.sleep(8)
     was = {}
     while True:
         try:
-            hosts = {x["server"] for x in storage_list() if x.get("type") == "pbs" and x.get("server")}
-            up, changed = {g["id"]: g["status"] == "running" and not g.get("paused") for g in state["guests"]}, set(pbs) - hosts
-            for h in changed:
-                pbs.pop(h)
-            for h in hosts:
-                i = find_pbs(h)
-                on = i is not None and (i == 0 or i >= EXT or bool(up.get(i)))
-                old = pbs.get(h, {})
-                if on and (not was.get(h) or time.time() - old.get("tried", 0) > 600 or old.get("vmid") != i or old.get("error") and time.time() - old["tried"] > 60):
-                    read_pbs(h, i)
-                    changed.add(h)
-                elif not on and (old.get("vmid", -1) != i or old.get("error")):
-                    pbs[h] = {**old, "vmid": i, "error": None}
-                    changed.add(h)
-                was[h] = on
-            if changed:
-                write_private(PBS_FILE, pbs)
+            if look_pbs(was):
+                write_private(PBS_FILE, {"read": pbs, "at": pbs_at})
         except Exception as e:
             print("servidores de backup:", repr(e), file=sys.stderr, flush=True)
         time.sleep(30)
@@ -3813,13 +3873,16 @@ def backup_page(user):
             covered |= {g["id"] for g in got}
         jobs_.append({**s, "guests": [{**g, "last": last.get((j.get("storage"), g["id"]))} for g in got], "run": r and {k: r[k] for k in ("upid", "start", "end", "status")}})
     status = {g["id"]: (g["name"], g["status"], g.get("paused"), g.get("lock")) for g in state["guests"]}
-    hosts = []
-    for h in sorted({x["server"] for x in seen["stores"] if x["type"] == "pbs" and x.get("server")}):
-        x = {k: v for k, v in pbs.get(h, {}).items() if k != "tried"}
-        i = x.get("vmid")
+    shown = lambda a: a.removesuffix(f":{PBS_PORT}")
+    stores_, at = [{**x, "srv": pbs_address(x)} if x["type"] == "pbs" and x.get("server") else x for x in seen["stores"]], dict(pbs_at)
+    used, hosts = sorted({x["srv"] for x in stores_ if x.get("srv")}), []
+    for i, x in sorted(pbs.items()):
         g = status.get(i) or ((servers[i]["name"], server_info.get(i, {}).get("status"), None, None) if i in servers else (None, None, None, None))
-        hosts.append({"host": h, "vmid": i, "name": g[0], "on": i == 0 or g[1] == "running" and not g[2], **{k: v for k, v in x.items() if k != "vmid"}})
-    return {"jobs": sorted(jobs_, key=lambda j: (not j["enabled"], j["next"] or 9e12, j["id"])), "storages": seen["stores"], "servers": hosts, "active": running_now(), "early": seen["early"],
+        mine = [a for a in used if at.get(a) == i]
+        hosts.append({"at": mine, "hosts": [shown(a) for a in mine], "vmid": i, "name": g[0] or (NODE if i == 0 else None), "on": i == 0 or g[1] == "running" and not g[2],
+                      **{k: v for k, v in x.items() if k not in ("tried", "cert", "vmid")}})
+    hosts += [{"at": [a], "hosts": [shown(a)], "vmid": None, "name": None, "on": False} for a in used if at.get(a) not in pbs]
+    return {"jobs": sorted(jobs_, key=lambda j: (not j["enabled"], j["next"] or 9e12, j["id"])), "storages": stores_, "servers": hosts, "active": running_now(), "early": seen["early"],
             "uncovered": [{"id": g["id"], "name": g["name"], "type": g["type"]} for g in state["guests"] if g["id"] not in covered], "read": backups["read"], "root": user == "root@pam", "node": NODE,
             "now": time.time()}
 

@@ -10,7 +10,9 @@ import painel as p
 G, now = 1 << 30, time.time()
 net = lambda n, ip: f"name=eth0,bridge=vmbr0,firewall=1,gw=10.0.0.1,hwaddr=BC:24:11:00:00:{n:02X},ip={ip},type=veth"
 CONF = {
-    101: ("lxc", "vpn", True, {"cores": "1", "memory": "256", "swap": "0", "rootfs": "tank:subvol-101-disk-0,size=8G", "net0": net(1, "10.0.0.31/24")}, {}, ""),
+    101: ("lxc", "web", True, {"cores": "1", "memory": "256", "swap": "0", "rootfs": "tank:subvol-101-disk-0,size=8G", "net0": net(1, "10.0.0.31/24")}, {}, ""),
+    104: ("lxc", "backup-server", True, {"cores": "2", "memory": "2048", "swap": "0", "rootfs": "tank:subvol-104-disk-0,size=16G", "net0": net(4, "10.0.0.34/24")}, {}, ""),
+    105: ("lxc", "old-backups", False, {"cores": "2", "memory": "2048", "swap": "0", "rootfs": "tank:subvol-105-disk-0,size=16G", "net0": net(5, "10.0.0.35/24")}, {}, ""),
     108: ("lxc", "docker", True, {"cores": "8", "memory": "10240", "swap": "3072", "rootfs": "local-lvm:vm-108-disk-0,size=80G", "mp0": "/tank/data,mp=/data",
                                   "mp1": "tank:subvol-108-disk-1,mp=/var/lib/a-very-long-mount-point,size=200G", "net0": net(8, "10.0.0.33/24"),
                                   "net1": net(9, "dhcp").replace("eth0", "eth1") + ",tag=20"}, {}, "# Docker\nMedia, documents and <b>home automation</b>. Updates run at night; see the runbook before restarting anything in here."),
@@ -307,18 +309,22 @@ class Demo(p.H):
 
 
 fill()
-p.pbs["backup.example.com"] = {"vmid": 101, "version": "4.2.1", "read": now - 7000, "error": None, "tried": now, "stores": [
+p.pbs_at["backup.example.com:8007"] = 104
+p.pbs[105] = {"version": "3.4.1", "read": now - 900000, "error": None, "tried": now, "stores": [{"name": "photos-2019", "path": "/mnt/old", "s3": None, "bucket": None, "used": 90 * G, "total": 500 * G, "full": None, "error": None,
+    "gc": {"end": now - 950000, "status": "OK", "next": None, "disk": None, "data": None}}], "s3": [], "remotes": [], "sync": [], "verify": [], "prune": [], "failed": []}
+p.pbs[104] = {"version": "4.2.1", "read": now - 7000, "error": None, "tried": now, "stores": [
     {"name": "home", "path": "/mnt/cache/home", "comment": "In the cloud", "s3": "cloud", "bucket": "home-backups", "used": 41 * G, "total": 120 * G, "full": None, "error": None,
      "gc": {"end": now - 50000, "status": "OK", "next": None, "disk": 260 * G, "data": 1900 * G}},
     {"name": "archive", "path": "/mnt/big/archive", "s3": None, "bucket": None, "used": 700 * G, "total": 800 * G, "full": None, "error": None, "gc": {"end": None, "status": None, "next": None, "disk": None, "data": None}}],
     "s3": [{"id": "cloud", "endpoint": "s3.example.com", "port": 443}], "remotes": [{"name": "friend", "host": "pbs.friend.example"}],
     "sync": [{"id": "s1", "store": "home", "remote": "friend", "remote-store": "from-home", "sync-direction": "push", "schedule": "daily", "last-run-endtime": int(now - 40000), "last-run-state": "OK"}],
     "verify": [{"id": "v1", "store": "home", "schedule": "weekly"}], "prune": [], "failed": [{"worker_type": "garbage_collection", "worker_id": "home", "starttime": int(now - 300000), "status": "failed to reach bucket: No route to host"}]}
-p.inner.update({400: p.vm_inner(VM_BOXES), 101: {"items": [], "custom": False, "error": None}, 108: {"custom": False, "error": None, "items": [
+p.inner.update({400: p.vm_inner(VM_BOXES), **{i: {"items": [], "custom": False, "error": None} for i in (101, 104)}, 108: {"custom": False, "error": None, "items": [
     {"kind": "docker", "name": n, "st": "active", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")] + [
     {"kind": "docker", "name": "updater", "st": "inactive", "on": False, "bad": False, "group": None, "text": "", "health": ""}] + [
     {"kind": "service", "name": n, "st": "active", "on": True, "bad": False, "group": None, "text": "", "health": ""} for n in ("ssh", "cron")]}})
 p.SETTINGS.mkdir(parents=True, exist_ok=True)
+(p.SETTINGS / "avisos.json").write_text('{"*/cron": {"en-US": "Scheduled work stops while this is off.", "pt-BR": "As tarefas agendadas param enquanto isto estiver parado."}}')
 MEDIA = [{"vmid": 108, "kind": "docker", "name": n} for n in ("photos", "music", "films")]
 p.stack_action("/api/stacks", {"name": "Media", "items": MEDIA})
 p.stack_action("/api/stacks", {"name": "Everything at home", "items": [*MEDIA, {"vmid": 108, "kind": "docker", "name": "updater"}, {"vmid": 108, "kind": "service", "name": "cron"}]})

@@ -22,7 +22,7 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Memory, network, and notes** of each machine, on its card: swap in use, disks, and interfaces, with a pencil that changes RAM, swap, bridge, VLAN, IP address, firewall, and notes. A container can't be given less memory than it's using.
 - **Disks**: make a disk bigger and choose, in a table, which volumes inside the machine get the new space and how much each. Works on containers and on Linux VMs with the guest agent: ext4, XFS, and Btrfs, on LVM, on the last partition, or on the whole disk. On other systems only the disk grows. Move a disk to another storage; the old one is kept until you delete it.
 - **Tasks**: what Proxmox did with each machine, with the log.
-- **Backup**: Proxmox's backup schedules with every field (General, Notifications, Retention, Note Template, Advanced); create, change, pause, delete, or run them now, and follow a running backup with a 0–100% bar and its live log. For each storage, it shows the whole path with the name used in each place: schedule, Proxmox storage, Proxmox Backup Server datastore, and folder or S3 endpoint and bucket. Backup servers that run on this host, or that you added as remote machines, also show their datastores, S3 endpoints, remotes, jobs, and recent errors (read-only).
+- **Backup**: Proxmox's backup schedules with every field (General, Notifications, Retention, Note Template, Advanced); create, change, pause, delete, or run them now, and follow a running backup with a 0–100% bar and its live log. For each storage, it shows the whole path with the name used in each place: schedule, Proxmox storage, Proxmox Backup Server datastore, and folder or S3 endpoint and bucket. Every Proxmox Backup Server is included, whether or not Proxmox uses it as storage: the ones that run on this host, or that you added as remote machines, also show their datastores, S3 endpoints, remotes, jobs, and recent errors (read-only).
 - **Snapshots, clones, and backups**: take, roll back, and delete snapshots, even of containers that use folders from the host (the dashboard shuts the container down, removes the folders for a moment, puts them back, and turns it on again); copy a machine; back it up; and restore a backup as a new machine or over the current one. Copies stay off, don't start with the host, and get new MAC addresses. If the backup storage is turned off, you still see the last list it gave.
 - **Quiet when nobody is looking**: it reads what's inside your guests and remote machines only while a page is open and visible, so a closed tab costs them no CPU.
 - **Boot order**: drag every VM and container into place and save it all at once. Only the numbers that need to change are written.
@@ -86,13 +86,13 @@ Edit `/etc/painel-pve.env` and run `systemctl restart painel-pve`.
 
 Everything you customize is in `/var/lib/painel-pve/ajustes`. Back up that folder.
 
-**Your own warnings.** To show a message before someone shuts down a guest or stops a container, create `/var/lib/painel-pve/ajustes/avisos.json`:
+**Your own warnings.** To show a message before someone shuts down a guest or stops a container, service, or stack, create `/var/lib/painel-pve/ajustes/avisos.json`:
 
 ```json
 {
-  "101": {"en-US": "This is the VPN. You may lose access."},
-  "102/*": {"en-US": "This is part of the sign-in service."},
-  "*/watchtower": {"en-US": "Updates stop while this is off."}
+  "101": {"en-US": "Remote access goes through this one."},
+  "102/*": {"en-US": "People can’t sign in while this is off."},
+  "*/updater": {"en-US": "Updates stop while this is off."}
 }
 ```
 

@@ -827,7 +827,7 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   const who=where(id,g.name),c=b.dataset.c;
   if(b.dataset.g)return projectDo(g,b.dataset.g,b.dataset.a);
   if(c){const a=b.dataset.a,sv=b.closest('.it').dataset.k=='service',k=bkey(id,sv?'service':'docker',c),guests=draw;
-    if(a!='start'&&!await ask(t(`ask.${a}`,{name:c}),t(sv?`ask.s${a}.text`:`ask.${a}.text`,{guest:who}),sv?/tailscale|netbird|wireguard|wg-quick|adguard|unbound|dnsmasq|opnsense|nginx|caddy|authentik|cloudflared|^sshd?$/i.test(c)?t('ask.snet',{name:c}):'':I.d[`warn.${id}/${c}`]||I.d[`warn.${id}/*`]||I.d['warn.*/'+c]||'',t(`action.c${a}`)))return;
+    if(a!='start'&&!await ask(t(`ask.${a}`,{name:c}),t(sv?`ask.s${a}.text`:`ask.${a}.text`,{guest:who}),ownWarn([{vmid:id,name:c}]),t(`action.c${a}`)))return;
     busy.add(k);guests();
     try{await post(sv?'api/service':'api/container',{vmid:id,container:c,action:a});toast(t(`toast.c${a}`,{name:c}))}catch(x){toast(`${c}: ${x.message}`,1)}
     busy.delete(k);return load()}
@@ -909,9 +909,11 @@ $('#lgw').onclick=async()=>{hideTip();const me=lg,b=$('#lgw');if(me.yaml)return 
   }catch(x){toast(x.message,1)}finally{b.disabled=false}};
 $('#lgx').onclick=()=>{hideTip();logSize(!$('#log').classList.contains('big'));olderLog()};$('#lgc').onclick=()=>$('#log').close();$('#lgd').onclick=()=>{hideTip();LG.scrollTop=LG.scrollHeight};
 $('#log').onclose=()=>{lg=null;LG.textContent='';hideTip()};LG.onscroll=()=>{if(lg?.lines){logHead();olderLog()}};
+/* the warnings the owner wrote (avisos.json): the dashboard itself knows no program by name */
+const ownWarn=l=>[...new Set(l.flatMap(i=>[I.d[`warn.${i.vmid}/${i.name}`],I.d[`warn.${i.vmid}/*`],I.d['warn.*/'+i.name]]).filter(Boolean))].join(' ');
 /* whole Compose project; restarting leaves stopped containers alone, starting says which ones will start */
 async function projectDo(g,p,a){const id=g.id,m=members(g,p),l=m.filter(i=>isLive(i)!=(a=='start')).map(i=>i.name),k=id+'/~'+p;
-  const w=[...new Set([I.d[`warn.${id}/*`],...l.flatMap(c=>[I.d[`warn.${id}/${c}`],I.d['warn.*/'+c]])].filter(Boolean))].join(' ');
+  const w=ownWarn(l.map(name=>({vmid:id,name})));
   if((a!='start'||l.length<m.length)&&!await ask(t(`compose.${a}`,{name:p}),t(`compose.${a}.text`,{names:names(l),guest:where(id,g.name)}),a=='start'?'':w,t(`action.c${a}`)))return;
   busy.add(k);draw();
   try{await post('api/project',{vmid:id,container:p,action:a});toast(t(`toast.c${a}`,{name:p}))}catch(x){toast(`${p}: ${x.message}`,1)}
@@ -941,7 +943,7 @@ function head(){const v=view(),n=S.node;
 onhashchange=()=>{if(S){draw();scrollTo(0,0)}};
 $('#tabs').onclick=e=>{const b=e.target.closest('.tb');if(b)location.hash=b.dataset.view};
 /* schedules: stacks that start and stop on their own; a container or service is in one of them at most */
-const NET=/tailscale|netbird|wireguard|adguard|unbound|opnsense|nginx|authentik/i,WEEK=()=>/-(US|CA|MX|BR)$/.test(I.lang)?[6,0,1,2,3,4,5]:[0,1,2,3,4,5,6];   // 0 is Monday
+const WEEK=()=>/-(US|CA|MX|BR)$/.test(I.lang)?[6,0,1,2,3,4,5]:[0,1,2,3,4,5,6];   // 0 is Monday
 const dayName=(d,w='short')=>new Intl.DateTimeFormat(I.lang,{weekday:w,timeZone:'UTC'}).format(Date.UTC(2024,0,1+d)).replace(/\.$/,''),hour=x=>new Intl.DateTimeFormat(I.lang,{hour:'numeric',minute:'2-digit',timeZone:'UTC'}).format(Date.UTC(2024,0,1,...x.split(':').map(Number)));
 function dayText(l){if(l.length==7)return t('sch.daily');const w=WEEK().filter(d=>l.includes(d)),out=[];for(const d of w){const r=out.at(-1);if(r&&WEEK().indexOf(d)==WEEK().indexOf(r.at(-1))+1)r.push(d);else out.push([d])}
   return out.map(r=>r.length>2?`${dayName(r[0])}–${dayName(r.at(-1))}`:r.map(d=>dayName(d)).join(', ')).join(', ')}
@@ -967,8 +969,7 @@ function jobsDone(){for(const id of watching){const s=S.stacks.find(s=>s.id==id)
   if(s?.job){const e=s.job.errors.length;toast(e?t('stack.errors',{name:s.name,n:nf(e,0)}):t(s.job.action=='start'?'stack.started':'stack.stopped',{name:s.name}),e)}}}
 async function stackDo(a,id,b){const s=S.stacks.find(s=>s.id==id);if(!s)return;if(a=='edit')return editStack(s);
   if(a=='sched'){const r=b.getBoundingClientRect(),l=byKind(true);return popMenu(`<p>${esc(t('sch.putall',{name:s.name}))}</p>`+l.map(x=>`<button role="menuitem" data-sid="${x.id}"><i></i>${esc(x.name)}</button>`).join('')+(l.length?'<hr>':'')+`<button role="menuitem"><i>+</i>${esc(t('sch.new'))}</button>`,r.right,r.bottom+4,c=>{$('#menu').hidePopover();putIn(s.items.map(bare),c.dataset.sid,s.name)})}
-  if(a=='stop'){const net=s.items.filter(i=>NET.test(i.name)).map(i=>i.name);
-    if(!await ask(t('stack.ask.stop',{name:s.name}),t('stack.ask.stop.text',{names:names(s.items.map(i=>`${i.name} (${where(i.vmid)})`))}),net.length?t('stack.warn.net',{names:names(net)}):'',t('stack.stop')))return}
+  if(a=='stop'){if(!await ask(t('stack.ask.stop',{name:s.name}),t('stack.ask.stop.text',{names:names(s.items.map(i=>`${i.name} (${where(i.vmid)})`))}),ownWarn(s.items),t('stack.stop')))return}
   try{await post('api/stacks/acao',{id,action:a});watching.add(id);await load()}catch(x){toast(`${s.name}: ${x.message}`,1)}}
 /* menu do item: botão direito ou ⋯. In Machine View, a container of a Compose project brings the whole project along, unless the user unticks it */
 const depOrder=l=>{const out=[],seen=new Set,go=i=>{if(seen.has(i))return;seen.add(i);for(const d of i.deps||[])l.filter(x=>x.svc==d).forEach(go);out.push(i)};[...l].sort(byName).forEach(go);return out};   // what others depend on starts first
@@ -990,10 +991,10 @@ let sd=null;
 function editStack(s){const c=!!s.sched;sd={id:s.id,items:s.items.map(bare),sched:c,on:s.on??true,rules:structuredClone(s.rules||[])};$('#set1').textContent=t(c?s.id?'sch.edit':'sch.new':s.id?'stack.edit':'stack.new');$('#srs').hidden=!c;$('#son').checked=sd.on;$('#sih').textContent=t(c?'sch.items':'stack.items');$('#sdel').textContent=t(c?'sch.delete':'stack.delete');drawRules();$('#sname').value=s.name;$('#sfind').value='';$('#sfind').placeholder=t('stack.find');$('#sfind').setAttribute('aria-label',t('stack.find'));$('#sdel').hidden=!s.id;drawEdit();$('#sed').showModal();$('#sname').focus()}
 const startFirst=l=>l.sort((a,b)=>(a.action=='stop')-(b.action=='stop'));   // stable: the rest keeps its order
 function drawRules(){startFirst(sd.rules);$('#srl').innerHTML=sd.rules.map((r,n)=>`<div class="rr" data-rn="${n}"><select aria-label="${esc(t('sch.action'))}">${['start','stop'].map(a=>`<option value="${a}" ${r.action==a?'selected':''}>${esc(act(a))}</option>`).join('')}</select><input type="time" required value="${r.at}" aria-label="${esc(t('sch.time'))}"><button type="button" class="b" data-rr="${n}" data-tip="${esc(t('sch.rmrule'))}" aria-label="${esc(t('sch.rmrule'))}">${ic('close')}</button><div class="dd" role="group" aria-label="${esc(t('sch.days'))}">${WEEK().map(d=>`<button type="button" class="b" data-day="${d}" aria-pressed="${r.days.includes(d)}" aria-label="${esc(dayName(d,'long'))}">${esc(dayName(d))}</button>`).join('')}</div></div>`).join('')||`<p class="note">${esc(t('sch.norules'))}</p>`;$('#srw').textContent=''}
-$('#srl').onchange=e=>{const r=sd.rules[e.target.closest('.rr').dataset.rn];if(e.target.type=='time')r.at=e.target.value;else{r.action=e.target.value;drawRules();$(`#srl [data-rn="${sd.rules.indexOf(r)}"] select`).focus()}netNote()};
-$('#sradd').onclick=()=>{const last=sd.rules.at(-1),a=sd.rules.filter(r=>r.action=='start').length>sd.rules.filter(r=>r.action=='stop').length?'stop':'start',r={action:a,at:a=='stop'?'23:00':'07:00',days:last?[...last.days]:[0,1,2,3,4,5,6]};sd.rules.push(r);drawRules();netNote();$(`#srl [data-rn="${sd.rules.indexOf(r)}"] select`).focus()};
-function netNote(){const l=sd.sched&&sd.rules.some(r=>r.action=='stop')?sd.items.filter(i=>NET.test(i.name)).map(i=>i.name):[];$('#srw').textContent=l.length?t('stack.warn.net',{names:names(l)}):''}
-function drawEdit(){netNote();const q=$('#sfind').value.trim().toLowerCase(),nm=id=>S.guests.find(g=>g.id==id)?.name;
+$('#srl').onchange=e=>{const r=sd.rules[e.target.closest('.rr').dataset.rn];if(e.target.type=='time')r.at=e.target.value;else{r.action=e.target.value;drawRules();$(`#srl [data-rn="${sd.rules.indexOf(r)}"] select`).focus()}warnNote()};
+$('#sradd').onclick=()=>{const last=sd.rules.at(-1),a=sd.rules.filter(r=>r.action=='start').length>sd.rules.filter(r=>r.action=='stop').length?'stop':'start',r={action:a,at:a=='stop'?'23:00':'07:00',days:last?[...last.days]:[0,1,2,3,4,5,6]};sd.rules.push(r);drawRules();warnNote();$(`#srl [data-rn="${sd.rules.indexOf(r)}"] select`).focus()};
+function warnNote(){$('#srw').textContent=sd.sched&&sd.rules.some(r=>r.action=='stop')?ownWarn(sd.items):''}
+function drawEdit(){warnNote();const q=$('#sfind').value.trim().toLowerCase(),nm=id=>S.guests.find(g=>g.id==id)?.name;
   const line=(i,btns,also)=>`<div class="it">${icon(i.kind)}<div class="t"><div>${esc(i.name)}</div><div class="sub">${esc(where(i.vmid,nm(i.vmid)))}</div>${also?`<div class="sub wr">${esc(also)}</div>`:''}</div>${btns}</div>`;
   $('#scount').textContent=nf(sd.items.length,0);
   $('#sin').innerHTML=sd.items.map((i,n)=>line(i,`<button class="b" type="button" data-up="${n}" aria-label="${esc(t('stack.up',{name:i.name}))}" ${n?'':'disabled'}>↑</button><button class="b" type="button" data-rm="${n}" aria-label="${esc(t('stack.remove')+' '+i.name)}">${esc(t('stack.remove'))}</button>`)).join('')||`<p class="note">${esc(t(sd.sched?'sch.none':'stack.none'))}</p>`;
@@ -1002,7 +1003,7 @@ function drawEdit(){netNote();const q=$('#sfind').value.trim().toLowerCase(),nm=
 $('#snew').onclick=()=>editStack({name:'',items:[],sched:view()=='agenda'});$('#sfind').oninput=drawEdit;$('#scan').onclick=()=>$('#sed').close();
 $('#sfind').onkeydown=e=>{if(e.key=='Enter')e.preventDefault()};
 $('#sform').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.rr){hideTip();sd.rules.splice(+d.rr,1);drawRules();return netNote()}
+  if(d.rr){hideTip();sd.rules.splice(+d.rr,1);drawRules();return warnNote()}
   if(d.day){const r=sd.rules[b.closest('.rr').dataset.rn],n=+d.day;r.days=r.days.includes(n)?r.days.filter(x=>x!=n):[...r.days,n];return b.setAttribute('aria-pressed',r.days.includes(n))}
   if(d.add)sd.items.push(JSON.parse(d.add));else if(d.rm)sd.items.splice(+d.rm,1);else if(d.up){const n=+d.up;[sd.items[n-1],sd.items[n]]=[sd.items[n],sd.items[n-1]]}else return;
   drawEdit();if(d.up)$(`#sin [data-up="${Math.max(0,d.up-1)}"]`)?.focus()};
@@ -1283,10 +1284,10 @@ function backupView(){const b=bk;let a=bkErr?`<p class="note err">${esc(bkErr)}<
       ['bkp.f.storage',esc(j.storage||j.dumpdir||'')],['bkp.t.keep',esc(j['prune-backups']?keepText(j['prune-backups']):t('bkp.keep.store',{keep:keepText(b.storages.find(x=>x.storage==j.storage)?.keep)}))]])}
     <div class="items">${j.guests.map(g=>`<div class="it"><div class="t"><div>${esc(where(g.id,g.name))}</div><div class="sub">${esc(g.last?t('bkp.lastof',{when:bkAgo(g.last)}):t('bkp.never'))}</div></div></div>`).join('')||`<p class="note">${esc(t('bkp.noguests'))}</p>`}</div></article>`}).join('')||`<p class="note">${esc(t('bkp.nojobs'))}</p>`);
   const li=(k,n,x,c='')=>`<li class="${c}"><small>${esc(k)}</small><b>${esc(n)}</b>${x?`<small>${x}</small>`:''}</li>`,pv='Proxmox › Datacenter › ';
-  fillIn($('#bkp'),[...b.storages].sort((x,y)=>b.jobs.some(j=>j.storage==y.storage)-b.jobs.some(j=>j.storage==x.storage)).map(x=>{const js=b.jobs.filter(j=>j.storage==x.storage),h=b.servers.find(h=>h.host==x.server),d=x.type=='pbs'&&h?.stores?.find(d=>d.name==x.datastore),w=h?.name||x.server,e=d?.s3&&h.s3.find(e=>e.id==d.s3),l=[];
+  fillIn($('#bkp'),[...b.storages].sort((x,y)=>b.jobs.some(j=>j.storage==y.storage)-b.jobs.some(j=>j.storage==x.storage)).map(x=>{const js=b.jobs.filter(j=>j.storage==x.storage),h=x.srv&&b.servers.find(h=>h.at.includes(x.srv)),d=x.type=='pbs'&&h?.stores?.find(d=>d.name==x.datastore),w=h?.name||h?.hosts[0]||x.server,e=d?.s3&&h.s3.find(e=>e.id==d.s3),l=[];
     l.push(li(pv+'Backup',js.length?names(js.map(j=>j.comment||j.id)):t('bkp.nojobs.here'),js.length?esc(t('bkp.njobs',{n:nf(js.length,0)})):'',js.length?'':'off'));
     l.push(li(pv+'Storage',x.storage,[esc(x.type),x.encrypted?esc(t('bkp.encrypted')):'',x.off?`<span class="bad">${esc(t('bkp.store.off'))}</span>`:x.active?'':`<span class="bad">${esc(t('bkp.store.down'))}</span>`].filter(Boolean).join(' · '),x.off?'off':''));
-    if(x.type=='pbs'){l.push(li(`${w} › Datastore`,x.datastore,esc([x.namespace&&'namespace '+x.namespace,x.server].filter(Boolean).join(' · '))));
+    if(x.type=='pbs'){l.push(li(`${w} › Datastore`,x.datastore,esc([x.namespace&&'namespace '+x.namespace,x.server+(x.port?':'+x.port:'')].filter(Boolean).join(' · '))));
       if(d?.s3){l.push(li(`${w} › S3 Endpoints`,d.s3,esc(e?e.endpoint+(e.port?':'+e.port:''):'')));l.push(li(e?.endpoint||'S3','bucket '+(d.bucket||'?'),esc(t('bkp.cache',{path:d.path||''}))))}
       else if(d)l.push(li(w,d.path||'',d['backing-device']?esc(d['backing-device']):''));
       else l.push(li(w,'?',esc(t(h?.vmid==null?'bkp.addssh':'bkp.unread')),'off'));
@@ -1294,8 +1295,8 @@ function backupView(){const b=bk;let a=bkErr?`<p class="note err">${esc(bkErr)}<
     else l.push(li(t('bkp.files'),x.server?`${x.server}:${x.export||x.share||''}`:x.path||x.pool||x.monhost||x.storage,x.server&&x.path?esc(x.path):''));
     return`<div class="card none"><ol class="path">${l.join('')}</ol></div>`}).join('')||`<p class="note">${esc(t('bkp.nostores'))}</p>`);
   const job=y=>y?`${esc([y.schedule,y['last-run-endtime']?t(good(y['last-run-state'])?'bkp.ran':'bkp.failed',{when:bkAgo(y['last-run-endtime']),detail:y['last-run-state']}):''].filter(Boolean).join(' · ')||t('bkp.set'))}`:`<span>${esc(t('bkp.notset'))}</span>`;
-  fillIn($('#bks'),b.servers.map(h=>`<article class="card ${h.on||h.vmid==null?'':'off'}"><div class="head"><i class="dot ${h.on?h.error?'bad':'on':h.vmid==null?'hold':''}"></i><div class="snt"><h3 class="sn">${esc(h.name||h.host)}</h3><div class="sub">${esc([h.vmid>0&&h.vmid<1e9?where(h.vmid):'',h.host,h.version&&'PBS '+h.version].filter(Boolean).join(' · '))}</div></div></div>
-    <p class="note ${h.error?'err':''}">${esc(h.vmid==null?t('bkp.addssh'):h.error?errText(h.error):!h.read?t(h.on?'bkp.reading':'bkp.sleep.never'):t(h.on?'bkp.read':'bkp.sleep',{when:bkAgo(h.read)}))}</p>
+  fillIn($('#bks'),b.servers.map(h=>`<article class="card ${h.on||h.vmid==null?'':'off'}"><div class="head"><i class="dot ${h.on?h.error?'bad':'on':'hold'}"></i><div class="snt"><h3 class="sn">${esc(h.name||h.hosts[0])}</h3><div class="sub">${esc([h.vmid>0&&h.vmid<1e9?where(h.vmid):'',...h.name?h.hosts:[],h.version&&'PBS '+h.version].filter(Boolean).join(' · '))}</div></div></div>
+    <p class="note ${h.error?'err':''}">${esc(h.vmid==null?t('bkp.addssh'):h.error?errText(h.error):!h.read?t(h.on?'bkp.reading':'bkp.sleep.never'):t(h.on?'bkp.read':'bkp.sleep',{when:bkAgo(h.read)}))}</p>${h.at.length?'':`<p class="note">${esc(t('bkp.unlinked'))}</p>`}
     ${(h.stores||[]).map(d=>{const q=k=>h[k].find(y=>y.store==d.name),p=d.total?Math.round(100*d.used/d.total):null;return`<h4>${esc(d.name)}<small>Datastore${d.comment?' · '+esc(d.comment):''}</small></h4>${p==null?'':`<div class="bar"><div class="row"><span>${esc(t(d.s3?'bkp.cacheuse':'bkp.use'))}</span><span>${esc(`${size(d.used)} / ${size(d.total)} · ${pct(p)}`)}</span></div>${meter(p,d.name)}</div>`}${d.error?`<p class="note err">${esc(d.error)}</p>`:''}
       ${bkCfg([d.s3?['bkp.s3',`${esc(d.s3)} <span>› bucket ${esc(d.bucket||'?')}</span>`]:0,['bkp.folder',esc(d.path||'')],d.gc.disk?['bkp.stored',esc(size(d.gc.disk))+`<br><span>${esc(t('bkp.dedup',{size:size(d.gc.data||0),n:nf((d.gc.data||0)/d.gc.disk,1)}))}</span>`]:0,['bkp.gc',d.gc.end?`<span class="${good(d.gc.status)?'':'bad'}">${esc(t(good(d.gc.status)?'bkp.ran':'bkp.failed',{when:bkAgo(d.gc.end),detail:d.gc.status}))}</span>`:`<span>${esc(t('bkp.nolast'))}</span>`],['bkp.verify',job(q('verify'))],['bkp.prune',job(q('prune'))],['bkp.sync',job(q('sync'))],h.on?0:0])}`}).join('')}
     ${h.s3?.length?`<h4>S3 Endpoints</h4><div class="items">${h.s3.map(e=>`<div class="it"><div class="t"><div>${esc(e.id)}</div><div class="sub">${esc(`${e.endpoint}${e.port?':'+e.port:''} · ${used(h.stores.filter(d=>d.s3==e.id).map(d=>d.name))}`)}</div></div></div>`).join('')}</div>`:''}

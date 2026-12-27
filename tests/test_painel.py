@@ -1,5 +1,5 @@
 """Run with: python3 -m unittest discover -s tests   (no Proxmox needed)"""
-import json, os, re, subprocess, sys, tempfile, unittest
+import json, os, re, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -1342,6 +1342,30 @@ class BackupTab(unittest.TestCase):
         self.assertEqual(h, p.job_key(self.J))
         self.assertEqual(p.job_header("INFO: starting new backup job: vzdump --all 1 --exclude 5 --storage s"), p.job_key({"id": "job-b", "all": 1, "exclude": "5", "storage": "s"}))
         self.assertIsNone(p.job_header("could not activate storage"))
+
+    def test_backup_servers_are_told_apart_and_found_without_a_storage(self):
+        ct = lambda i, ip: {"id": i, "type": "lxc", "name": f"m{i}", "status": "running", "ip": ip}
+        read = {5: ("c5", "a"), 6: ("c6", "b"), 7: ("c7", "z")}
+        stores = [{"storage": "s1", "type": "pbs", "server": "10.0.0.5", "datastore": "a"}, {"storage": "s2", "type": "pbs", "server": "10.0.0.5", "port": 8008, "datastore": "b"},
+                  {"storage": "s3", "type": "pbs", "server": "10.0.0.5", "port": 8009, "datastore": "x"}, {"storage": "s4", "type": "pbs", "server": "10.9.9.9", "datastore": "a"}]
+        served = {8007: "c5", 8008: "c6", 8009: "elsewhere"}
+        fake = lambda i: p.pbs.__setitem__(i, {"cert": read[i][0], "stores": [{"name": read[i][1]}], "error": None, "tried": time.time(), "read": 1})
+        with mock.patch.multiple(p, pbs={}, pbs_at={}, storage_list=lambda: stores, read_pbs=fake, read_conf=lambda *a: ({}, {}), served_cert=lambda h, port: served.get(port) if h == "10.0.0.5" else None,
+                                 units_now={i: {p.PBS_UNIT: ("loaded", "active", "running")} for i in read}), mock.patch.dict(p.state, guests=[ct(5, "10.0.0.5"), ct(6, "10.0.0.6"), ct(7, "10.0.0.7")]):
+            was = {}
+            p.look_pbs(was)
+            p.look_pbs(was)
+            want = {"10.0.0.5:8007": 5, "10.0.0.5:8008": 6, "10.0.0.5:8009": None, "10.9.9.9:8007": None}
+            self.assertEqual((p.pbs_at, set(p.pbs)), (want, {5, 6, 7}))     # 7 has no storage and is still there
+            served.clear()      # asleep: nobody answers, and what was known stays
+            for g in p.state["guests"]:
+                g["status"] = "stopped"
+            p.units_now.clear()
+            p.look_pbs(was)
+            self.assertEqual((p.pbs_at, set(p.pbs)), (want, {5, 6, 7}))
+            p.state["guests"].pop()     # deleted
+            p.look_pbs(was)
+            self.assertEqual(set(p.pbs), {5, 6})
 
     def test_pbs_secrets_never_leave_the_reader(self):
         t = '@ version\n{"version":"4.2","release":"1"}\n@ config/datastore\n[{"name":"d","path":"/p","backend":"bucket=b,client=s,type=s3"}]\n@ config/s3\n[{"id":"s","endpoint":"e","access-key":"AAA","secret-key":"BBB"}]\n' \
