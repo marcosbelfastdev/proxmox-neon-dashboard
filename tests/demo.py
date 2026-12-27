@@ -186,7 +186,6 @@ class Demo(p.H):
         if self.path == "/api/state":
             fill()
             now = int(time.time())
-            p.stack_use = {s["id"]: {"cpu": .12 + math.sin(now / 9) / 20, "cpus": 4, "mem": 3 << 30, "maxmem": 8 << 30, "blind": []} for s in p.stacks if s["items"]}
             for t in range(max(now - 600, p.history[-1][0] + 5 if p.history else 0), now + 1, 5):   # invented live readings
                 p.history.append([t, 9e5 * (1.3 + math.sin(t / 60)) + t * 7919 % 400000, 5e5 * (1.2 + math.cos(t / 90)) + t * 104729 % 300000])
         if self.path == "/api/host/cpu":
