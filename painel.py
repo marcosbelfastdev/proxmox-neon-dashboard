@@ -804,7 +804,7 @@ def read_prefs():
         return {}
 
 
-BACKS = ("own", "deep", "soft", "red", "orange", "gold", "green", "teal", "blue", "purple", "pink")   # fundos de tema, os mesmos de theme.js
+BACKS = ("own", "deep", "soft", "red", "orange", "gold", "green", "teal", "blue", "purple", "pink")   # fundos de tema, os mesmos de theme.js; "x-…" é da coleção do próprio tema
 PATTERNS = ("own", "none", "grid", "dots", "stripes", "net")
 
 
@@ -824,7 +824,8 @@ def save_prefs(user, d):
             and isinstance(sections, list) and len(sections) <= 1000
             and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}/(more|docker|service|loose|stack)", v) for v in sections)
             and isinstance(backs, dict) and len(backs) <= 200
-            and all(re.fullmatch(r"[a-z0-9-]{1,40}", k) and isinstance(b, dict) and set(b) == {"color", "pattern"} and b["color"] in BACKS and b["pattern"] in PATTERNS for k, b in backs.items())
+            and all(re.fullmatch(r"[a-z0-9-]{1,40}", k) and isinstance(b, dict) and set(b) == {"color", "pattern"} and isinstance(b["color"], str)
+                    and (b["color"] in BACKS or re.fullmatch(r"x-[a-z0-9-]{1,30}", b["color"])) and b["pattern"] in PATTERNS for k, b in backs.items())
             and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
         raise Refuse("invalid")
     new = {"theme": theme, "backgrounds": backs, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "sections": sorted(set(sections)), "login": login,

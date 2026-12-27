@@ -195,8 +195,11 @@ dialog .acts{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 #tlist{overflow:auto;overscroll-behavior:contain;min-height:200px;margin:0 -10px;padding:3px 10px;scrollbar-width:thin}
 #tlist h4{font:400 12.5px var(--bf);color:var(--dim);margin:12px 0 7px}
 #tlist h4:first-child{margin-top:0}
-#tback2{flex:none;border-top:1px solid var(--rule);margin-top:10px;padding-top:11px}#tback2 h4{font:400 12.5px var(--bf);color:var(--dim);margin:0 0 7px}#tback2 h4 b{font-weight:600;color:var(--ink)}
-.bks{display:flex;flex-wrap:wrap;gap:7px}.bk{all:unset;box-sizing:border-box;cursor:pointer;width:42px;height:40px;border-radius:var(--rb);border:1px solid var(--bline)}.bk[aria-checked=true]{border-color:var(--ring);box-shadow:0 0 0 2px var(--ring)}.bk:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+#ttabs{display:flex;gap:6px;margin-bottom:12px}#ttabs button{all:unset;box-sizing:border-box;cursor:pointer;flex:1;text-align:center;min-height:42px;line-height:40px;font:700 13.5px/40px var(--bf);color:var(--dim);border:1px solid var(--soft);border-radius:var(--rb);background:var(--sunk)}
+#ttabs button[aria-selected=true]{color:var(--ink);border-color:var(--ring);box-shadow:inset 0 -3px 0 var(--ring)}#ttabs button:focus-visible,.bt:focus-visible,.bk:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+#themes.pick.back[open]{width:min(430px,calc(100vw - 28px))}#tback2{overflow:auto;overscroll-behavior:contain;margin:0 -10px;padding:3px 10px;scrollbar-width:thin}#tback2 h4{font:400 12.5px var(--bf);color:var(--dim);margin:14px 0 8px}#tback2 h4:first-child{margin-top:0}
+.bts{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px}.bt{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;font-size:12.5px}.bt i{display:block;height:70px;border-radius:var(--rb);border:1px solid var(--bline);margin-bottom:5px}.bt[aria-checked=true] i{border-color:var(--ring);box-shadow:0 0 0 2px var(--ring)}.bt[aria-checked=true]{font-weight:700}
+.bks{display:flex;flex-wrap:wrap;gap:7px}.bk{all:unset;box-sizing:border-box;cursor:pointer;width:42px;height:40px;border-radius:var(--rb);border:1px solid var(--bline)}.bk[aria-checked=true]{border-color:var(--ring);box-shadow:0 0 0 2px var(--ring)}
 #tback2 label{display:flex;align-items:center;gap:9px;margin-top:10px;font-size:12.5px;color:var(--dim)}#tback2 select{min-height:40px;font-size:14px}
 .tg{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:9px}
 .th{all:unset;box-sizing:border-box;cursor:pointer;padding:10px;border-radius:var(--rb);border:1px solid var(--rule);min-width:0}
@@ -282,7 +285,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <p class="note" id="rbs" role="status"></p><p class="note err" id="rbe" role="alert"></p></form>
   <div class="acts"><button class="b" id="rbx" data-t="action.cancel"></button><button class="b danger" form="rbf" id="rby"></button></div></dialog>
 <dialog class="card" id="themes"><h3 data-t="theme.title"></h3>
-  <div id="tpick"><div id="tlist"></div><div id="tback2"><h4 id="tbh"></h4><div class="bks" id="tbc" role="radiogroup" aria-labelledby="tbh"></div><label><span data-t="theme.p"></span><select id="tbp"></select></label></div><div class="acts"><button class="b" id="tnew" data-t="theme.new"></button><button class="b" id="tmod" data-t="theme.edit"></button><button class="b" id="tclose" data-t="theme.close"></button></div></div>
+  <div id="tpick"><div id="ttabs" role="tablist"><button type="button" role="tab" id="tta" aria-controls="tlist" aria-selected="true" data-t="theme.tab"></button><button type="button" role="tab" id="ttb" aria-controls="tback2" aria-selected="false" data-t="theme.tab.back"></button></div><div id="tlist"></div><div id="tback2" hidden><h4 id="tbh"></h4><div class="bts" id="tbs" role="radiogroup" aria-labelledby="tbh"></div><h4 id="tbo" data-t="theme.back.more"></h4><div class="bks" id="tbc" role="radiogroup" aria-labelledby="tbo"></div><label><span data-t="theme.p"></span><select id="tbp"></select></label></div><div class="acts"><button class="b" id="tnew" data-t="theme.new"></button><button class="b" id="tmod" data-t="theme.edit"></button><button class="b" id="tclose" data-t="theme.close"></button></div></div>
   <form id="tedit" hidden><label class="f"><span data-t="theme.name"></span><input type="text" id="tname" maxlength="40" required autocomplete="off"></label>
     <div class="cg" id="tcol"></div>
     <label class="f"><span data-t="theme.glow"></span><input type="range" id="tglow" min="0" max="150" step="5"></label>
@@ -1031,13 +1034,17 @@ async function loadThemes(){try{const r=await fetch('api/temas',{cache:'no-store
 function list(){const card=x=>`<button class="th" data-th="${esc(x.id)}" aria-pressed="${x.id==theme.id}"><span class="sw" style="border-radius:${Math.min(LOOKS[x.look]?.r??6,13)}px">${['bg','panel','halo','low','mid','high'].map(c=>`<i style="background:${esc(c=='bg'?dress(x).bg:x[c])}"></i>`).join('')}</span><b style='font-family:${x.look&&LOOKS[x.look]?LOOKS[x.look].tf:'inherit'}'>${esc(x.name)}</b></button>`;
   $('#tlist').innerHTML=[['mine',mine],['dark',THEMES.filter(x=>!isLight(x))],['light',THEMES.filter(isLight)]].filter(g=>g[1].length).map(([k,l])=>`<h4>${esc(t('theme.g.'+k))}</h4><div class="tg">${l.map(card).join('')}</div>`).join('');
   $('#tmod').hidden=!mine.some(x=>x.id==theme.id);backList()}
-function backList(){const b=backOf(theme);$('#tbh').innerHTML=`${esc(t('theme.back',{name:theme.name}))} <b>${esc(t('theme.b.'+b.color))}</b>`;
-  $('#tbc').innerHTML=backOrder(theme).map(k=>`<button type="button" class="bk" role="radio" data-bk="${k}" aria-checked="${k==b.color}" tabindex="${k==b.color?0:-1}" style="background:${backColor(theme,k)}" data-tip="${esc(t('theme.b.'+k))}" aria-label="${esc(t('theme.b.'+k))}"></button>`).join('');
+/* the theme's own backgrounds, then plain colors; a theme the person created gets the colors that suit it best */
+function backList(){const b=backOf(theme),plain=backOrder(theme).slice(1),own=SCENES[theme.id]||plain.filter(k=>HUES[k]!=null).slice(0,5).map(k=>({id:k,name:t('theme.b.'+k)})),l=[{id:'own',name:t('theme.b.own')},...own],
+    at=(k,cls,inner,more='')=>`<button type="button" class="${cls}" role="radio" data-bk="${k}" aria-checked="${k==b.color}" ${more}>${inner}</button>`;
+  $('#tbh').textContent=t('theme.back',{name:theme.name});$('#tbs').innerHTML=l.map(s=>at(s.id,'bt',`<i style="background:${thumb(theme,{color:s.id,pattern:s.id==b.color?b.pattern:'own'})}"></i>${esc(s.name)}`)).join('');
+  $('#tbc').innerHTML=plain.filter(k=>!own.some(s=>s.id==k)).map(k=>at(k,'bk','',`style="background:${backColor(theme,k)}" data-tip="${esc(t('theme.b.'+k))}" aria-label="${esc(t('theme.b.'+k))}"`)).join('');
   $('#tbp').innerHTML=PATTERNS.map(k=>`<option value="${k}">${esc(t('theme.p.'+k))}</option>`).join('');$('#tbp').value=b.pattern}
+function pickTab(back){$('#themes').classList.toggle('back',back);$('#tlist').hidden=back;$('#tback2').hidden=!back;$('#tta').setAttribute('aria-selected',!back);$('#ttb').setAttribute('aria-selected',back)}
 function setBack(id,b){setBacks({...backs,[id]:b})}
 function pickBack(b){setBack(theme.id,{...backOf(theme),...b});applyTheme(theme);list();repaint()}
 function mode(edit){$('#themes').classList.toggle('pick',!edit);$('#tpick').hidden=edit;$('#tedit').hidden=!edit}
-function openThemes(){draft=null;mode(false);list();if(!$('#themes').open)$('#themes').show();const b=$('#tlist [aria-pressed=true]');b?.scrollIntoView({block:'nearest'});b?.focus({preventScroll:true})}
+function openThemes(){draft=null;mode(false);pickTab(false);list();if(!$('#themes').open)$('#themes').show();const b=$('#tlist [aria-pressed=true]');b?.scrollIntoView({block:'nearest'});b?.focus({preventScroll:true})}
 function closeThemes(){if(draft){applyTheme(before);draft=null;repaint()}$('#themes').close();$('#bt').focus()}
 function edit(t0){before=theme;draft=t0;$('#tname').value=draft.name;$('#tglow').value=draft.glow;$('#tfx').checked=draft.fx;$('#tlook').innerHTML=Object.keys(LOOKS).map(k=>`<option value="${k}">${esc(t('theme.l.'+k))}</option>`).join('');$('#tlook').value=LOOKS[draft.look]?draft.look:'glass';$('#tdel').hidden=!draft.id;
   $('#tcol').innerHTML=COLORS.map(c=>`<label><input type="color" data-c="${c}" value="${draft[c]}">${esc(t('theme.c.'+c))}</label>`).join('');mode(true);preview();$('#tname').focus()}
@@ -1046,11 +1053,12 @@ function preview(){COLORS.forEach(c=>draft[c]=$(`#tcol [data-c=${c}]`).value);dr
 $('#bt').onclick=()=>$('#themes').open?closeThemes():openThemes();$('#tclose').onclick=closeThemes;
 $('#themes').onkeydown=e=>{if(e.key=='Escape'){e.preventDefault();closeThemes()}};
 $('#tlist').onclick=e=>{const b=e.target.closest('[data-th]');if(!b)return;rememberTheme(all().find(x=>x.id==b.dataset.th));list();repaint();$('#tlist [aria-pressed=true]').focus()};
-$('#tbc').onclick=e=>{const b=e.target.closest('[data-bk]');if(!b)return;pickBack({color:b.dataset.bk});$('#tbc [aria-checked=true]').focus({preventScroll:true})};
-$('#tbc').onkeydown=e=>{const n={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key],l=[...$('#tbc').children],i=l.indexOf(e.target);if(!n||i<0)return;e.preventDefault();l[(i+n+l.length)%l.length].click()};
+$('#tta').onclick=()=>pickTab(false);$('#ttb').onclick=()=>pickTab(true);
+$('#tback2').onclick=e=>{const k=e.target.closest('[data-bk]')?.dataset.bk;if(!k)return;pickBack(k=='own'||k.startsWith('x-')?{color:k,pattern:'own'}:{color:k});$('#tback2 [aria-checked=true]').focus({preventScroll:true})};
+$('#tback2').onkeydown=e=>{const n={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key],l=[...$('#tback2').querySelectorAll('[data-bk]')],i=l.indexOf(e.target);if(!n||i<0)return;e.preventDefault();l[(i+n+l.length)%l.length].click()};
 $('#tbp').onchange=()=>pickBack({pattern:$('#tbp').value});
 /* editing starts from what is on screen: the chosen background color becomes the theme's own */
-const worn=()=>{const p=backOf(theme).pattern;draftPat=p=='net'?'own':p;return{...seen}};
+const worn=()=>{const p=patternOf(theme,backOf(theme));draftPat=p=='net'?'own':p;return{...seen}};
 $('#tnew').onclick=()=>edit({...worn(),id:null,name:t('theme.copy',{name:theme.name}).slice(0,40)});$('#tmod').onclick=()=>edit(worn());
 $('#tedit').oninput=e=>{if(e.target.id!='tname')preview()};$('#tback').onclick=()=>{applyTheme(before);repaint();openThemes()};
 $('#tedit').onsubmit=async e=>{e.preventDefault();preview();draft.name=$('#tname').value.trim();

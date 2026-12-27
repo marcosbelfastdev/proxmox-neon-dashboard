@@ -822,10 +822,12 @@ class Backgrounds(unittest.TestCase):
         b = {"nord": {"color": "teal", "pattern": "dots"}}
         self.assertEqual(self.save(backgrounds=b), b)
         self.assertEqual(self.save(), b)     # a page opened before the update does not know about it
+        b = {"nord": {"color": "x-violet-lights", "pattern": "own"}}     # from the theme's own collection
+        self.assertEqual(self.save(backgrounds=b), b)
         self.assertEqual(self.save(backgrounds={}), {})
 
     def test_refused(self):
-        for b in ([], {"nord": "teal"}, {"nord": {"color": "beige", "pattern": "own"}}, {"nord": {"color": "teal"}}, {"No rd": {"color": "teal", "pattern": "own"}},
+        for b in ([], {"nord": "teal"}, {"nord": {"color": "beige", "pattern": "own"}}, {"nord": {"color": "teal"}}, {"nord": {"color": "x-<b>", "pattern": "own"}}, {"nord": {"color": ["teal"], "pattern": "own"}}, {"No rd": {"color": "teal", "pattern": "own"}},
                   {"nord": {"color": "teal", "pattern": ["dots"]}}, {"nord": {"color": "teal", "pattern": "own", "x": 1}}):
             with self.assertRaises(p.Refuse):
                 self.save(backgrounds=b)
