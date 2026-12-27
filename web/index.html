@@ -94,7 +94,7 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .bar2 h2{margin:0;flex:1 1 auto}
 .snt{flex:1;min-width:0}.sn{font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #vset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;align-items:start}#vset .card{padding:20px 22px}#vset h3{font-size:17px;margin:0 0 8px}#vset .note{margin:0 0 12px}#vset .f{display:block;margin-top:14px}#vset .f span{display:block;margin-bottom:6px}
-:is(#ord,#pset) select{width:100%;min-height:42px;font-size:14px}:is(#ord,#pset) .ck{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px;font-size:14px;cursor:pointer}:is(#ord,#pset) input{width:20px;height:20px;accent-color:var(--cyan)}
+:is(#ord,#pset) select{width:100%;min-height:42px;font-size:14px}:is(#ord,#pset,#hset) .ck{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px;font-size:14px;cursor:pointer}:is(#ord,#pset,#hset) input[type=checkbox]{width:20px;height:20px;accent-color:var(--cyan)}
 #set .acts{display:flex;gap:10px;margin-top:16px}#set .acts .b{min-height:40px}
 .gh{grid-column:1/-1;margin:10px 0 -4px;font:var(--tw) 15px var(--tf);color:var(--ink)}
 .gh small{margin-left:9px;font:13px var(--bf);color:var(--dim)}
@@ -116,8 +116,8 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .lbl .hwb,.meta .hwb{all:unset;box-sizing:border-box;display:inline-grid;place-items:center;width:30px;height:30px;margin:-8px -4px -8px 1px;vertical-align:middle;border-radius:var(--rb);cursor:pointer;color:var(--dim)}.hwb:hover{color:var(--ink)}.hwb svg{display:inline-block!important;margin:0!important;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.g .lbl:has(.hwb) b{display:inline}
 p.nx{margin:14px 0 4px;padding:8px 11px;border:1px dashed var(--bline);border-radius:var(--rb);background:var(--sunk);overflow-wrap:anywhere}.nx b{color:var(--ink)}
 #sched{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 16px;padding:9px 14px;border:1px solid var(--bline);border-radius:var(--rb);background:var(--sunk)}#sched span{flex:1 1 240px}
-:is(#hwd,#rbd,#pcd) .f{display:block;font-size:12.5px;margin-bottom:12px}:is(#hwd,#rbd,#pcd) :is(input[type=number],input[type=text],input[type=datetime-local],select){display:block;width:100%;min-height:42px;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}:is(#hwd,#rbd,#pcd) .acts{flex-wrap:wrap}#hwu{margin-right:auto}
-#hwd[open],#rbd[open],#pcd[open]{width:min(520px,calc(100vw - 28px));max-width:none}#hwt{font-size:15px;color:var(--ink);margin:2px 0 8px}#rbd fieldset{border:0;margin:0 0 6px;padding:0}#rbd legend{padding:0;font-size:12.5px;color:var(--dim)}#rbd .ck{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}#rbd .ck input{width:18px;height:18px;margin:0;accent-color:var(--cyan)}#rbw{margin:0 0 12px;padding-left:15px}#rbw p{margin:0 0 6px}
+:is(#hwd,#rbd,#pcd,#hcd) .f{display:block;font-size:12.5px;margin-bottom:12px}:is(#hwd,#rbd,#pcd,#hcd) :is(input[type=number],input[type=text],input[type=datetime-local],select){display:block;width:100%;min-height:42px;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}:is(#hwd,#rbd,#pcd,#hcd) .acts{flex-wrap:wrap}#hwu{margin-right:auto}
+#hwd[open],#rbd[open],#pcd[open],#hcd[open]{width:min(520px,calc(100vw - 28px));max-width:none}#hwt{font-size:15px;color:var(--ink);margin:2px 0 8px}#rbd fieldset{border:0;margin:0 0 6px;padding:0}#rbd legend{padding:0;font-size:12.5px;color:var(--dim)}#rbd .ck{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}#rbd .ck input{width:18px;height:18px;margin:0;accent-color:var(--cyan)}#rbw{margin:0 0 12px;padding-left:15px}#rbw p{margin:0 0 6px}
 /* what each machine has, line by line, with the pencil that changes it */
 .cfg{margin:12px 0 0;border-top:1px solid var(--rule)}.cfg>div{display:flex;align-items:center;gap:10px;min-height:38px;padding:3px 0;border-bottom:1px solid var(--rule)}.cfg dt{flex:0 0 76px;color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}.cfg dd{flex:1;min-width:0;margin:0;font-size:13px;overflow-wrap:anywhere}.cfg dd span{color:var(--dim)}.cfg .nt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cfg .hwb{all:unset;box-sizing:border-box;flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:var(--rb);cursor:pointer;color:var(--dim)}.cfg .hwb:hover{color:var(--ink)}
@@ -126,7 +126,7 @@ table.dk{width:100%;border-collapse:collapse;margin:2px 0 12px;font-size:12.5px;
 #cfd[open],#tkd[open]{width:min(560px,calc(100vw - 28px));max-width:none}#tkd[open]{width:min(760px,calc(100vw - 28px))}
 #cff .f{display:block;font-size:12.5px;margin-bottom:12px}#cff :is(input[type=number],input[type=text],select,textarea){display:block;width:100%;min-height:42px;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}#cff textarea{min-height:min(300px,45dvh);resize:vertical;font:14px/1.5 JB,monospace}#cff .ck{display:flex;align-items:center;gap:10px;min-height:42px;cursor:pointer}#cff .ck input{width:18px;height:18px;margin:0;accent-color:var(--cyan)}#cff .f small{display:block;min-height:1.4em;margin-top:4px;color:var(--dim);font-size:12.5px}#cfu{margin-right:auto}#cfd .acts{flex-wrap:wrap}
 #tkl details{border-bottom:1px solid var(--rule)}#tkl summary{display:flex;align-items:center;gap:10px;min-height:46px;padding:4px 0;cursor:pointer;list-style:none}#tkl summary::-webkit-details-marker{display:none}#tkl details[open] .chev{transform:rotate(45deg)}#tkl .t{flex:1;min-width:0;overflow-wrap:anywhere}#tkl .dot{width:9px;height:9px}#tkl pre{max-height:min(340px,45dvh);overflow:auto;margin:0 0 10px;padding:8px 10px;border:1px solid var(--rule);border-radius:var(--rb);background:var(--sunk);font:12px/1.5 JB,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-.half{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.hr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px;gap:10px;align-items:center;margin-bottom:8px}.hr.lbl{align-items:end}.sub.wr{white-space:normal;overflow:visible}#hcd .hr input{margin:0}#hcd .hr input:disabled{opacity:.55}#hcl button.b{display:grid;place-items:center;width:40px;min-height:42px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}#hcl button.b:hover{color:var(--ink)}#hcl svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.hr.lbl{font-size:12px;color:var(--dim)}#hcu{margin:14px 0 10px}#hcadd{margin:4px 0 12px}#hcd .half{align-items:end}.half{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 /* cards that can be dragged into another order */
 .pwr button.grip,.bo button.grip{touch-action:none;cursor:grab}[data-key] .head,.bo{user-select:none;-webkit-user-select:none}.canmove .head,.canmove .bo{cursor:grab}.moving,.moving *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}.held{opacity:.45;outline:2px dashed var(--ring);outline-offset:3px}
 #ghost{position:fixed;z-index:9;left:0;top:0;pointer-events:none;max-width:260px;padding:9px 14px;border:1px solid var(--ring);border-radius:var(--rb);background:var(--pop);color:var(--ink);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:var(--halo)}
@@ -146,7 +146,7 @@ table.dk{width:100%;border-collapse:collapse;margin:2px 0 12px;font-size:12.5px;
 .w-nm{width:170px}.w-id{width:84px}.w-us{width:110px}.w-wh{width:130px}.w-c{width:84px}.w-m{width:96px}.w-t{width:104px}
 @media(max-width:760px){#pw .x{display:none}.w-nm{width:auto}.pbar{flex-wrap:wrap}#pro{display:block;flex:1;min-width:0}#prw{flex:1 0 100%}.pbar input{flex:1}.pbar :is(input,select){min-height:44px;font-size:16px}#pw td{padding:11px 10px}#pw table{font-size:14px}}
 #ck{display:none;gap:6px;margin-top:8px}@media(pointer:coarse){#ck{display:flex}#ck button{flex:1;padding:0 4px;min-height:44px}}
-.pwr button.unset svg{opacity:.45}.pwr button.unset:hover svg{opacity:1}.hh{display:flex;align-items:center;gap:8px;margin:-4px 0 10px}.hh h3{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cl{margin-top:8px}#pl h4{margin:16px 0 4px;font-size:13px;color:var(--dim);font-weight:600}#pl.off{opacity:.5}#pl .it input{flex:none;margin:0}#pset .acts{margin-top:16px}#dopt{border:0;margin:14px 0 0;padding:0}#dopt label{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}#dopt input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--cyan)}#dopt b{font-weight:600}#dopt small{display:block;color:var(--dim);font-size:12.5px}#cck{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}#cck[hidden]{display:none}#cck input{width:20px;height:20px;margin:0;accent-color:var(--cyan)}#cwl.off{opacity:.5}:is(#cwl,#pl) button.b{display:grid;place-items:center;width:40px;min-height:40px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}#cwl button.b:hover{color:var(--ink)}:is(#cwl,#pl) svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}#cwl{margin:10px 0}:is(#cl,#cwl) .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}:is(#cl,#cwl) .it .t{flex:1;min-width:0;overflow-wrap:anywhere}#cl .ic{flex:none;width:18px;height:18px;color:var(--dim)}#cform .f{display:block;font-size:12.5px;margin-bottom:12px}#cform>.note{margin:0 0 12px}#con .acts{margin-top:10px}
+.pwr button.unset svg{opacity:.45}.pwr button.unset:hover svg{opacity:1}.hh{display:flex;align-items:center;gap:8px;margin:-4px 0 10px}.hh h3{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cl{margin-top:8px}#pl h4{margin:16px 0 4px;font-size:13px;color:var(--dim);font-weight:600}:is(#pl,#htl).off{opacity:.5}#pl .it input{width:20px;height:20px;accent-color:var(--cyan);flex:none;margin:0}:is(#pset,#hset) .acts{margin-top:16px}#hset .f{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;margin-top:16px}#hte{width:90px;min-height:42px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}#dopt{border:0;margin:14px 0 0;padding:0}#dopt label{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}#dopt input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--cyan)}#dopt b{font-weight:600}#dopt small{display:block;color:var(--dim);font-size:12.5px}#cck{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}#cck[hidden]{display:none}#cck input{width:20px;height:20px;margin:0;accent-color:var(--cyan)}#cwl.off{opacity:.5}:is(#cwl,#pl) button.b{display:grid;place-items:center;width:40px;min-height:40px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}#cwl button.b:hover{color:var(--ink)}:is(#cwl,#pl) svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}#cwl{margin:10px 0}:is(#cl,#cwl) .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}:is(#cl,#cwl) .it .t{flex:1;min-width:0;overflow-wrap:anywhere}#cl .ic{flex:none;width:18px;height:18px;color:var(--dim)}#cform .f{display:block;font-size:12.5px;margin-bottom:12px}#cform>.note{margin:0 0 12px}#con .acts{margin-top:10px}
 #lg.y{white-space:pre;overflow-wrap:normal;tab-size:2;padding-left:0}.y .f{position:sticky;left:0;width:fit-content;padding:0 10px 6px;color:var(--ydim);white-space:normal;overflow-wrap:anywhere}.yf{counter-reset:l;width:max-content;min-width:100%}.yf+.yf{margin-top:16px}.y p{padding:0 10px}
 .y .l{counter-increment:l}.y .l::before{content:counter(l);display:inline-block;width:3.2em;margin-right:12px;padding-right:8px;text-align:right;color:var(--ydim);opacity:.65;border-right:1px solid var(--rule);user-select:none;-webkit-user-select:none}
 .yk{color:var(--ykey)}.ys{color:var(--ystr)}.yn{color:var(--ynum)}.yv{color:var(--yvar)}.yc{color:var(--ydim);font-style:italic}.yp{color:var(--ydim)}
@@ -265,8 +265,12 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
       <label class="ck"><input type="checkbox" id="pon"><span data-t="pace.on"></span></label><div id="pl"></div>
       <label class="f" id="poffl"><span data-t="pace.off"></span><select id="poff"></select></label>
       <div class="acts"><button class="b" id="padd" data-t="pace.add"></button></div></div>
+    <div class="card" id="hset" hidden><h3 data-t="heat.title"></h3><p class="note" data-t="heat.text"></p>
+      <label class="ck"><input type="checkbox" id="hton"><span data-t="heat.on"></span></label><p class="note" id="htn" role="status"></p><div id="htl"></div>
+      <div class="acts"><button class="b" id="htadd" data-t="pace.add"></button></div>
+      <form id="htf"><label class="f"><span data-t="heat.every"></span><input type="number" id="hte" min="2" max="60" required inputmode="numeric"></label></form></div>
     <div class="card" id="set"><h3 data-t="set.backup"></h3><p class="note" data-t="set.text"></p>
-      <ul><li data-t="set.i.themes"></li><li data-t="set.i.stacks"></li><li data-t="set.i.servers"></li><li data-t="set.i.consoles"></li><li data-t="set.i.pace"></li><li data-t="set.i.watch"></li><li data-t="set.i.services"></li><li data-t="set.i.cards"></li><li data-t="set.i.prefs"></li></ul>
+      <ul><li data-t="set.i.themes"></li><li data-t="set.i.stacks"></li><li data-t="set.i.servers"></li><li data-t="set.i.consoles"></li><li data-t="set.i.pace"></li><li data-t="set.i.heat"></li><li data-t="set.i.watch"></li><li data-t="set.i.services"></li><li data-t="set.i.cards"></li><li data-t="set.i.prefs"></li></ul>
       <div class="acts"><button class="b" id="tdown" data-t="set.download"></button><button class="b" id="tup" data-t="set.restore"></button><input type="file" id="tfile" accept=".json,application/json" hidden></div></div>
   </section>
 </main>
@@ -322,6 +326,13 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <label class="f"><span data-t="pace.up"></span><input type="number" id="pcu" min="0" max="600" step="1" required inputmode="numeric"></label></div>
     <p class="note" data-t="pace.how"></p><p class="note err" id="pce" role="alert"></p></form>
   <div class="acts"><button class="b" id="pcx" data-t="action.cancel"></button><button class="b" form="pcf" data-t="theme.save"></button></div></dialog>
+<dialog class="card" id="hcd" aria-labelledby="hch"><h3 id="hch"></h3>
+  <form id="hcf"><div id="hcw"><label class="f"><span data-t="theme.name"></span><input type="text" id="hcn" maxlength="40" required autocomplete="off"></label>
+    <div class="half"><label class="f"><span data-t="heat.temp"></span><input type="number" id="hct" min="30" max="100" inputmode="numeric"></label>
+    <label class="f"><span data-t="heat.fan"></span><input type="number" id="hcr" min="1" max="500" inputmode="numeric"></label></div><p class="note" data-t="heat.either"></p></div>
+    <p class="note" id="hcu"></p><div class="hr lbl" aria-hidden="true"><span id="hk1"></span><span id="hk2"></span></div><div id="hcl"></div>
+    <button type="button" class="b" id="hcadd" data-t="heat.addstep"></button><p class="note err" id="hce" role="alert"></p></form>
+  <div class="acts"><button class="b" id="hcx" data-t="action.cancel"></button><button class="b" form="hcf" data-t="theme.save"></button></div></dialog>
 <dialog class="card" id="cax"><h3 id="cat"></h3>
   <div id="cways"><label class="ck" id="cck"><input type="checkbox" id="cssh"><span data-t="con.ssh"></span></label><p class="note" id="chow"></p><div id="cwl"></div><button class="b" id="cadd" data-t="con.add"></button>
     <div class="acts"><button class="b" id="cdone" data-t="theme.close"></button><button class="b" id="cgo" data-t="con.go"></button></div></div>
@@ -395,18 +406,24 @@ function setB(root,id,u,T,free){
   requestAnimationFrame(()=>b.querySelector('.fill').style.clipPath=`inset(0 ${100-p}% 0 0 round 6px)`);
   b.querySelector('.track').style.filter=`drop-shadow(0 0 calc(${2+p/12}px*var(--glow)) ${col(p)})`}
 
+let hostNums=[];
+/* the numbers under the gauges; the clock and its limit are read every second */
+const ghz=m=>nf(m/1000,1)+' GHz';
+function hostStats(){const n=S.node,l=[...hostNums,...(n.mhz?[[ghz(n.mhz),t('host.clock',{max:ghz(n.maxmhz*(n.limit??100)/100)})]]:[]),...(n.limit!=null?[[pct(n.limit),n.limitBy?t('host.limit.by',{name:n.limitBy}):t('host.limit')]]:[])],h=$('#hs');
+  if(h.children.length!=l.length)h.innerHTML=l.map(()=>'<div><div class="num"></div><div class="lbl"></div></div>').join('');
+  l.forEach(([v,k],i)=>{const[a,b]=h.children[i].children;if(a.textContent!=v)a.textContent=v;if(b.textContent!=k)b.textContent=k})}
 const hostCpu=()=>setG($('#hg'),'CPU',S.node.cpu*100,pct(S.node.cpu*100,1,1),t('host.threads',{n:S.node.cpus}));
 function host(){
   const n=S.node; if(!n.name)return;
   $('#hn').textContent=n.name;const hc=procBtn(machine(0))+conBtn(machine(0))+(S.can?.restart?`<button class="b" data-reboot data-tip="${esc(t('node.tip'))}" aria-haspopup="dialog" aria-label="${esc(t('node.restart'))}">${ic('restart')}</button>`:'');if(sig.hc!=hc){sig.hc=hc;$('#hc').innerHTML=hc}
   if(!$('#hg').children.length){
     $('#hg').innerHTML=ring('CPU',0,t('host.cpu'),'',116)+ring('RAM',0,t('host.ram'),'',116)+(n.temp!=null?semi('temp',t('host.temp')):'');
-    $('#hs').innerHTML=[t('host.uptime'),t('host.running'),t('host.load'),...(n.fan?[t('host.fan',{max:nf(n.fan[1]/60,0)})]:[])].map(l=>`<div><div class="num"></div><div class="lbl">${l}</div></div>`).join('')}
+    }
   hostCpu();
   setG($('#hg'),'RAM',pc(n.mem,n.maxmem),pct(pc(n.mem,n.maxmem)),t('size.of',{used:size(n.mem),total:size(n.maxmem)}));
   if(n.temp!=null)setG($('#hg'),'temp',n.temp,unit(n.temp,'celsius','short').replace(' ',''),t('host.processor'));
   const G=S.guests.filter(g=>g.type!='docker'),run=l=>l.filter(g=>g.status=='running').length,on=run(S.guests);
-  [up(n.uptime),`${run(G)}/${G.length}`,nf(+n.load[0],2),n.fan?t('host.rps',{n:nf(n.fan[0]/60,1)}):'–'].forEach((v,i)=>{const e=$('#hs').children[i];if(e)e.firstChild.textContent=v});
+  hostNums=[[up(n.uptime),t('host.uptime')],[`${run(G)}/${G.length}`,t('host.running')],[nf(+n.load[0],2),t('host.load')],...(n.fan?[[t('host.rps',{n:nf(n.fan[0]/60,1)}),t('host.fan',{max:nf(n.fan[1]/60,0)})]]:[])];hostStats();
   const st=[{name:t('host.root'),used:n.disk,total:n.maxdisk},...S.storages.filter(s=>s.ok&&s.name!='local')], k=st.map(s=>s.name).join();
   if(sig.st!=k){sig.st=k;$('#st').innerHTML=st.map(s=>barH(s.name,s.name)).join('')}
   st.forEach(s=>setB($('#st'),s.name,s.used,s.total));
@@ -747,12 +764,12 @@ async function load(){let got=false;
     if(S.error||age>30){live(false,t('top.stale'));alertBox(t('alert.stale')+(S.error?` (${S.error})`:''))}
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
   }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
-function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(v=='stacks')stacksView();else if(v=='boot'){bootView();layout()}else if(v){paceList();accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
+function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(v=='stacks')stacksView();else if(v=='boot'){bootView();layout()}else if(v){paceList();heatList();accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
 langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);spanList();S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 // só a CPU do host, uma vez por segundo; se falhar, o load() é quem avisa
 (async function tick(){const at=Date.now();
   if(!document.hidden&&S?.node?.name&&!view())try{const r=await fetch('api/host/cpu',{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(5000)});
-    if(r.ok){const{cpu}=await r.json();if(cpu!=null&&S?.node?.name){S.node.cpu=cpu;hostCpu()}}}catch{}
+    if(r.ok){const{cpu,...c}=await r.json();if(S?.node?.name){Object.assign(S.node,c);hostStats();if(cpu!=null){S.node.cpu=cpu;hostCpu()}}}}catch{}
   setTimeout(tick,Math.max(100,1000-(Date.now()-at)))})();
 document.addEventListener('visibilitychange',()=>document.hidden||load());
 
@@ -1058,7 +1075,7 @@ $('#con').onclose=()=>{const me=cn;cn=null;me?.eye?.disconnect();me?.ws?.close()
 let pe=null;
 const cts=()=>S.guests.filter(g=>g.type!='docker').sort((a,b)=>a.id-b.id),pwho=v=>v?where(v,S.guests.find(g=>g.id==v)?.name):t('pace.global');
 function paceList(){const p=S.pace;if(!p)return;const vs=[...new Set([0,...p.profiles.map(x=>x.vmid),...p.off])].sort((a,b)=>a-b);
-  const h=vs.map(v=>{const l=p.profiles.filter(x=>x.vmid==v),off=v&&p.off.includes(v),btn=(k,id,l,i,n)=>`<button class="b" data-${k}="${id}" data-tip="${esc(t(l))}" aria-label="${esc(t(l)+' '+n)}">${ic(i)}</button>`;
+  const h=vs.map(v=>{const l=p.profiles.filter(x=>x.vmid==v),off=v&&p.off.includes(v),btn=(k,id,l,i,n)=>`<button class="b more" data-${k}="${id}" data-tip="${esc(t(l))}" aria-label="${esc(t(l)+' '+n)}">${ic(i)}</button>`;
     return`<h4>${esc(pwho(v))}</h4>`+(off?`<div class="it"><div class="t"><div>${esc(t('pace.isoff'))}</div><div class="sub">${esc(t('pace.isoff.text'))}</div></div>${btn('on',v,'pace.turnon','close',pwho(v))}</div>`:'')+
       (l.length?l.map(x=>{const d=p.default[v]==x.id;return`<div class="it">${l.length>1?`<input type="radio" name="pd${v}" data-def="${x.id}" ${d?'checked':''} aria-label="${esc(t('pace.default')+': '+x.name)}">`:''}<div class="t"><div>${esc(x.name)}</div><div class="sub">${esc(t('pace.row',{down:span(x.down),up:span(x.up)})+(d&&l.length>1?' · '+t('pace.default'):''))}</div></div>${btn('ed',x.id,'theme.edit','edit',x.name)}${btn('rm',x.id,'pace.remove','close',x.name)}</div>`}).join(''):off?'':`<p class="note">${esc(t('pace.none'))}</p>`)}).join('');
   $('#pon').checked=p.on;$('#pl').classList.toggle('off',!p.on);
@@ -1077,6 +1094,39 @@ function editPace(x){pe=x?.id||null;$('#pch').textContent=t(x?'pace.edit':'pace.
 $('#padd').onclick=()=>editPace();$('#pcx').onclick=()=>$('#pcd').close();
 $('#pcf').onsubmit=async e=>{e.preventDefault();const x={...(pe?{id:pe}:{}),vmid:+$('#pcw').value,name:$('#pcn').value.trim(),down:+$('#pcd1').value,up:+$('#pcu').value},l=S.pace.profiles;
   if(await savePace({profiles:pe?l.map(y=>y.id==pe?x:y):[...l,x]}))$('#pcd').close()};
+/* processor limit by heat: every profile is always at work, and the lowest limit wins */
+let he=null;   /* id of the profile in the window, null for a new one, 'up' for the way back */
+const deg=v=>unit(v,'celsius','short'),stairs=(l,k)=>l.map(([n,w])=>t(k,{n:pct(n),time:span(w)}).replace(/ /g,'\u00a0')).join(' → ');
+function heatList(){const c=S.heat,n=S.node;$('#hset').hidden=!c;if(!c)return;
+  const btn=(k,id,name,l,i)=>`<button class="b more" data-${k}="${id}" data-tip="${esc(t(l))}" aria-label="${esc(t(l)+' '+name)}">${ic(i)}</button>`,fan=x=>t('host.rps',{n:nf(x.rps,0)}),
+    when=x=>x.temp&&x.rps?t('heat.when.both',{temp:deg(x.temp),fan:fan(x)}):x.temp?deg(x.temp):t('heat.when.fan',{fan:fan(x)}),row=(name,a,b,buttons)=>`<div class="it"><div class="t"><div>${esc(name)}</div><div class="sub wr">${esc(a)}</div><div class="sub wr">${esc(b)}</div></div>${buttons}</div>`,
+    h=c.profiles.map(x=>row(x.name,when(x),stairs(x.down,'heat.stair'),btn('ed',x.id,x.name,'theme.edit','edit')+btn('rm',x.id,x.name,'pace.remove','close'))).join('')||`<p class="note">${esc(t('heat.none'))}</p>`,
+    u=row(t('heat.back'),t('heat.back.when'),stairs(c.up,'heat.stair.up'),btn('ed','up',t('heat.back'),'theme.edit','edit'));
+  $('#hton').checked=c.on;$('#htl').classList.toggle('off',!c.on);$('#htn').textContent=c.on&&n.limit!=null?(n.limitBy?t('heat.now.by',{n:pct(n.limit),name:n.limitBy}):t('heat.now')):'';
+  if(sig.heat!=h+u){sig.heat=h+u;$('#htl').innerHTML=h+u}
+  if(document.activeElement!=$('#hte'))$('#hte').value=c.every}
+async function saveHeat(x){try{S.heat=await post('api/calor',{...S.heat,...x});heatList();return 1}catch(e){sig.heat='';heatList();if($('#hcd').open)$('#hce').textContent=e.message;else toast(e.message,1)}}
+$('#hton').onchange=()=>saveHeat({on:$('#hton').checked});
+$('#htf').onsubmit=e=>{e.preventDefault();$('#hte').blur()};
+$('#hte').onchange=()=>{if($('#htf').reportValidity())saveHeat({every:+$('#hte').value})};
+$('#htl').onclick=async e=>{const b=e.target.closest('button');if(!b)return;hideTip();if(b.dataset.ed=='up')return editHeat('up');const x=S.heat.profiles.find(x=>x.id==(b.dataset.ed||b.dataset.rm));if(!x)return;if(b.dataset.ed)return editHeat(x);
+  if(await ask(t('theme.ask',{name:x.name}),t('heat.ask.remove'),'',t('pace.remove')))saveHeat({profiles:S.heat.profiles.filter(y=>y.id!=x.id)})};
+/* one line for each step: percentage and seconds. The way back always ends at 100% */
+function heatRow(n,w){const up=he=='up',end=up&&n==100,d=document.createElement('div');d.className='hr';
+  d.innerHTML=`<input type="number" min="20" max="${up?100:99}" required inputmode="numeric" value="${n}" ${end?'disabled':''} aria-label="${esc($('#hk1').textContent)}"><input type="number" min="1" max="3600" required inputmode="numeric" value="${w}" aria-label="${esc($('#hk2').textContent)}">`+(end?'':`<button type="button" class="b" data-tip="${esc(t('heat.rmstep'))}" aria-label="${esc(t('heat.rmstep'))}">${ic('close')}</button>`);return d}
+function editHeat(x){const up=x=='up';he=up?'up':x?.id||null;$('#hch').textContent=t(up?'heat.back':x?'pace.edit':'pace.add');$('#hce').textContent='';$('#hcw').hidden=up;$('#hcn').required=!up;
+  $('#hcu').textContent=t(up?'heat.up.text':'heat.down.text');$('#hk1').textContent=t(up?'heat.up.to':'heat.down.to');$('#hk2').textContent=t(up?'heat.up.wait':'heat.down.wait');
+  $('#hcn').value=up?'':x?.name||'';$('#hct').value=up?'':x?x.temp??'':60;$('#hcr').value=up?'':x?.rps??'';
+  $('#hcl').replaceChildren(...(up?S.heat.up:x?.down||[[90,5],[80,5],[70,5],[60,5]]).map(s=>heatRow(...s)));$('#hcd').showModal();(up?$('#hcl input'):$('#hcn')).focus()}
+$('#hcl').onclick=e=>{const b=e.target.closest('button');if(b){hideTip();b.parentNode.remove();$('#hcadd').focus({preventScroll:true})}};
+$('#hcadd').onclick=()=>{const l=[...$('#hcl').children],up=he=='up',last=up?l.at(-2):l.at(-1),v=last?[...last.querySelectorAll('input')].map(i=>+i.value):[up?40:100,up?60:5],r=heatRow(up?Math.min(99,v[0]+10):Math.max(20,v[0]-10),v[1]||5);
+  if(up)l.at(-1).before(r);else $('#hcl').append(r);r.firstChild.focus();r.firstChild.select()};
+$('#htadd').onclick=()=>editHeat();$('#hcx').onclick=()=>$('#hcd').close();
+$('#hcf').onsubmit=async e=>{e.preventDefault();const v=i=>$(i).value===''?null:+$(i).value,steps=[...$('#hcl').children].map(r=>[...r.querySelectorAll('input')].map(i=>+i.value)),bad=k=>$('#hce').textContent=t(k),up=he=='up';
+  if(!steps.length)return bad('heat.nostep');if(new Set(steps.map(s=>s[0])).size<steps.length)return bad('heat.twice');
+  if(up)return void(await saveHeat({up:steps})&&$('#hcd').close());
+  const x={...(he?{id:he}:{}),name:$('#hcn').value.trim(),temp:v('#hct'),rps:v('#hcr'),down:steps},l=S.heat.profiles;if(!x.temp&&!x.rps)return bad('heat.need');
+  if(await saveHeat({profiles:he?l.map(y=>y.id==he?x:y):[...l,x]}))$('#hcd').close()};
 /* how to get in: a container opens straight from the host or over SSH; VMs and the host, only over SSH. Each can have several SSH connections */
 let ca=null,cid=null,caOpen=false;   // machine, connection being edited (null: a new one), and whether to go straight to the console after saving
 const conWay=g=>{const c=g.console,n=c?.ssh?.length;return!c?.ready?t('con.none'):!c.on?t('con.direct'):n>1?t('con.ssh.n',{n:nf(n)}):`${conName(g,c.ssh[0])} · ${t(c.ssh[0].auth=='key'?'con.by.key':'con.by.password')}`};

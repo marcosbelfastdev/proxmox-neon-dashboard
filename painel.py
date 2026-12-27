@@ -5,7 +5,7 @@ Login pelos realms que o próprio Proxmox informa (PAM, PVE, LDAP, AD, OpenID...
 tem permissão de administrar as VMs. Também lê e comanda servidores Docker de fora, por SSH. Config por variáveis de ambiente (ver README). Só biblioteca padrão.
 """
 import calendar
-import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, socketserver, ssl, stat, struct, subprocess, sys, termios, threading, time
+import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, signal, socketserver, ssl, stat, struct, subprocess, sys, termios, threading, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -394,6 +394,149 @@ def net_history(minutes):
     if not old or now - old[0] > 25:
         old = net_cache[minutes] = (now, net_points(pve("GET", f"/nodes/{NODE}/rrddata?timeframe={SPANS[minutes]}&cf=AVERAGE"), minutes, now))
     return old[1]
+
+
+# Limite do processador pelo calor. Cada perfil age quando o processador chega à temperatura dele ou a ventoinha à rotação dele (um dos dois
+# pode faltar): o limite desce para o próximo degrau da lista dele (`down`: [% da frequência máxima, segundos até ele poder descer de novo]).
+# Todos valem ao mesmo tempo, e fica o menor. Sem nenhum agindo pelo tempo do próximo degrau da subida (`up`: [%, segundos seguidos frio]),
+# sobe para ele; o último é sempre 100%. Desligado, o painel não toca no limite.
+HEAT_FILE = SETTINGS / "limite-cpu.json"
+HEAT_PCT = Path(E.get("HEAT_PCT", "/sys/devices/system/cpu/intel_pstate/max_perf_pct"))
+CPUFREQ = "/sys/devices/system/cpu/cpu[0-9]*/cpufreq/"
+MAX_HEATS, MAX_CUTS = 10, 20
+NO_HEAT = {"on": False, "every": 5, "up": [[n, 60] for n in range(50, 101, 10)], "profiles": []}
+
+
+def clean_heat(d, code="heat"):
+    num = lambda v, a, b: type(v) is int and a <= v <= b
+    maybe = lambda v, a, b: v is None or num(v, a, b)
+    # cada porcentagem uma vez só, com o tempo dela
+    steps = lambda l, top: isinstance(l, list) and 1 <= len(l) <= MAX_CUTS and all(isinstance(v, list) and len(v) == 2 and num(v[0], 20, top) and num(v[1], 1, 3600) for v in l) and len({v[0] for v in l}) == len(l)
+    if not (isinstance(d, dict) and type(d.get("on")) is bool and num(d.get("every"), 2, 60) and steps(d.get("up"), 100) and max(d["up"])[0] == 100
+            and isinstance(d.get("profiles"), list) and len(d["profiles"]) <= MAX_HEATS):
+        raise Refuse(code)
+    out = []
+    for x in d["profiles"]:
+        if not (isinstance(x, dict) and isinstance(x.get("name"), str) and 0 < len(x["name"].strip()) <= 40
+                and maybe(x.get("temp"), 30, 100) and maybe(x.get("rps"), 1, 500) and (x.get("temp") or x.get("rps"))
+                and steps(x.get("down"), 99)
+                and (x.get("id") is None or isinstance(x["id"], str) and re.fullmatch(r"h-[0-9a-f]{8}", x["id"]))):
+            raise Refuse(code)
+        out.append({"id": x.get("id") or "h-" + secrets.token_hex(4), "name": x["name"].strip(), "temp": x.get("temp"), "rps": x.get("rps"), "down": sorted(x["down"], reverse=True)})
+    if len({x["id"] for x in out}) < len(out):
+        raise Refuse(code)
+    return {**{k: d[k] for k in ("on", "every")}, "up": sorted(d["up"]), "profiles": out}
+
+
+try:
+    heat = clean_heat(json.loads(HEAT_FILE.read_text()))
+except FileNotFoundError:
+    heat = NO_HEAT
+COOL = {"limit": 100, "by": None, "cold": None, "hold": {}}   # limite em vigor, quem o pôs, desde quando nenhum perfil age, e até quando cada um espera
+heat_now = COOL
+heat_poke = threading.Event()
+
+
+def save_heat(d):
+    global heat
+    new = clean_heat(d)
+    with lock:
+        write_private(HEAT_FILE, new)
+        heat = new
+    heat_poke.set()
+    return new
+
+
+def heat_step(conf, now, temp, rps, clock):
+    """O próximo estado, dadas a temperatura (°C) e a rotação (por segundo). Sem nenhuma leitura, fica como está."""
+    if temp is None and rps is None:
+        return {**now, "cold": None}
+    hit, limit, by, hold = False, now["limit"], now["by"], {i: t for i, t in now["hold"].items() if t > clock}
+    for x in conf["profiles"]:
+        if x["temp"] and temp is not None and temp >= x["temp"] or x["rps"] and rps is not None and rps >= x["rps"]:
+            hit = True
+            to = next((s for s in x["down"] if s[0] < now["limit"]), None)
+            if to and x["id"] not in hold:   # a espera de um perfil não segura os outros
+                hold[x["id"]] = clock + to[1]
+                if to[0] < limit:
+                    limit, by = to[0], x["name"]
+    if hit or limit >= 100:
+        return {"limit": limit, "by": by, "cold": None, "hold": hold}
+    cold = clock if now["cold"] is None else now["cold"]
+    to = next(s for s in conf["up"] if s[0] > limit)
+    if clock - cold >= to[1]:
+        limit, cold = to[0], clock
+    return {"limit": limit, "by": by if limit < 100 else None, "cold": cold if limit < 100 else None, "hold": hold}
+
+
+def heat_wait(conf, now, clock):
+    """Segundos até a próxima conferência: o intervalo normal ou, antes dele, o fim de uma espera."""
+    ends = list(now["hold"].values())
+    if now["cold"] is not None:
+        ends.append(now["cold"] + next(s for s in conf["up"] if s[0] > now["limit"])[1])
+    return max(1, min([conf["every"], *(t - clock for t in ends if t > clock)]))
+
+
+def set_limit(n):
+    HEAT_PCT.write_text(str(n))
+
+
+def heat_tick():
+    """Uma conferência: lê os sensores e, se for o caso, muda o limite."""
+    global heat_now
+    conf, f = heat, None
+    if any(x["rps"] for x in conf["profiles"]):
+        f = fan()
+    temp, rps = cpu_temp(), f and f[0] / 60
+    clock = time.monotonic()
+    new = heat_step(conf, heat_now, temp, rps, clock)
+    if new["limit"] != heat_now["limit"]:
+        set_limit(new["limit"])
+        print(f"limite do processador: {heat_now['limit']}% -> {new['limit']}% ({new['by'] or 'frio'}; {temp} °C, {round(rps, 1) if rps else '-'} rot/s)", flush=True)
+    heat_now = new
+    return heat_wait(conf, new, clock)
+
+
+def poll_heat():
+    global heat_now
+    was = False
+    while HEAT_PCT.exists():
+        heat_poke.clear()
+        conf, wait = heat, None
+        try:
+            if conf["on"]:
+                if not was:   # o que uma execução anterior tenha deixado não vale mais
+                    set_limit(100)
+                    heat_now, was = COOL, True
+                wait = heat_tick()
+            elif was:
+                set_limit(100)
+                heat_now, was = COOL, False
+        except OSError as e:
+            print("limite do processador:", repr(e), file=sys.stderr, flush=True)
+            wait = conf["every"]
+        heat_poke.wait(wait)
+
+
+def leave(*_):
+    """O serviço está parando: o processador não pode ficar limitado sem ninguém para devolver."""
+    try:
+        if heat["on"] and HEAT_PCT.exists():
+            set_limit(100)
+    except OSError:
+        pass
+    os._exit(0)
+
+
+def cpu_clock():
+    """Frequência média dos núcleos agora e o máximo do processador, em MHz, com o limite em vigor."""
+    out = {}
+    try:
+        l = [int(Path(f).read_text()) for f in glob.glob(CPUFREQ + "scaling_cur_freq")]
+        out = {"mhz": round(sum(l) / len(l) / 1000), "maxmhz": max(int(Path(f).read_text()) for f in glob.glob(CPUFREQ + "cpuinfo_max_freq")) // 1000}
+    except (OSError, ValueError, ZeroDivisionError):
+        pass
+    return {**out, "limit": heat_now["limit"] if heat["on"] and HEAT_PCT.exists() else None, "limitBy": heat_now["by"]}
 
 
 def cpu_ticks():
@@ -2120,6 +2263,7 @@ def restore_settings(d):
     access = {c["id"]: c for c in map(clean_access, access)}
     rhythm = clean_pace(d["pace"], "setfile") if d.get("pace") is not None else None
     seen = clean_watch(d["watch"], "setfile") if d.get("watch") is not None else None
+    warm = clean_heat(d["heat"], "setfile") if d.get("heat") is not None else None
     with lock:
         merged = {**groups, **{x["id"]: x for x in stacks if x["id"] not in groups}}   # na ordem do arquivo
         if len(merged) > MAX_STACKS:
@@ -2149,6 +2293,8 @@ def restore_settings(d):
         save_pace(rhythm)
     if seen:
         save_watch(seen)
+    if warm:
+        save_heat(warm)
     wake.set()
 
 
@@ -3885,7 +4031,10 @@ class H(BaseHTTPRequestHandler):
             out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell), "slow": slow_info(g["id"]), "boxes": len(boxes.get(g["id"], []))} for g in out["guests"] + server_cards()]
             out["pace"] = pace
             out["watch"] = watch
+            out["heat"] = heat if HEAT_PCT.exists() else None
             out["node"] = {**out["node"], "console": console_info(0, shell)}
+            if out["node"].get("name"):
+                out["node"].update(cpu_clock())
             if out["node"].get("name") and host_cpu["cpu"] is not None:
                 out["node"]["cpu"] = host_cpu["cpu"]
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
@@ -3904,7 +4053,7 @@ class H(BaseHTTPRequestHandler):
                 print("rede:", repr(e), file=sys.stderr, flush=True)
                 return self.send(502, {"error": "unknown"})
         if path == "/api/host/cpu":
-            return self.send(200, host_cpu) if logged else self.send(401, {"error": "session"})
+            return self.send(200, {**host_cpu, **cpu_clock()}) if logged else self.send(401, {"error": "session"})
         if path == "/saude":
             ok = not state["error"] and time.time() - state["updated"] < 60
             return self.send(200 if ok else 503, {"ok": ok})
@@ -3915,7 +4064,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/preferencias":
             return self.send(200, read_prefs().get(logged) or {}) if logged else self.send(401, {"error": "session"})
         if path == "/api/ajustes":
-            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace, "watch": watch}) if logged else self.send(401, {"error": "session"})
+            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace, "watch": watch, "heat": heat}) if logged else self.send(401, {"error": "session"})
         if re.fullmatch(r"/api/services/\d{1,10}", path):
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -4053,6 +4202,13 @@ class H(BaseHTTPRequestHandler):
             try:
                 out = save_watch(d)
                 print(f"acao usuario={user!r} acao='monitoramento' resultado={out}", flush=True)
+                return self.send(200, out)
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path == "/api/calor":
+            try:
+                out = save_heat(d)
+                print(f"acao usuario={user!r} acao='limite do processador' resultado={out}", flush=True)
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
@@ -4206,7 +4362,9 @@ class Server(ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, leave)
     serve_pace()
+    threading.Thread(target=poll_heat, daemon=True).start()
     threading.Thread(target=poll_pve, daemon=True).start()
     threading.Thread(target=resume_slow, daemon=True).start()
     threading.Thread(target=poll_cpu, daemon=True).start()

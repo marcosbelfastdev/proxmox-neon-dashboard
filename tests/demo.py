@@ -39,7 +39,7 @@ def fill():
                   "maxdisk": 80 * G, "uptime": 90000 * on, "ip": None, "conf": {**c, "snapshots": len(SNAPS.get(v, []))}, "swap": p.ct_memory(v)[1], "maxswap": (c["ram"]["swap"] or 0) << 20 if kind == "lxc" else None})
     p.boxes[400] = [i for i in VM_BOXES if i["on"]]
     p.state.update(guests=l, updated=time.time(), node={"name": "demo", "cpu": .1, "cpus": 16, "model": "Demo CPU", "mem": 30 * G, "maxmem": 64 * G, "swap": 0, "maxswap": 8 * G, "disk": 20 * G,
-                   "maxdisk": 90 * G, "uptime": 900000, "load": ["0.5", "0.4", "0.3"], "version": "9.3", "kernel": "7.0", "temp": 45, "fan": None})
+                   "maxdisk": 90 * G, "uptime": 900000, "load": ["0.5", "0.4", "0.3"], "version": "9.3", "kernel": "7.0", "temp": 45, "fan": [1830, 3230]})
     p.state["storages"] = [{"name": n, "kind": "x", "used": 300 * G, "total": 800 * G, "ok": True} for n in ("local-lvm", "tank")]
 
 
@@ -203,5 +203,12 @@ p.inner.update({400: p.vm_inner(VM_BOXES), 101: {"items": [], "custom": False, "
     {"kind": "docker", "name": n, "st": "running", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")] + [
     {"kind": "docker", "name": "updater", "st": "exited", "on": False, "bad": False, "group": None, "text": "", "health": ""}] + [
     {"kind": "service", "name": n, "st": "running", "on": True, "bad": False, "group": None, "text": "", "health": ""} for n in ("ssh", "cron")]}})
+p.HEAT_PCT = p.DATA / "max_perf_pct"
+p.DATA.mkdir(parents=True, exist_ok=True)
+p.HEAT_PCT.write_text("60")
+p.heat = p.clean_heat({**p.NO_HEAT, "on": True, "profiles": [{"name": "Gentle", "temp": 59, "rps": None, "down": [[90, 5], [80, 5], [70, 5], [60, 5]]},
+                                                            {"name": "Strong", "temp": 63, "rps": 50, "down": [[60, 5], [50, 5], [40, 10]]}]})
+p.heat_now = {**p.COOL, "limit": 60, "by": "Gentle"}
+p.cpu_clock = lambda: {"mhz": 2300 + int(time.time() * 97) % 400, "maxmhz": 4500, "limit": p.heat_now["limit"] if p.heat["on"] else None, "limitBy": p.heat_now["by"]}
 if __name__ == "__main__":
     ThreadingHTTPServer(("127.0.0.1", int((sys.argv[1:] or ["8099"])[0])), Demo).serve_forever()

@@ -1043,5 +1043,80 @@ class Backgrounds(unittest.TestCase):
         self.assertEqual([*p.BACKS], ["own", "deep", "soft", *hues])
 
 
+class Heat(Base):
+    SOFT = {"id": "h-00000001", "name": "soft", "temp": 59, "rps": None, "down": [[90, 5], [80, 5], [70, 5], [60, 5]]}
+    HARD = {"id": "h-00000002", "name": "hard", "temp": 63, "rps": 50, "down": [[60, 5], [50, 5], [40, 5]]}
+
+    def conf(self, *l, **k):
+        return p.clean_heat({**p.NO_HEAT, "on": True, "profiles": list(l), **k})
+
+    def walk(self, conf, *seen, start=100, gap=5):
+        now, out = {**p.COOL, "limit": start}, []
+        for i, (temp, rps) in enumerate(seen):
+            now = p.heat_step(conf, now, temp, rps, 1000 + i * gap)
+            out.append(now["limit"])
+        return out, now
+
+    def test_two_profiles(self):
+        c = self.conf(self.SOFT, self.HARD)
+        self.assertEqual(self.walk(c, (58.9, 49.9))[0], [100])
+        self.assertEqual(self.walk(c, *[(59, 30)] * 6)[0], [90, 80, 70, 60, 60, 60])
+        self.assertEqual(self.walk(c, *[(63, 30)] * 4)[0], [60, 50, 40, 40])
+        self.assertEqual(self.walk(c, (59, 30), (63, 30), (60, 30))[0], [90, 60, 60])
+        self.assertEqual(self.walk(c, (60, 30), start=40)[0], [40])   # the soft one never raises what the hard one cut
+        self.assertEqual(self.walk(c, (50, 50))[1]["by"], "hard")
+
+    def test_each_step_has_its_wait(self):
+        slow = {**self.SOFT, "down": [[70, 10], [90, 5], [50, 1]]}   # any order
+        self.assertEqual(self.walk(self.conf(slow), *[(60, 0)] * 17, gap=1)[0], [90] * 5 + [70] * 10 + [50] * 2)
+        c = self.conf({**self.SOFT, "down": [[90, 60], [80, 60]]}, self.HARD)
+        self.assertEqual(self.walk(c, (60, 0), (60, 0), (63, 0), (63, 0))[0], [90, 90, 60, 50])   # one profile's wait doesn't hold the other
+
+    def test_only_one_trigger(self):
+        fan, heat = self.conf({**self.HARD, "temp": None}), self.conf({**self.HARD, "rps": None})
+        self.assertEqual((self.walk(fan, (99, 49))[0], self.walk(fan, (30, 50))[0]), ([100], [60]))
+        self.assertEqual((self.walk(heat, (62, 99))[0], self.walk(heat, (63, None))[0]), ([100], [60]))
+
+    def test_way_back(self):
+        c = self.conf(self.SOFT, up=[[100, 20], [90, 10], [70, 5]])
+        self.assertEqual(self.walk(c, *[(50, 30)] * 9, start=60)[0], [60, 70, 70, 90, 90, 90, 90, 100, 100])
+        self.assertEqual(self.walk(c, (50, 1), (50, 1), (59, 1), (50, 1), (50, 1), (50, 1), start=80)[0], [80, 80, 70, 70, 70, 90])   # heat starts the wait over
+        self.assertIsNone(self.walk(c, *[(50, 30)] * 5, start=95)[1]["by"])
+        self.assertEqual(self.walk(c, *[(None, None)] * 9, start=80)[0], [80] * 9)   # blind: stays
+
+    def test_next_check(self):
+        c = self.conf(self.SOFT, every=30, up=[[80, 7], [100, 90]])
+        for now, want in (({}, 30), ({"hold": {"x": 104}}, 4), ({"limit": 60, "cold": 100}, 7), ({"limit": 80, "cold": 100}, 30), ({"hold": {"x": 100.2}}, 1), ({"hold": {"x": 99}}, 30)):
+            self.assertEqual(p.heat_wait(c, {**p.COOL, **now}, 100), want)
+
+    def test_bad_values(self):
+        for x in ({"temp": None, "rps": None}, {"temp": 29}, {"temp": 101}, {"temp": 59.5}, {"rps": 0}, {"name": " "}, {"id": "../x"}, {"down": []}, {"down": [60]}, {"down": 60},
+                  {"down": [[19, 5]]}, {"down": [[100, 5]]}, {"down": [[60, 0]]}, {"down": [[60, 3601]]}, {"down": [[True, 5]]}, {"down": [[60, 5], [60, 9]]}, {"down": [[n, 5] for n in range(20, 41)]}):
+            self.refused("heat", p.clean_heat, {**p.NO_HEAT, "profiles": [{**self.HARD, **x}]})
+        for x in ({"every": 1}, {"up": []}, {"up": [[90, 5]]}, {"up": None}, {"on": 1}, {"profiles": None}, {"profiles": [self.SOFT] * 2}):
+            self.refused("heat", p.clean_heat, {**p.NO_HEAT, **x})
+        self.refused("setfile", p.clean_heat, {}, "setfile")
+
+    def test_writes_only_when_on(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "pct")
+            f.write_text("77")
+            waits, clock = [], [1000]
+
+            def wait(n):
+                waits.append((n, f.read_text()))
+                clock[0] += n or 0
+                if len(waits) == 2:
+                    p.save_heat(self.conf(self.SOFT))
+                elif len(waits) == 4:
+                    p.save_heat({**p.heat, "on": False})
+                elif len(waits) == 5:
+                    f.unlink()
+            with mock.patch.multiple(p, HEAT_PCT=f, HEAT_FILE=Path(d, "c.json"), heat=p.NO_HEAT, heat_now=p.COOL, cpu_temp=lambda: 60.0, fan=lambda: None), \
+                    mock.patch.object(p.heat_poke, "wait", wait), mock.patch.object(p.time, "monotonic", lambda: clock[0]):
+                p.poll_heat()
+            self.assertEqual(waits, [(None, "77"), (None, "77"), (5, "90"), (5, "80"), (None, "100")])
+
+
 if __name__ == "__main__":
     unittest.main()
