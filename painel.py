@@ -315,7 +315,7 @@ def nic_bytes():
 
 
 # Períodos do gráfico de rede, em minutos. Até LIVE_SPAN a página usa a leitura ao vivo (history); acima, o histórico que o próprio Proxmox grava.
-SPANS = {5: None, 10: None, 30: "hour", 60: "hour", 360: "day", 720: "day", 1440: "day", 10080: "week", 43200: "month"}
+SPANS = {1: None, 2: None, 5: None, 10: None, 30: "hour", 60: "hour", 360: "day", 720: "day", 1440: "day", 10080: "week", 43200: "month"}
 net_cache = {}   # minutos -> (quando, resposta)
 
 
