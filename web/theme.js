@@ -94,6 +94,42 @@ terracotta:'Olive Grove,c3cc94,none|Aegean,a9cfdf,none|Sandstone,ecd2a4,dots|Ros
 lavender:'Mint Field,c6ecd9,none|Peony,f8cbe0,dots|Blue Hour,c5d8f9,none|Honey,fae3b0,dots|Lilac Rain,e2d8fb,stripes',
 citrus:'Lime,cfe86a,dots|Grapefruit,ffb3a0,none|Orange Juice,ffb84d,stripes|Sky Stand,b5e0f5,none|Cream,fff0c2,dots'};
 for(const k in SCENES)SCENES[k]=SCENES[k].split('|').map(x=>{const p=x.split(',');return{id:'x-'+p[0].toLowerCase().replaceAll(' ','-'),name:p[0],bg:'#'+p[1],lights:p.length>3?['#'+p[2],'#'+p[3]]:null,pattern:p.at(-1)}});
+/* backgrounds of other themes that also suit this one */
+const ALSO={
+blockchain:'synthwave/neon-grid bitcoin/vault aurora/violet-sky',
+oxygen:'daylight/peach paper/linen mint/vanilla',
+matrix:'cyberpunk/acid-yellow lagoon/palm aurora/violet-sky',
+synthwave:'cyberpunk/hot-pink midnight/emerald-night blockchain/violet-chain',
+ember:'midnight/velvet synthwave/sunset aurora/violet-sky',
+daylight:'oxygen/rose-mist oxygen/brushed-steel mint/sea-glass',
+midnight:'burgundy/navy-club aurora/polar-night burgundy/cognac',
+bitcoin:'midnight/velvet synthwave/sunset graphite/carbon-fiber',
+cyberpunk:'synthwave/neon-grid synthwave/miami blockchain/magenta-block',
+aurora:'midnight/velvet abyss/trench synthwave/purple-haze',
+abyss:'aurora/glacier aurora/violet-sky dracula/bat-wing',
+nord:'forest/lake graphite/steel-blue dracula/blood-moon',
+dracula:'tokyo/shibuya synthwave/purple-haze burgundy/plum',
+tokyo:'synthwave/neon-grid aurora/glacier dracula/blood-moon',
+gruvbox:'forest/autumn forest/berry nord/violet-lights',
+graphite:'nord/snow-night bitcoin/vault blueprint/graphite-sheet',
+sakura:'daylight/lemon daylight/peach oxygen/rose-mist',
+mint:'solarized/seafoam lavender/lilac-rain sakura/matcha',
+paper:'swiss/yellow-poster lavender/lilac-rain solarized/seafoam',
+solarized:'paper/sage terracotta/aegean newsprint/money-pages',
+blueprint:'graphite/steel-blue abyss/bioluminescence amber/red-alert',
+amber:'matrix/phosphor ember/coal gruvbox/walnut',
+tangerine:'gruvbox/moss ember/golden-hour lagoon/palm',
+contrast:'graphite/carbon-fiber synthwave/starfield amber/red-alert',
+burgundy:'midnight/velvet lagoon/sand-bar nord/violet-lights',
+forest:'nord/violet-lights burgundy/navy-club lagoon/sunset-bay',
+lagoon:'cyberpunk/violet-rain synthwave/miami aurora/glacier',
+newsprint:'paper/linen lavender/lilac-rain solarized/seafoam',
+swiss:'citrus/cream lavender/blue-hour lavender/peony',
+pocket:'terracotta/olive-grove paper/kraft terracotta/aegean',
+terracotta:'paper/kraft citrus/grapefruit solarized/warm-sand',
+lavender:'mint/sea-glass daylight/peach sakura/matcha',
+citrus:'swiss/yellow-poster mint/watermelon solarized/olive-field'};
+const LENT=Object.entries(ALSO).map(([k,v])=>[k,v.split(' ').map(x=>{const[from,id]=x.split('/');return SCENES[from].find(s=>s.id=='x-'+id)})]);LENT.forEach(([k,l])=>SCENES[k].push(...l));
 const sceneOf=(t,id)=>Object.hasOwn(SCENES,t.id||'')?SCENES[t.id].find(s=>s.id==id):undefined;
 /* the background color, pulled back until the title and the texts on it are as readable as before (or 3.4:1 for the large title) */
 function backColor(t,id){const light=isLight(t),scene=sceneOf(t,id);if(!scene&&!BACKS.includes(id)||id=='own')return t.bg;

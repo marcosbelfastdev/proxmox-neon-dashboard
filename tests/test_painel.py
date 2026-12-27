@@ -1,5 +1,5 @@
 """Run with: python3 -m unittest discover -s tests   (no Proxmox needed)"""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -851,6 +851,19 @@ class NetworkChart(unittest.TestCase):
 
 class Backgrounds(unittest.TestCase):
     """Each theme can wear another background; the choice travels with the person's preferences."""
+    def test_every_theme_has_its_collection(self):
+        js = (Path(p.__file__).parent / "web/theme.js").read_text()
+        block = lambda name: dict(re.findall(r"^(\w+):'([^']*)'", js.split(f"const {name}={{")[1].split("};")[0], re.M))
+        own, also = block("SCENES"), block("ALSO")
+        slugs = {k: ["x-" + x.split(",")[0].lower().replace(" ", "-") for x in v.split("|")] for k, v in own.items()}
+        self.assertEqual(set(own), set(also))
+        for k, v in also.items():
+            lent = [x.split("/") for x in v.split()]
+            self.assertTrue(all("x-" + s in slugs[f] for f, s in lent), k)
+            every = slugs[k] + ["x-" + s for _, s in lent]
+            self.assertEqual((len(every), len(set(every))), (8, 8), k)
+            self.assertTrue(all(re.fullmatch(r"x-[a-z0-9-]{1,30}", s) for s in every), k)
+
     def save(self, **more):
         p.save_prefs("ana@pam", {"theme": "nord", "language": "en-US", "collapsed": [], "login": None, **more})
         return p.read_prefs()["ana@pam"]["backgrounds"]
