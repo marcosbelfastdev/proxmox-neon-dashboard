@@ -5,7 +5,7 @@ Login pelos realms que o próprio Proxmox informa (PAM, PVE, LDAP, AD, OpenID...
 tem permissão de administrar as VMs. Também lê e comanda servidores Docker de fora, por SSH. Config por variáveis de ambiente (ver README). Só biblioteca padrão.
 """
 import calendar
-import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, socketserver, ssl, struct, subprocess, sys, termios, threading, time
+import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, socketserver, ssl, stat, struct, subprocess, sys, termios, threading, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -2032,6 +2032,200 @@ def privs(user, cache={}):
     return got
 
 
+# ---------- processos (a janela no estilo do htop) ----------
+# CT e host: lidos do /proc do host, sem entrar na máquina. VM: pelo agente. Servidor de fora: pelo SSH já cadastrado.
+PROCS = r"""LC_ALL=C; export LC_ALL
+if [ -r /proc/1/stat ]; then
+  echo "L|$(getconf CLK_TCK 2>/dev/null || echo 100)|$(getconf PAGESIZE 2>/dev/null || echo 4096)"; cat /proc/uptime
+  cat /proc/[0-9]*/stat 2>/dev/null; echo ==
+  ps -ww -eo pid=,user:32=,args= 2>/dev/null || ps -o pid,user,args
+else
+  echo "B|100|4096"; ps -axww -o pid= -o ppid= -o user= -o %cpu= -o rss= -o state= -o etime= -o time= -o args= || exit 1
+  echo ==; ps -axww -o pid= -o comm=
+fi
+"""
+TICK = os.sysconf("SC_CLK_TCK")
+PAGE = os.sysconf("SC_PAGE_SIZE")
+proc_last = {}    # máquina -> (hora da leitura, segundos no relógio da máquina, {(pid, início): tiques}, resposta)
+proc_locks = {}
+proc_guard = threading.Lock()
+
+
+def stat_line(text):
+    """Os campos de /proc/PID/stat. O nome fica entre parênteses e pode ter espaços e parênteses."""
+    a, b = text.find("("), text.rfind(")")
+    f = text[b + 1:].split()
+    return {"pid": int(text[:a]), "comm": text[a + 1:b], "state": f[0], "ppid": int(f[1]), "ticks": int(f[11]) + int(f[12]), "threads": int(f[17]), "start": int(f[19]), "pages": int(f[21])}
+
+
+def proc_name(cmd, comm):
+    """O nome curto: "nginx: worker process" -> nginx, "/usr/bin/python3 x.py" -> python3."""
+    return (cmd.split() or [""])[0].rsplit("/", 1)[-1].strip(":-()") or comm
+
+
+def small_file(path, limit=1 << 20):
+    """Arquivo de dentro de um CT: só arquivo comum e pequeno, sem seguir atalho nem travar num pipe."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return ""
+    with os.fdopen(fd, "rb") as f:
+        return f.read(limit).decode(errors="replace") if stat.S_ISREG(os.fstat(fd).st_mode) else ""
+
+
+def user_names(text):
+    return {int(p[2]): p[0][:32] for p in (l.split(":") for l in text.splitlines()) if len(p) > 3 and p[2].isdigit()}
+
+
+def ct_pids(vmid):
+    pids = []
+    for d, _, files in os.walk(f"/sys/fs/cgroup/lxc/{vmid}"):
+        if "cgroup.procs" in files:
+            try:
+                pids += Path(d, "cgroup.procs").read_text().split()
+            except OSError:
+                pass    # o serviço acabou no meio da leitura
+    return pids
+
+
+def local_procs(vmid):
+    """Os processos do host (0) ou de um CT, como a própria máquina os vê: número e usuário de dentro dela."""
+    ids, names = [], {}
+    pids = ct_pids(vmid) if vmid else [x for x in os.listdir("/proc") if x.isdigit()]
+    if vmid and pids:
+        try:
+            ids = [tuple(map(int, l.split())) for l in Path("/proc", pids[0], "uid_map").read_text().splitlines()]
+        except (OSError, ValueError):
+            pass
+        names = user_names(small_file(f"/proc/{pids[0]}/root/etc/passwd"))
+    elif not vmid:
+        names = user_names(small_file("/etc/passwd"))
+    rows = []
+    for pid in pids:
+        try:
+            d = Path("/proc", pid)
+            r = stat_line((d / "stat").read_text(errors="replace"))
+            if not vmid and 2 in (r["pid"], r["ppid"]):
+                continue    # tarefas do kernel, que o htop também esconde
+            st = (d / "status").read_text(errors="replace")
+            uid = int(re.search(r"^Uid:\s+\d+\s+(\d+)", st, re.M)[1])
+            cmd = (d / "cmdline").read_bytes()[:2000].replace(b"\0", b" ").decode(errors="replace").strip()
+            where = re.search(r"/(?:lxc/|qemu\.slice/)(\d+)", (d / "cgroup").read_text()) if not vmid else None
+        except (OSError, ValueError, TypeError, IndexError):
+            continue        # acabou no meio da leitura
+        if vmid:
+            uid = next((i + uid - o for i, o, n in ids if o <= uid < o + n), uid)
+            m = re.search(r"^NSpid:\s+\d+\s+(\d+)", st, re.M)
+            r["show"] = int(m[1]) if m else r["pid"]
+        rows.append({**r, "user": names.get(uid, str(uid)), "cmd": cmd, "rss": r["pages"] * PAGE, "where": int(where[1]) if where else None})
+    show = {r["pid"]: r.get("show", r["pid"]) for r in rows}
+    for r in rows:
+        r["parent"] = show.get(r["ppid"], 0)
+    return time.clock_gettime(time.CLOCK_BOOTTIME), TICK, rows
+
+
+def seconds(text):
+    """[[dd-]hh:]mm:ss[.cc] em segundos."""
+    d, _, t = text.rpartition("-")
+    n = 0
+    for x in t.split(":"):
+        n = n * 60 + float(x.replace(",", "."))
+    return n + int(d or 0) * 86400
+
+
+def text_procs(text):
+    """A saída de PROCS: (relógio da máquina, tiques por segundo, processos). Fora do Linux o próprio ps dá a CPU."""
+    head, _, rest = text.partition("\n")
+    kind, tick, page = head.split("|")
+    a, _, b = rest.partition("\n==\n")
+    rows = []
+    if kind == "B":
+        comm = dict(l.split(None, 1) for l in b.splitlines() if len(l.split(None, 1)) == 2)
+        for l in a.splitlines():
+            f = l.split(None, 8)
+            if len(f) < 8 or not f[0].isdigit():
+                continue
+            name = comm.get(f[0], "").strip()
+            if f[1] == "0" and (f[8:] or ["["])[0].startswith("["):
+                continue    # tarefas do kernel do BSD; "idle" é CPU livre, não uso
+            rows.append({"show": int(f[0]), "parent": int(f[1]), "user": f[2], "cpu": float(f[3].replace(",", ".")), "rss": int(f[4]) * 1024, "state": f[5][:1], "threads": None,
+                         "age": seconds(f[6]), "time": seconds(f[7]), "cmd": (f[8] if len(f) > 8 else name)[:2000], "name": name.rsplit("/", 1)[-1] or f[7]})
+        return None, 0, rows
+    up, _, a = a.partition("\n")
+    more = {f[0]: f for f in (l.split(None, 2) for l in b.splitlines()) if len(f) > 1}
+    for l in a.splitlines():
+        try:
+            r = stat_line(l)
+        except (ValueError, IndexError):
+            continue
+        if 2 in (r["pid"], r["ppid"]) and r["pages"] == 0:
+            continue
+        f = more.get(str(r["pid"]))
+        if f:               # sem ela, já tinha acabado (ou é o próprio cat)
+            rows.append({**r, "parent": r["ppid"], "user": f[1], "cmd": (f[2] if len(f) > 2 else "")[:2000], "rss": r["pages"] * int(page), "where": None})
+    return float(up.split()[0]), int(tick), rows
+
+
+def read_procs(vmid):
+    g = console_guest(vmid)
+    if vmid in servers:
+        r = ssh_run(servers[vmid], "sh", "-c", PROCS)
+        text = r.stdout
+    elif not g:
+        raise Refuse("noguest")
+    elif vmid and g["status"] != "running":
+        raise Refuse("notrunning")
+    elif g["type"] != "qemu":
+        return local_procs(vmid)
+    else:
+        r = subprocess.run(["qm", "guest", "exec", str(vmid), "--timeout", "15", "--", "sh", "-c", PROCS], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=25)
+        try:
+            text = json.loads(r.stdout).get("out-data", "")
+        except ValueError:
+            raise Refuse("procagent") from None
+    try:
+        return text_procs(text)
+    except (ValueError, IndexError):
+        raise Refuse("noprocs") from None
+
+
+def cpu_of(rows, before, passed, tick, clock):
+    """CPU de cada processo desde a leitura anterior; 100 = um núcleo inteiro, como no htop."""
+    for r in rows:
+        if "cpu" in r:
+            continue
+        old = before.get((r["pid"], r["start"]))
+        if old is None:     # nasceu depois da leitura anterior: tudo o que gastou foi agora
+            old = 0 if clock - r["start"] / tick <= passed + .1 else r["ticks"]
+        r["cpu"] = max(0, r["ticks"] - old) / tick / passed * 100 if passed > 0 else 0
+
+
+def processes(vmid):
+    with proc_guard:
+        lock = proc_locks.setdefault(vmid, threading.Lock())
+    with lock:
+        last = proc_last.get(vmid)
+        if last and time.time() - last[0] < 1:
+            return last[3]  # outra janela acabou de pedir
+        clock, tick, rows = read_procs(vmid)
+        ticks = lambda: {(r["pid"], r["start"]): r["ticks"] for r in rows} if tick else {}
+        if tick:
+            if not last or time.time() - last[0] > 30:     # a CPU é a diferença entre duas leituras
+                before, since = ticks(), clock
+                time.sleep(.8)
+                clock, tick, rows = read_procs(vmid)
+            else:
+                since, before = last[1:3]
+            cpu_of(rows, before, clock - since, tick, clock)
+        now = time.time()
+        out = {"now": now, "every": 3 if vmid < EXT and (console_guest(vmid) or {}).get("type") != "qemu" else 6,
+               "rows": [{"pid": r.get("show", r.get("pid")), "ppid": r["parent"], "user": r["user"], "cpu": round(r["cpu"], 1), "mem": r["rss"], "threads": r["threads"], "state": r["state"],
+                         "time": round(r["ticks"] / tick if tick else r["time"], 1), "start": round(now - (clock - r["start"] / tick if tick else r["age"])),
+                         "name": r.get("name") or proc_name(r["cmd"], r["comm"]), "cmd": r["cmd"] or f"[{r.get('comm', '')}]", "where": r.get("where")} for r in rows]}
+        proc_last[vmid] = (now, clock, ticks(), out)
+        return out
+
+
 def can_manage(user):
     """O usuário ainda administra as VMs no Proxmox?"""
     return NEEDED <= privs(user)[0]
@@ -3540,6 +3734,18 @@ class H(BaseHTTPRequestHandler):
                 return self.send(409, e.out)
             except subprocess.TimeoutExpired:
                 return self.send(504, {"error": "innertimeout"})
+        if re.fullmatch(r"/api/processos/\d{1,10}", path):
+            if not logged:
+                return self.send(401, {"error": "session"})
+            i = int(path.rsplit("/", 1)[1])
+            try:
+                if i not in servers:
+                    require(logged, "shell")    # linhas de comando podem trazer dados sensíveis: só quem pode abrir a console
+                return self.send(200, processes(i))
+            except Refuse as e:
+                return self.send(409, e.out)
+            except subprocess.TimeoutExpired:
+                return self.send(504, {"error": "timeout"})
         if path == "/api/compose":
             if not logged:
                 return self.send(401, {"error": "session"})

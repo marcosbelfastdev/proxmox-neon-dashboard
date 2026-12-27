@@ -812,6 +812,59 @@ inspect) f=$3; shift 3; case "$f" in *Running*) grep -qx "$1" run && echo true |
             self.refused("when", p.restart_host, "ana", 5, True)
 
 
+class Processes(unittest.TestCase):
+    LINUX = ("L|100|4096\n500.00 900.00\n"
+             "7 (a) b (c)) S 1 7 7 0 -1 0 0 0 0 0 150 50 0 0 20 0 3 0 1000 9999 25 0\n"
+             "9 (kworker/0:1) I 2 0 0 0 -1 0 0 0 0 0 5 5 0 0 20 0 1 0 10 0 0 0\n"
+             "==\n      7 www-data   /usr/sbin/nginx -g daemon off;\n      9 root   [kworker/0:1]\n")
+
+    def test_linux_listing(self):
+        clock, tick, rows = p.text_procs(self.LINUX)
+        self.assertEqual((clock, tick, len(rows)), (500.0, 100, 1))     # kernel tasks stay out
+        r = rows[0]
+        self.assertEqual((r["comm"], r["ticks"], r["threads"], r["rss"], r["user"], r["cmd"]), ("a) b (c)", 200, 3, 25 * 4096, "www-data", "/usr/sbin/nginx -g daemon off;"))
+
+    def test_bsd_and_mac_listing(self):
+        text = ("B|100|4096\n   11     0 root 593.0 96 RNL 07:52:01 46:45:57.00 [idle]\n  345     1 _www 1,5 2048 Ss 2-01:00:00 1:02.50 /Applications/My App.app/Contents/MacOS/My App --x\n"
+                "==\n   11 idle\n  345 /Applications/My App.app/Contents/MacOS/My App\n")
+        _, tick, rows = p.text_procs(text)
+        self.assertEqual((tick, len(rows)), (0, 1))
+        self.assertEqual((rows[0]["name"], rows[0]["cpu"], rows[0]["rss"], rows[0]["age"], rows[0]["time"]), ("My App", 1.5, 2048 * 1024, 176400, 62.5))
+
+    def test_cpu_between_two_readings(self):
+        rows = [{"pid": 1, "start": 0, "ticks": 300}, {"pid": 2, "start": 49950, "ticks": 20}, {"pid": 3, "start": 0, "ticks": 900}]
+        p.cpu_of(rows, {(1, 0): 200}, 2, 100, 500)
+        self.assertEqual([r["cpu"] for r in rows], [50, 10, 0])     # half a core; born just now; not seen before
+
+    def test_names(self):
+        for cmd, name in (("nginx: worker process", "nginx"), ("/usr/bin/python3 x.py", "python3"), ("", "kthread"), ("-bash", "bash")):
+            self.assertEqual(p.proc_name(cmd, "kthread"), name)
+
+    def test_only_a_plain_file_is_read_from_a_container(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "real").write_text("root:x:0:0::/root:/bin/sh\n")
+            os.symlink(Path(d, "real"), Path(d, "link"))
+            os.mkfifo(Path(d, "pipe"))
+            self.assertEqual(p.user_names(p.small_file(Path(d, "real"))), {0: "root"})
+            self.assertEqual((p.small_file(Path(d, "link")), p.small_file(Path(d, "pipe"))), ("", ""))
+
+    def test_reads_here_and_shares_the_answer(self):
+        p.proc_last.clear()
+        with mock.patch.object(p, "console_guest", return_value={"type": "host"}):
+            out = p.processes(0)
+            self.assertIs(p.processes(0), out)
+        me = next(r for r in out["rows"] if r["pid"] == os.getpid())
+        self.assertGreater(me["mem"], 0)
+
+    def test_refused_when_off_or_without_agent(self):
+        for kind, status, err in (("lxc", "stopped", "notrunning"), ("qemu", "running", "procagent")):
+            p.proc_last.clear()
+            with mock.patch.object(p, "console_guest", return_value={"id": 9, "type": kind, "status": status}), \
+                 mock.patch.object(p.subprocess, "run", return_value=mock.Mock(stdout="", stderr="x", returncode=255)), self.assertRaises(p.Refuse) as e:
+                p.processes(9)
+            self.assertEqual(e.exception.out["error"], err)
+
+
 class NetworkChart(unittest.TestCase):
     """The network chart beyond ten minutes: what Proxmox recorded, averaged into at most 240 points."""
     def test_points(self):
