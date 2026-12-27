@@ -60,8 +60,8 @@ def processes(v):
     now, names = time.time(), ["postgres: writer process", "/usr/bin/python3 -m app.worker --queue mail", "nginx: worker process", "/usr/lib/systemd/systemd-journald", "/usr/bin/node /srv/app/server.js --port 3000",
                                "redis-server 127.0.0.1:6379", "/usr/sbin/sshd -D", "/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock", "/usr/sbin/cron -f"]
     rows = [{"pid": 100 + i * 37, "ppid": 1, "user": ("root", "www-data", "app")[i % 3], "cpu": round(max(0, 60 / (i + 1) - 2 + (now + i) % 3), 1) if i < 25 else 0, "mem": (i * 7919 % 500 + 4) << 20, "threads": i % 9 + 1,
-             "state": "R" if i < 2 else "S", "time": 9000 / (i + 1), "start": now // 3600 * 3600 - i * 600, "name": p.proc_name(names[i % 9], ""), "cmd": names[i % 9], "where": (None, 101, 108)[i % 3] if not v else None} for i in range(380 if not v else 42)]
-    return {"now": now, "every": 3, "rows": rows}
+             "state": "R" if i < 2 else "S", "time": 9000 / (i + 1), "start": now // 3600 * 3600 - i * 600, "name": p.proc_name(names[i % 9], ""), "cmd": names[i % 9], "where": (None, 101, 108)[i % 3] if not v else None, "kind": "docker" if v == 108 else "service", "unit": ("photos", "music", "films", "updater")[i % 4] if v == 108 else ("ssh", "cron")[i % 2]} for i in range(380 if not v else 42)]
+    return {"now": now, "every": 3, "units": True, "rows": rows}
 
 
 p.processes = processes

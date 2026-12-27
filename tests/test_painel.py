@@ -836,6 +836,19 @@ class Processes(unittest.TestCase):
         p.cpu_of(rows, {(1, 0): 200}, 2, 100, 500)
         self.assertEqual([r["cpu"] for r in rows], [50, 10, 0])     # half a core; born just now; not seen before
 
+    def test_which_container_or_service(self):
+        box = "ab" * 32
+        for path, out in ((f"/sys/fs/cgroup/lxc/8/ns/system.slice/docker-{box}.scope", (box, None)), (f"0::/lxc/8/ns/docker/{box}", (box, None)), (f"/lxc/8/ns/docker/{box}/init.scope", (box, None)),
+                          ("/lxc/8/ns/system.slice/cron.service", (None, "cron")), ("/lxc/8/ns/system.slice/system-getty.slice/getty@tty1.service", (None, "getty@tty1")), ("/lxc/8/ns/init.scope", (None, None))):
+            self.assertEqual(p.unit_of(path), out)
+
+    def test_docker_is_asked_only_for_a_new_container(self):
+        p.docker_seen.clear()
+        with mock.patch.object(p, "pct", return_value=mock.Mock(stdout="aa music\n")) as m:
+            self.assertEqual(p.docker_names(8, set()), {})
+            self.assertEqual((p.docker_names(8, {"aa"}), p.docker_names(8, {"aa"})), ({"aa": "music"},) * 2)
+        self.assertEqual(m.call_count, 1)
+
     def test_names(self):
         for cmd, name in (("nginx: worker process", "nginx"), ("/usr/bin/python3 x.py", "python3"), ("", "kthread"), ("-bash", "bash")):
             self.assertEqual(p.proc_name(cmd, "kthread"), name)

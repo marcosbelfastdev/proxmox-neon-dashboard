@@ -2077,12 +2077,38 @@ def user_names(text):
     return {int(p[2]): p[0][:32] for p in (l.split(":") for l in text.splitlines()) if len(p) > 3 and p[2].isdigit()}
 
 
+docker_seen = {}   # CT -> (hora, {id do container: nome})
+
+
+def unit_of(cgroup):
+    """De quem é o processo, pelo cgroup: (id do container, None) ou (None, nome do serviço)."""
+    if m := re.search(r"(?:^|[/-])([0-9a-f]{64})(?:\.scope)?(?:/|$)", cgroup):
+        return m[1], None
+    m = re.search(r"/([^/]+)\.service(?:/|$)", cgroup)
+    return None, m[1] if m else None
+
+
+def docker_names(vmid, ids):
+    """Nomes dos containers de um CT. Só pergunta ao Docker quando aparece um id novo ou a cada minuto."""
+    at, names = docker_seen.get(vmid, (0, {}))
+    age = time.time() - at
+    if ids and (age > 60 or age > 5 and not ids <= set(names)):
+        try:
+            r = pct(vmid, "docker", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}", timeout=8)
+            names = dict(l.split(" ", 1) for l in r.stdout.splitlines() if " " in l) or names
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        docker_seen[vmid] = (time.time(), names)
+    return names
+
+
 def ct_pids(vmid):
-    pids = []
+    """{pid: cgroup} de tudo o que roda no CT."""
+    pids = {}
     for d, _, files in os.walk(f"/sys/fs/cgroup/lxc/{vmid}"):
         if "cgroup.procs" in files:
             try:
-                pids += Path(d, "cgroup.procs").read_text().split()
+                pids.update(dict.fromkeys(Path(d, "cgroup.procs").read_text().split(), d))
             except OSError:
                 pass    # o serviço acabou no meio da leitura
     return pids
@@ -2090,14 +2116,15 @@ def ct_pids(vmid):
 
 def local_procs(vmid):
     """Os processos do host (0) ou de um CT, como a própria máquina os vê: número e usuário de dentro dela."""
-    ids, names = [], {}
+    ids, names, first = [], {}, None
     pids = ct_pids(vmid) if vmid else [x for x in os.listdir("/proc") if x.isdigit()]
     if vmid and pids:
+        first = next(iter(pids))
         try:
-            ids = [tuple(map(int, l.split())) for l in Path("/proc", pids[0], "uid_map").read_text().splitlines()]
+            ids = [tuple(map(int, l.split())) for l in Path("/proc", first, "uid_map").read_text().splitlines()]
         except (OSError, ValueError):
             pass
-        names = user_names(small_file(f"/proc/{pids[0]}/root/etc/passwd"))
+        names = user_names(small_file(f"/proc/{first}/root/etc/passwd"))
     elif not vmid:
         names = user_names(small_file("/etc/passwd"))
     rows = []
@@ -2110,14 +2137,20 @@ def local_procs(vmid):
             st = (d / "status").read_text(errors="replace")
             uid = int(re.search(r"^Uid:\s+\d+\s+(\d+)", st, re.M)[1])
             cmd = (d / "cmdline").read_bytes()[:2000].replace(b"\0", b" ").decode(errors="replace").strip()
-            where = re.search(r"/(?:lxc/|qemu\.slice/)(\d+)", (d / "cgroup").read_text()) if not vmid else None
+            group = pids[pid] if vmid else (d / "cgroup").read_text().strip()
+            where = re.search(r"/(?:lxc/|qemu\.slice/)(\d+)", group) if not vmid else None
+            box, unit = unit_of(group)
         except (OSError, ValueError, TypeError, IndexError):
             continue        # acabou no meio da leitura
         if vmid:
             uid = next((i + uid - o for i, o, n in ids if o <= uid < o + n), uid)
             m = re.search(r"^NSpid:\s+\d+\s+(\d+)", st, re.M)
             r["show"] = int(m[1]) if m else r["pid"]
-        rows.append({**r, "user": names.get(uid, str(uid)), "cmd": cmd, "rss": r["pages"] * PAGE, "where": int(where[1]) if where else None})
+        rows.append({**r, "user": names.get(uid, str(uid)), "cmd": cmd, "rss": r["pages"] * PAGE, "where": int(where[1]) if where else None, "box": box, "unit": unit})
+    boxes = docker_names(vmid, {r["box"] for r in rows if r["box"]}) if vmid else {k: v for _, n in list(docker_seen.values()) for k, v in n.items()}
+    for r in rows:
+        if r["box"]:
+            r["unit"] = boxes.get(r["box"])
     show = {r["pid"]: r.get("show", r["pid"]) for r in rows}
     for r in rows:
         r["parent"] = show.get(r["ppid"], 0)
@@ -2218,10 +2251,11 @@ def processes(vmid):
                 since, before = last[1:3]
             cpu_of(rows, before, clock - since, tick, clock)
         now = time.time()
-        out = {"now": now, "every": 3 if vmid < EXT and (console_guest(vmid) or {}).get("type") != "qemu" else 6,
+        # `units`: dá para saber de que container ou serviço é cada processo? Só nos CTs, lidos direto do host
+        out = {"now": now, "units": (console_guest(vmid) or {}).get("type") in ("lxc", "host"), "every": 3 if vmid < EXT and (console_guest(vmid) or {}).get("type") != "qemu" else 6,
                "rows": [{"pid": r.get("show", r.get("pid")), "ppid": r["parent"], "user": r["user"], "cpu": round(r["cpu"], 1), "mem": r["rss"], "threads": r["threads"], "state": r["state"],
                          "time": round(r["ticks"] / tick if tick else r["time"], 1), "start": round(now - (clock - r["start"] / tick if tick else r["age"])),
-                         "name": r.get("name") or proc_name(r["cmd"], r["comm"]), "cmd": r["cmd"] or f"[{r.get('comm', '')}]", "where": r.get("where")} for r in rows]}
+                         "name": r.get("name") or proc_name(r["cmd"], r["comm"]), "cmd": r["cmd"] or f"[{r.get('comm', '')}]", "where": r.get("where"), "unit": r.get("unit"), "kind": "docker" if r.get("box") else "service" if r.get("unit") else None} for r in rows]}
         proc_last[vmid] = (now, clock, ticks(), out)
         return out
 
