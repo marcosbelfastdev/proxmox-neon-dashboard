@@ -427,6 +427,15 @@ function setSpan(m){if(!SPANS.includes(m))return;netSpan=m;past=null;asked=0;loc
 $('#nspan').onchange=()=>{setSpan(+$('#nspan').value);hover=null;if(S)chart()};
 async function loadPast(){const m=netSpan;asked=Date.now();let r;try{const q=await fetch('api/rede/'+m,{cache:'no-store'});if(!q.ok)throw 0;r=await q.json()}catch{r=null}
   if(m!=netSpan)return;if(r)past={...r,m};else if(!past)past={m,step:60,points:[],err:1};if(S&&!view())chart()}
+/* the lines are a short moving average (Gaussian, a small share of the period) drawn as rounded curves; the tooltip keeps the exact readings */
+const SOFT=90;
+const soft=(r,i,w)=>r.map(p=>{let a=0,n=0;for(const q of r){const z=(q[0]-p[0])/w;if(z>3)break;if(z<-3)continue;const g=Math.exp(-z*z/2);a+=g*q[i];n+=g}return a/n});
+/* monotone cubic: never goes above or below the points it joins, so it doesn't dip under zero */
+function curve(P){const n=P.length,f=v=>v.toFixed(1),s=P.slice(1).map((p,k)=>(p[1]-P[k][1])/(p[0]-P[k][0]||1));let d=`M${f(P[0][0])} ${f(P[0][1])}`;if(n<2)return d;
+  const m=P.map((p,k)=>!k||k==n-1?0:s[k-1]*s[k]<=0?0:Math.sign(s[k])*Math.min(2*Math.abs(s[k-1]),2*Math.abs(s[k]),Math.abs(s[k-1]+s[k])/2));m[0]=n>2?(3*s[0]-m[1])/2:s[0];m[n-1]=n>2?(3*s[n-2]-m[n-2])/2:s[0];
+  if(m[0]*s[0]<=0)m[0]=0;if(m[n-1]*s[n-2]<=0)m[n-1]=0;
+  for(let k=1;k<n;k++){const h=(P[k][0]-P[k-1][0])/3;d+=`C${f(P[k-1][0]+h)} ${f(P[k-1][1]+m[k-1]*h)} ${f(P[k][0]-h)} ${f(P[k][1]-m[k]*h)} ${f(P[k][0])} ${f(P[k][1])}`}
+  return d}
 function chart(){
   const nb=$('#nwatch'),on=S.watch?.net!==false,nk=on+I.lang;if(nb.was!=nk){nb.was=nk;nb.innerHTML=ic(on?'eye':'eyeoff');nb.dataset.tip=watchTip(on);nb.setAttribute('aria-label',watchTip(on)+': '+t('host.network'));nb.setAttribute('aria-pressed',on)}
   $('#nspan').hidden=!on;$('#chart').classList.toggle('no',!on);if(!on){$('#key').innerHTML='';$('#chart').innerHTML=`<p class="note">${esc(t('watch.isoff'))}</p>`;return}
@@ -436,11 +445,12 @@ function chart(){
   if(d.length<2){el.innerHTML=`<p class="note">${esc(t(live?'host.collecting':past?.err?'host.nohistory':past?'host.collecting':'top.connecting'))}</p>`;return}
   const B=20,T=8,t1=live?d.at(-1)[0]:Math.max(S.now,d.at(-1)[0]),t0=t1-secs,v=d.filter(p=>p[0]>=t0);if(!v.length)return;
   const runs=v.reduce((a,p,k)=>(k&&p[0]-v[k-1][0]<=far?a.at(-1).push(p):a.push([p]),a),[]);   /* a stretch without readings stays empty */
+  const w=Math.max(secs/SOFT,(live?4:past?.step||60)*.8),even=runs.map(r=>[1,2].map(i=>soft(r,i,w)));
   /* the highest point on screen sets the scale on every reading, so it always reaches near the top; the lines stay on round values */
-  const raw=Math.max(1024,...v.map(p=>Math.max(p[1],p[2]))),max=raw*1.05,steps=[0,1,2,3,4].flatMap(e=>[1,2,5,10,20,50,100,200,500].map(m=>m*1024**e)),step=steps.find(s=>s*4>raw),marks=[0,1,2,3].filter(k=>step*k<=max),L=Math.max(62,...marks.map(k=>k?(size(step*k)+'/s').length*6.8+10:0));   /* room for the longest label */
+  const raw=Math.max(1024,...even.flat(2)),max=raw*1.05,steps=[0,1,2,3,4].flatMap(e=>[1,2,5,10,20,50,100,200,500].map(m=>m*1024**e)),step=steps.find(s=>s*4>raw),marks=[0,1,2,3].filter(k=>step*k<=max),L=Math.max(62,...marks.map(k=>k?(size(step*k)+'/s').length*6.8+10:0));   /* room for the longest label */
   const x=s=>L+(s-t0)/secs*(W-L-6),y=b=>T+(1-b/max)*(H-T-B);
-  const trace=(r,i)=>r.map((p,k)=>(k?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[i]).toFixed(1)).join(''),line=i=>runs.map(r=>trace(r,i)).join('');
-  const area=i=>runs.map(r=>`${trace(r,i)}L${x(r.at(-1)[0]).toFixed(1)} ${y(0)}L${x(r[0][0]).toFixed(1)} ${y(0)}Z`).join('');
+  const trace=(n,i)=>curve(runs[n].map((p,k)=>[x(p[0]),y(even[n][i-1][k])])),line=i=>runs.map((r,n)=>trace(n,i)).join('');
+  const area=i=>runs.map((r,n)=>`${trace(n,i)}L${x(r.at(-1)[0]).toFixed(1)} ${y(0)}L${x(r[0][0]).toFixed(1)} ${y(0)}Z`).join('');
   const when=(s,o)=>new Intl.DateTimeFormat(I.lang,o).format(s*1000),hm={hour:'2-digit',minute:'2-digit'},dm={day:'numeric',month:'short'},mark=m=>!m?t('host.now'):netSpan>1440?when(t1-m*60,dm):netSpan>=360?when(t1-m*60,hm):m<1?ago(m*60,'second','short'):ago(m,'minute','short');
   const c=['','var(--cyan)','var(--violet)'];
   el.innerHTML=`<svg role="img" aria-label="${esc(t('host.traffic'))}"><defs>${[1,2].map(i=>`<linearGradient id="a${i}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${c[i]}" stop-opacity=".4"/><stop offset="1" stop-color="${c[i]}" stop-opacity="0"/></linearGradient>`).join('')}</defs>
