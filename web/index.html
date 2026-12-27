@@ -477,7 +477,8 @@ const conBtn=g=>{const on=g.console?.ready,x=t(on?'con.open':'con.first');return
 const slowText=x=>t(x.back?'pace.back':'pace.closing',{n:nf(Math.min(x.done+1,x.total),0),total:nf(x.total,0)});
 const paces=id=>{const p=S.pace;if(!p?.on||p.off.includes(id))return[];const own=p.profiles.filter(x=>x.vmid==id),l=own.length?own:p.profiles.filter(x=>!x.vmid);return l.toSorted((a,b)=>(p.default[b.vmid]==b.id)-(p.default[a.vmid]==a.id))};
 const span=s=>s<90?t('pace.sec',{n:nf(s,0)}):t('pace.min',{n:nf(Math.round(s/60),0)});
-function paceOpts(g){const n=(g.inner?.items||[]).filter(i=>i.kind=='docker'&&i.on).length,l=g.type=='lxc'&&n>1?paces(g.id):[];
+const boxes=g=>g.type=='qemu'?g.boxes||0:(g.inner?.items||[]).filter(i=>i.kind=='docker'&&i.on).length;   /* containers running in a CT or VM */
+function paceOpts(g){const n=boxes(g),l=n>1?paces(g.id):[];
   return l.length?[...l.map(x=>[x.id,x.name,t('pace.opt',{gap:span(x.down),n:nf(n,0),time:span(x.down*(n-1))})]),['-',t('pace.direct'),t('pace.direct.text')]]:null}
 function power(g){
   if(g.slow&&!g.slow.error)return`<span class="sub wait">${esc(slowText(g.slow))}</span>`+procBtn(g)+conBtn(g)+(g.slow.back?'':`<button class="b" data-p="cancel" data-id="${g.id}" data-tip="${esc(t('pace.cancel'))}" aria-label="${esc(t('pace.cancel')+' '+g.name)}">${ic('close')}</button>`);
@@ -636,7 +637,7 @@ const localISO=s=>new Date(s*1000-new Date(s*1000).getTimezoneOffset()*6e4).toIS
 function sched(){const r=S.restart;$('#sched').hidden=!r;if(r){const x=r.closing?t('node.closing'):t('node.scheduled',{time:moment(r.at),in:until(r.at),user:r.user}),e=$('#sched span');if(e.textContent!=x)e.textContent=x;$('#scx').hidden=!S.can?.restart}}
 function openRestart(){hideTip();const on=S.guests.filter(g=>g.type!='docker'&&g.status=='running'),say=(k,l)=>l.length?`<p>${esc(t(k,{names:names(l.map(g=>g.name)),n:nf(l.length)}))}</p>`:'';
   $('#rbh').textContent=t('node.title',{name:S.node.name});$('#rbw').innerHTML=say('node.stops',on)+say('node.manual',on.filter(g=>!g.boot?.onboot))+say('node.paused',on.filter(g=>g.paused))+say('node.busy',S.guests.filter(g=>g.lock&&g.lock!='suspended'));$('#rbw').hidden=!$('#rbw').innerHTML;
-  $('#rbf').reset();$('#rbf').rb.value='now';const pw=on.map(g=>[paces(g.id)[0],(g.inner?.items||[]).filter(i=>i.kind=='docker'&&i.on).length]).filter(([p,n])=>p&&n>1);$('#rbp').hidden=!pw.length;$('#rbf').rp.value=pw.length?'slow':'direct';$('#rbps').textContent=t('node.slow',{time:span(Math.max(0,...pw.map(([p,n])=>p.down*(n-1))))});$('#rbn').value=30;const n=Date.now()/1000,d=new Date;d.setDate(d.getDate()+(d.getHours()>=4?1:0));d.setHours(4,30,0,0);$('#rbt').min=localISO(n+60);$('#rbt').value=localISO(d/1000);$('#rbe').textContent='';rbShow();$('#rbd').showModal();$('#rbx').focus()}
+  $('#rbf').reset();$('#rbf').rb.value='now';const pw=on.map(g=>[paces(g.id)[0],boxes(g)]).filter(([p,n])=>p&&n>1);$('#rbp').hidden=!pw.length;$('#rbf').rp.value=pw.length?'slow':'direct';$('#rbps').textContent=t('node.slow',{time:span(Math.max(0,...pw.map(([p,n])=>p.down*(n-1))))});$('#rbn').value=30;const n=Date.now()/1000,d=new Date;d.setDate(d.getDate()+(d.getHours()>=4?1:0));d.setHours(4,30,0,0);$('#rbt').min=localISO(n+60);$('#rbt').value=localISO(d/1000);$('#rbe').textContent='';rbShow();$('#rbd').showModal();$('#rbx').focus()}
 const rbAt=()=>{const k=$('#rbf').rb.value;return k=='now'?null:k=='in'?Math.round(Date.now()/1000+$('#rbn').value*$('#rbu').value):Math.round(new Date($('#rbt').value)/1000)};
 function rbShow(){const k=$('#rbf').rb.value,at=rbAt(),ok=k=='now'||at>Date.now()/1000+30;$('#rbi').hidden=k!='in';$('#rba').hidden=k!='at';$('#rby').textContent=t(k=='now'?'node.do':'node.schedule');$('#rby').disabled=!ok;
   $('#rbs').textContent=[k!='now'&&ok?t('node.will',{time:moment(at),in:until(at)}):k!='now'?t('err.when'):'',S.restart&&k!='now'?t('node.replace',{time:moment(S.restart.at)}):''].filter(Boolean).join(' ')}
@@ -1049,7 +1050,7 @@ $('#con').oncancel=e=>e.preventDefault();   /* Esc belongs to the terminal */
 $('#con').onclose=()=>{const me=cn;cn=null;me?.eye?.disconnect();me?.ws?.close();me?.term?.dispose();$('#ct').textContent='';hideTip()};
 /* pauses between containers: profiles of one machine or global */
 let pe=null;
-const cts=()=>S.guests.filter(g=>g.type=='lxc').sort((a,b)=>a.id-b.id),pwho=v=>v?where(v,S.guests.find(g=>g.id==v)?.name):t('pace.global');
+const cts=()=>S.guests.filter(g=>g.type!='docker').sort((a,b)=>a.id-b.id),pwho=v=>v?where(v,S.guests.find(g=>g.id==v)?.name):t('pace.global');
 function paceList(){const p=S.pace;if(!p)return;const vs=[...new Set([0,...p.profiles.map(x=>x.vmid),...p.off])].sort((a,b)=>a-b);
   const h=vs.map(v=>{const l=p.profiles.filter(x=>x.vmid==v),off=v&&p.off.includes(v),btn=(k,id,l,i,n)=>`<button class="b" data-${k}="${id}" data-tip="${esc(t(l))}" aria-label="${esc(t(l)+' '+n)}">${ic(i)}</button>`;
     return`<h4>${esc(pwho(v))}</h4>`+(off?`<div class="it"><div class="t"><div>${esc(t('pace.isoff'))}</div><div class="sub">${esc(t('pace.isoff.text'))}</div></div>${btn('on',v,'pace.turnon','close',pwho(v))}</div>`:'')+

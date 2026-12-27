@@ -275,6 +275,23 @@ def pct(vmid, *cmd, timeout=20):
                           capture_output=True, text=True, errors="replace", timeout=timeout)
 
 
+def is_vm(vmid):
+    return any(g["id"] == vmid and g["type"] == "qemu" for g in state["guests"])
+
+
+def vm_exec(vmid, *cmd, timeout=20):
+    """Roda um comando dentro de uma VM, como root, pelo agente do QEMU. Mesma resposta do pct()."""
+    r = subprocess.run(["qm", "guest", "exec", str(vmid), "--timeout", str(int(timeout)), "--", *cmd], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, errors="replace", timeout=timeout + 15)
+    try:
+        d = json.loads(r.stdout[r.stdout.index("{"):])
+    except ValueError:   # sem agente, ou a VM não respondeu
+        return subprocess.CompletedProcess(cmd, 255, "", r.stderr.strip() or r.stdout.strip() or "QEMU guest agent")
+    if not d.get("exited"):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    return subprocess.CompletedProcess(cmd, d.get("exitcode", 1), d.get("out-data", ""), d.get("err-data", ""))
+
+
 def tag_ip(tags):
     for x in tags.split(";"):
         for ip in (x, IP_TAG_PREFIX + x):
@@ -421,11 +438,11 @@ def poll_pve():
 
 # Os argumentos são os serviços que estão nos ajustes: o `list-units` só traz os carregados, e um serviço parado que
 # falta nele pode continuar instalado. "L|not-found" é o que diz que ele não existe mais.
-PROBE = """
-if command -v docker >/dev/null 2>&1; then
+DOCKER_PS = """if command -v docker >/dev/null 2>&1; then
   docker ps -a --format 'D|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Image}}|{{.Label "com.docker.compose.service"}}|{{.Label "com.docker.compose.depends_on"}}' || echo DOCKERDOWN
 fi
-[ $# -eq 0 ] || systemctl show -p LoadState --value -- "$@" 2>/dev/null | sed -n '/./s/^/L|/p'
+"""
+PROBE = DOCKER_PS + """[ $# -eq 0 ] || systemctl show -p LoadState --value -- "$@" 2>/dev/null | sed -n '/./s/^/L|/p'
 echo SYSTEMD
 systemctl list-units --type=service --all --no-legend --plain && echo FIM
 """
@@ -597,20 +614,43 @@ def asked_units(vmid):
     return sorted(n + ".service" for k, n in in_settings(vmid) if k == "service")
 
 
+def docker_items(lines):
+    items = [{"kind": "docker", "name": p[1], "on": p[2] == "running", **docker_status(p[2], p[3]),
+              "group": p[4], "image": p[5], "bad": "unhealthy" in p[3],
+              "svc": p[6], "deps": [d.split(":")[0] for d in p[7].split(",") if d]} for p in (l.split("|") for l in lines) if len(p) == 8 and p[0] == "D"]
+    return sorted(items, key=lambda i: (not i["on"], i["group"], i["name"]))
+
+
+boxes = {}   # VM -> os containers dela que estão ligados
+
+
+def vm_boxes(vmid):
+    r = vm_exec(vmid, "sh", "-c", DOCKER_PS)
+    if r.returncode or "DOCKERDOWN" in r.stdout:
+        raise Refuse("inner", detail=(r.stderr.strip() or "Docker")[:160])
+    return [i for i in docker_items(r.stdout.splitlines()) if i["on"]]
+
+
+def agent_boxes(vmid):
+    """Containers de uma VM Linux com agente: só para fechar e ligar um por vez."""
+    try:
+        cur, _ = read_conf("qemu", vmid)
+        if not cur.get("ostype", "").startswith("l2") or not re.match(r"(enabled=)?1\b", cur.get("agent", "")):
+            raise ValueError
+        boxes[vmid] = vm_boxes(vmid)
+    except Exception:
+        boxes.pop(vmid, None)
+        return
+    keep_synced(vmid)
+
+
 def parse_probe(vmid, r, asked=()):
     """Saída da PROBE -> containers e serviços da máquina."""
     lines = r.stdout.splitlines()
     if "SYSTEMD" not in lines or lines[-1] != "FIM":
         raise RuntimeError((r.stderr.strip() or "?")[:160])
     cut = lines.index("SYSTEMD")
-    items, down = [], "DOCKERDOWN" in lines[:cut]
-    for l in lines[:cut]:
-        p = l.split("|")
-        if len(p) == 8 and p[0] == "D":
-            items.append({"kind": "docker", "name": p[1], "on": p[2] == "running", **docker_status(p[2], p[3]),
-                          "group": p[4], "image": p[5], "bad": "unhealthy" in p[3],
-                          "svc": p[6], "deps": [d.split(":")[0] for d in p[7].split(",") if d]})
-    items.sort(key=lambda i: (not i["on"], i["group"], i["name"]))
+    items, down = docker_items(lines[:cut]), "DOCKERDOWN" in lines[:cut]
     units, pick = read_units(lines[cut + 1:-1]), chosen.get(str(vmid))
     units_now[vmid] = {n: u[:3] for n, u in units.items()}
     load, have = [l[2:] for l in lines[:cut] if l.startswith("L|")], {i["name"] for i in items}
@@ -743,9 +783,12 @@ def poll_inner():
             for v in {v for v in inner if v < EXT} - {i for i, _ in on}:
                 inner.pop(v, None)
                 synced.pop(v, None)
+            for v in boxes.keys() - {i for i, _ in on}:
+                boxes.pop(v, None)
+                synced.pop(v, None)
             jobs = [ex.submit(inspect, i) for i, t in on if t == "lxc"]
             if n % 4 == 0:
-                jobs += [ex.submit(f, i) for i, t in on if t == "qemu" for f in (agent_disk, agent_swap)]
+                jobs += [ex.submit(f, i) for i, t in on if t == "qemu" for f in (agent_disk, agent_swap, agent_boxes)]
                 for v in vm_swap.keys() - {i for i, _ in on}:
                     vm_swap.pop(v, None)
             for j in jobs:
@@ -994,10 +1037,12 @@ def save_pace(d):
         pace = new
     synced.clear()
 
-    def tell():   # os CTs ligados recebem a pausa nova já; os outros, quando forem lidos
+    def tell():   # as máquinas ligadas recebem a pausa nova já; as outras, quando forem lidas
         for g in list(state["guests"]):
             if g["type"] == "lxc" and g["status"] == "running":
                 inspect(g["id"])
+            elif g["id"] in boxes:
+                agent_boxes(g["id"])
     threading.Thread(target=tell, daemon=True).start()
     return {"ok": True, **new}
 
@@ -1038,7 +1083,7 @@ def serve_pace():
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
-# Dentro do CT. O Docker sobe tudo de uma vez; um container parado com `docker stop` ele deixa parado. Então, quando a máquina
+# Dentro do CT ou da VM. O Docker sobe tudo de uma vez; um container parado com `docker stop` ele deixa parado. Então, quando a máquina
 # desliga, a lista do que rodava é anotada e tudo é parado; quando ela liga, a lista sobe um por vez, primeiro quem os outros
 # precisam (depends_on do Compose). Se a máquina cair sem desligar, não há lista e o Docker sobe tudo junto, como sempre.
 GUEST_PACE = r"""#!/bin/sh
@@ -1112,13 +1157,13 @@ set -e; mkdir -p /var/lib/neon-pace; echo "$1" > /var/lib/neon-pace/up; echo "$4
 printf %s "$2" > $p.new; chmod 755 $p.new; mv $p.new $p
 [ "$(cat $u 2>/dev/null; echo .)" = "$3." ] || { printf %s "$3" > $u; systemctl daemon-reload; }
 systemctl enable -q --now neon-pace.service"""
-synced = {}      # vmid -> a pausa que já está no CT
+synced = {}      # vmid -> a pausa que já está na máquina
 
 
 def sync_pace(vmid, x):
-    """Deixa no CT quem liga os containers um por vez, ou tira."""
+    """Deixa na máquina quem liga os containers um por vez, ou tira."""
     up, down = (str(x["up"]), str(x["down"])) if x else ("-", "")
-    r = pct(vmid, "sh", "-c", PACE_SETUP, "sh", up, GUEST_PACE, GUEST_UNIT, down, timeout=30)
+    r = run(vmid, "sh", "-c", PACE_SETUP, "sh", up, GUEST_PACE, GUEST_UNIT, down, timeout=30)
     if r.returncode or "NO" in r.stdout.split():
         raise Refuse("pacein", detail=(r.stderr.strip() or "Docker, systemd")[:200])
 
@@ -1126,7 +1171,7 @@ def sync_pace(vmid, x):
 def keep_synced(vmid):
     x = usual(vmid)
     want = (x["up"], x["down"]) if x else "-"
-    if vmid in slow or synced.get(vmid) == want or not any(i["kind"] == "docker" for i in inner.get(vmid, {}).get("items", [])):
+    if vmid in slow or synced.get(vmid) == want or not (boxes.get(vmid) or any(i["kind"] == "docker" for i in inner.get(vmid, {}).get("items", []))):
         return
     synced[vmid] = want   # uma falha não se repete a cada leitura
     try:
@@ -1153,29 +1198,33 @@ def slow_stop(vmid, action, pid):
     with lock:
         g = next((g for g in state["guests"] if g["id"] == vmid), None)
         x = next((x for x in paces(vmid) if x["id"] == pid), None)
-        if not g or g["type"] != "lxc" or action not in ("shutdown", "reboot"):
+        if not g or g["type"] not in ("lxc", "qemu") or action not in ("shutdown", "reboot"):
             raise Refuse("action")
         if not x:
             raise Refuse("pace")
         if vmid in slow:
             raise Refuse("working")
-        if g["status"] != "running":
+        if g["status"] != "running" or g.get("paused"):
             raise Refuse("stopped")
         if g.get("lock"):
             raise Refuse("locked", lock=g["lock"])
         job = slow[vmid] = {"action": action, "done": 0, "total": 0, "back": False, "cancel": threading.Event()}
     try:
-        inspect(vmid)
-        info = inner.get(vmid, {})
-        if info.get("error"):
-            raise Refuse(info["error"]["error"], **{k: v for k, v in info["error"].items() if k != "error"})
-        todo = ranked([i for i in info["items"] if i["kind"] == "docker" and i["on"]])[::-1]
+        if g["type"] == "qemu":
+            on = vm_boxes(vmid)
+        else:
+            inspect(vmid)
+            info = inner.get(vmid, {})
+            if info.get("error"):
+                raise Refuse(info["error"]["error"], **{k: v for k, v in info["error"].items() if k != "error"})
+            on = [i for i in info["items"] if i["kind"] == "docker" and i["on"]]
+        todo = ranked(on)[::-1]
         job["total"] = len(todo)
         if todo:
             # sem isto os containers parados aqui não voltariam quando a máquina ligar
             sync_pace(vmid, usual(vmid) or x)
             synced.pop(vmid, None)
-            r = pct(vmid, "sh", "-c", '{ docker ps -q --no-trunc; cat /var/lib/neon-pace/list 2>/dev/null; } | sort -u | sh /usr/local/sbin/neon-pace keep')
+            r = run(vmid, "sh", "-c", '{ docker ps -q --no-trunc; cat /var/lib/neon-pace/list 2>/dev/null; } | sort -u | sh /usr/local/sbin/neon-pace keep')
             if r.returncode:
                 raise Refuse("pacein", detail=r.stderr.strip()[:200])
         note_slow(vmid, {"action": action, "profile": pid, "time": time.time()})
@@ -1189,7 +1238,7 @@ def slow_stop(vmid, action, pid):
             for i in todo:
                 if off and job["cancel"].wait(x["down"]) or job["cancel"].is_set():
                     break
-                r = pct(vmid, "docker", "stop", i["name"], timeout=300)
+                r = run(vmid, "docker", "stop", i["name"], timeout=300)
                 if r.returncode and not GONE_RE.search(r.stderr):
                     raise RuntimeError(r.stderr.strip()[:200])
                 off.append(i)
@@ -1207,12 +1256,12 @@ def slow_stop(vmid, action, pid):
                 for n, i in enumerate(off[::-1]):
                     time.sleep(x["up"] if n else 0)
                     try:
-                        pct(vmid, "docker", "start", i["name"], timeout=150)
+                        run(vmid, "docker", "start", i["name"], timeout=150)
                     except Exception as e:
                         print(f"religar vmid={vmid} {i['name']}: {e!r}", file=sys.stderr, flush=True)
                     job["done"] += 1
                 try:
-                    pct(vmid, "sh", "/usr/local/sbin/neon-pace", "resume")   # o que ainda faltar da lista, o próprio CT liga
+                    run(vmid, "sh", "/usr/local/sbin/neon-pace", "resume")   # o que ainda faltar da lista, a própria máquina liga
                 except Exception as e:
                     print(f"religar vmid={vmid}: {e!r}", file=sys.stderr, flush=True)
             note_slow(vmid, None)
@@ -1444,9 +1493,9 @@ def ssh_run(s, *cmd, timeout=20):
 
 
 def run(vmid, *cmd, timeout=20):
-    """Roda um comando num CT (lxc-attach) ou num servidor de fora (SSH)."""
+    """Roda um comando num CT (lxc-attach), numa VM (agente) ou num servidor de fora (SSH)."""
     if vmid < EXT:
-        return pct(vmid, *cmd, timeout=timeout)
+        return (vm_exec if is_vm(vmid) else pct)(vmid, *cmd, timeout=timeout)
     s = servers.get(vmid)
     if not s:
         raise Refuse("noserver")
@@ -3306,9 +3355,12 @@ def save_boot(ids):
 RESTART_FILE, RESTART_UNIT = DATA / "reinicio.json", "painel-pve-reinicio"
 
 
-# Com pausa: em cada CT ligado, um container por vez, com o perfil padrão dele; as máquinas, ao mesmo tempo. Só então o host reinicia.
+# Com pausa: em cada CT e VM ligados, um container por vez, com o perfil padrão dele; as máquinas, ao mesmo tempo. Só então o host reinicia.
 SLOW_RESTART = """each() { for v in $(pct list | awk 'NR>1 && $2=="running" {print $1}'); do
   (pct exec $v -- test -x /usr/local/sbin/neon-pace && timeout 3600 pct exec $v -- sh /usr/local/sbin/neon-pace $1) </dev/null >/dev/null 2>&1 &
+done
+for v in $(qm list | awk 'NR>1 && $3=="running" {print $1}'); do
+  timeout 3620 qm guest exec $v --timeout 3600 -- sh -c "[ ! -x /usr/local/sbin/neon-pace ] || sh /usr/local/sbin/neon-pace $1" </dev/null >/dev/null 2>&1 &
 done; wait; }
 if [ "$1" = resume ]; then each resume; exit; fi
 each stop
@@ -3726,7 +3778,7 @@ class H(BaseHTTPRequestHandler):
                 out["work"] = list(work.values())
             shell = may(logged)["shell"]
             out["guests"] = [{**g, "backups": backup_count(g)} for g in out["guests"]]
-            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell), "slow": slow_info(g["id"])} for g in out["guests"] + server_cards()]
+            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell), "slow": slow_info(g["id"]), "boxes": len(boxes.get(g["id"], []))} for g in out["guests"] + server_cards()]
             out["pace"] = pace
             out["node"] = {**out["node"], "console": console_info(0, shell)}
             if out["node"].get("name") and host_cpu["cpu"] is not None:

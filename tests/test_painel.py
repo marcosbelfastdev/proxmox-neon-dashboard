@@ -709,6 +709,37 @@ class Pace(Base):
         self.assertIn("keep", self.ran[1][3])      # the list is saved before anything stops
         self.assertEqual((p.slow, json.loads(p.SLOW_FILE.read_text())), ({}, {}))
 
+    def test_slow_stop_in_a_vm(self):
+        """Same thing through the QEMU agent: the containers first, in order, and then the VM."""
+        i = self.set((0, "g", 2, 9))["g"]
+        ps = "D|web|running|Up 2 hours|app|x|web|api:service_started:false\nD|api|running|Up 2 hours|app|x|api|\nD|old|exited|Exited (0) 2 hours ago|app|x|old|\n"
+
+        def vm(v, *cmd, timeout=20):
+            self.ran.append((v, *cmd))
+            return subprocess.CompletedProcess(cmd, 0, ps if cmd[-1] == p.DOCKER_PS else "", "")
+        with mock.patch.object(p, "vm_exec", vm), mock.patch.object(p.threading, "Thread") as th:
+            p.slow_stop(2, "shutdown", i)
+            self.assertEqual(p.slow_info(2)["total"], 2)
+            p.slow[2]["cancel"] = mock.Mock(wait=lambda s: False, is_set=lambda: False)
+            th.call_args.kwargs["target"]()
+        self.assertEqual([x[3] for x in self.ran if x[1:3] == ("docker", "stop")], ["web", "api"])
+        self.assertEqual(self.ran[-1], (2, "shutdown"))
+        g = next(g for g in p.state["guests"] if g["id"] == 2)
+        with mock.patch.dict(g, paused="paused"):
+            self.refused("stopped", p.slow_stop, 2, "shutdown", i)
+
+    def test_command_in_a_vm(self):
+        out = lambda s, e="": mock.patch.object(p.subprocess, "run", return_value=mock.Mock(stdout=s, stderr=e))
+        with out('{"exitcode":3,"exited":1,"out-data":"a\\n","err-data":"b"}') as m:
+            r = p.run(2, "sh", "-c", "x", timeout=300)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (3, "a\n", "b"))
+        self.assertEqual(m.call_args[0][0], ["qm", "guest", "exec", "2", "--timeout", "300", "--", "sh", "-c", "x"])
+        with out("", "QEMU guest agent is not running\n"):
+            self.assertEqual(p.vm_exec(2, "x").returncode, 255)
+            self.refused("inner", p.vm_boxes, 2)
+        with out('timeout reached, returning pid\n{"pid":7}'), self.assertRaises(subprocess.TimeoutExpired):
+            p.vm_exec(2, "x")
+
     def test_slow_stop_failure_brings_everything_back(self):
         i, self.fail = self.set((0, "g", 2, 9))["g"], "db"
         self.slowly(1, "shutdown", i)
@@ -724,7 +755,10 @@ class Pace(Base):
 
     def test_slow_stop_refused(self):
         ids = self.set((0, "g", 2, 9), (1, "own", 1, 1))
-        for code, *a in (("pace", 1, "shutdown", ids["g"]), ("action", 2, "shutdown", ids["g"]), ("stopped", 3, "shutdown", ids["g"]), ("action", 1, "stop", ids["own"])):
+        m = mock.patch.object(p, "vm_exec", lambda *a, **k: subprocess.CompletedProcess(a, 255, "", "QEMU guest agent is not running"))
+        m.start()
+        self.addCleanup(m.stop)
+        for code, *a in (("pace", 1, "shutdown", ids["g"]), ("inner", 2, "shutdown", ids["g"]), ("stopped", 3, "shutdown", ids["g"]), ("action", 1, "stop", ids["own"])):
             self.refused(code, p.slow_stop, *a)
         self.fail = "sh"
         self.refused("pacein", p.slow_stop, 1, "shutdown", ids["own"])
