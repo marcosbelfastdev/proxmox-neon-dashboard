@@ -1145,6 +1145,11 @@ class Schedules(Base):
         self.assertEqual((len(p.stacks[0]["items"]), len(p.stacks[0]["rules"]), p.stacks[0]["on"], p.stacks[0]["sched"]), (2, 2, True, True))
         self.assertEqual(json.loads(p.STACKS_FILE.read_text()), p.stacks)
 
+    def test_start_is_always_above_stop(self):
+        r = lambda a, at: {"action": a, "at": at, "days": [0]}
+        self.add(rules=[r("stop", "01:00"), r("start", "09:00"), r("stop", "00:30"), r("start", "06:00")])
+        self.assertEqual([(x["action"], x["at"]) for x in p.stacks[0]["rules"]], [("start", "06:00"), ("start", "09:00"), ("stop", "00:30"), ("stop", "01:00")])
+
     def test_kind_never_changes(self):
         i = p.stack_action("/api/stacks", {"name": "plain", "items": [self.A]})["id"]
         p.stack_action("/api/stacks", {"id": i, "name": "plain", "items": [self.A], "sched": True, "on": True, "rules": self.NIGHT})

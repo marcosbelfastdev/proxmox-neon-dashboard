@@ -1185,7 +1185,7 @@ def clean_rules(l, code="stack"):
             raise Refuse("samehour" if code == "stack" else code, time=r["at"])
         taken_ |= {(x, r["at"]) for x in days}
         out.append({"action": r["action"], "at": r["at"], "days": days})
-    return sorted(out, key=lambda r: (r["at"], r["days"]))
+    return sorted(out, key=lambda r: (r["action"] != "start", r["at"], r["days"]))   # ligar sempre acima de desligar
 
 
 def one_schedule(groups):
