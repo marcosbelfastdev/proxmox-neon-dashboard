@@ -133,6 +133,13 @@ p.as_root, p.pve, p.refresh = as_root, pve, fill
 p.privs = lambda user: ((frozenset(p.NEEDED | {x for v in p.EXTRA.values() for x in v[1::2]}),) * 4)
 
 
+KEY = "ssh-ed25519 " + p.base64.b64encode(b"k" * 51).decode()
+p.scan_key, p.ssh_run, p.close_ssh = lambda s: KEY, lambda *a, **k: None, lambda s: None
+p.public_key = lambda: KEY + " proxmox-dashboard"
+p.shell_cmd = lambda i: ["sh", "-c", f"echo root@demo-{i}; exec sh"]
+p.console_cmd = lambda s, auth: ["sh", "-c", f"echo {s['user']}@{s['host']}; exec sh"]
+
+
 class Demo(p.H):
     allowed = lambda self: True
     session = lambda self: ("x", "demo@pve")

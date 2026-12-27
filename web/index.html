@@ -137,7 +137,7 @@ table.dk{width:100%;border-collapse:collapse;margin:2px 0 12px;font-size:12.5px;
 #lg{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:8px 10px;border:1px solid var(--rule);border-radius:var(--rb);background:var(--sunk);font:400 12.5px/1.5 JB,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#lg time{color:var(--dim);margin-right:10px}#lg p{margin:0;color:var(--dim)}#lg:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 #ct{flex:1;min-height:0;overflow:hidden;padding:8px 4px 8px 10px;border:1px solid var(--rule);border-radius:var(--rb);background:var(--sunk)}#ct:focus-within{border-color:var(--ring)}#ct .xterm{height:100%}
 #ck{display:none;gap:6px;margin-top:8px}@media(pointer:coarse){#ck{display:flex}#ck button{flex:1;padding:0 4px;min-height:44px}}
-.pwr button.unset svg{opacity:.45}.pwr button.unset:hover svg{opacity:1}.hh{display:flex;align-items:center;gap:8px;margin:-4px 0 10px}.hh h3{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cl{margin-top:8px}#cl .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}#cl .it .t{flex:1;min-width:0;overflow-wrap:anywhere}#cl .ic{flex:none;width:18px;height:18px;color:var(--dim)}#cform .f{display:block;font-size:12.5px;margin-bottom:12px}#cform>.note{margin:0 0 12px}#con .acts{margin-top:10px}
+.pwr button.unset svg{opacity:.45}.pwr button.unset:hover svg{opacity:1}.hh{display:flex;align-items:center;gap:8px;margin:-4px 0 10px}.hh h3{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cl{margin-top:8px}#cck{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}#cck[hidden]{display:none}#cck input{width:20px;height:20px;margin:0;accent-color:var(--cyan)}#cwl.off{opacity:.5}#cwl button.b{display:grid;place-items:center;width:40px;min-height:40px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}#cwl button.b:hover{color:var(--ink)}#cwl svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}#cwl{margin:10px 0}:is(#cl,#cwl) .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}:is(#cl,#cwl) .it .t{flex:1;min-width:0;overflow-wrap:anywhere}#cl .ic{flex:none;width:18px;height:18px;color:var(--dim)}#cform .f{display:block;font-size:12.5px;margin-bottom:12px}#cform>.note{margin:0 0 12px}#con .acts{margin-top:10px}
 #lg.y{white-space:pre;overflow-wrap:normal;tab-size:2;padding-left:0}.y .f{position:sticky;left:0;width:fit-content;padding:0 10px 6px;color:var(--ydim);white-space:normal;overflow-wrap:anywhere}.yf{counter-reset:l;width:max-content;min-width:100%}.yf+.yf{margin-top:16px}.y p{padding:0 10px}
 .y .l{counter-increment:l}.y .l::before{content:counter(l);display:inline-block;width:3.2em;margin-right:12px;padding-right:8px;text-align:right;color:var(--ydim);opacity:.65;border-right:1px solid var(--rule);user-select:none;-webkit-user-select:none}
 .yk{color:var(--ykey)}.ys{color:var(--ystr)}.yn{color:var(--ynum)}.yv{color:var(--yvar)}.yc{color:var(--ydim);font-style:italic}.yp{color:var(--ydim)}
@@ -293,6 +293,8 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   <button class="b" id="cnr"></button><button class="b" id="cne"></button><button class="b" id="cny"></button><button class="b" id="cnx"></button><button class="b" id="cnc"></button></div>
   <div id="ct"></div><div id="ck"><button class="b" data-k="esc">Esc</button><button class="b" data-k="tab">Tab</button><button class="b" data-k="c">Ctrl C</button><button class="b" data-k="A" aria-label="↑">↑</button><button class="b" data-k="B" aria-label="↓">↓</button><button class="b" data-k="D" aria-label="←">←</button><button class="b" data-k="C" aria-label="→">→</button></div></dialog>
 <dialog class="card" id="cax"><h3 id="cat"></h3>
+  <div id="cways"><label class="ck" id="cck"><input type="checkbox" id="cssh"><span data-t="con.ssh"></span></label><p class="note" id="chow"></p><div id="cwl"></div><button class="b" id="cadd" data-t="con.add"></button>
+    <div class="acts"><button class="b" id="cdone" data-t="theme.close"></button><button class="b" id="cgo" data-t="con.go"></button></div></div>
   <form id="cform"><p class="note" data-t="con.text"></p>
     <div class="two"><label class="f"><span data-t="srv.host"></span><input type="text" id="chost" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
     <label class="f"><span data-t="srv.port"></span><input type="number" id="cport" min="1" max="65535" required></label></div>
@@ -300,8 +302,8 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <label class="f"><span data-t="con.auth"></span><select id="cauth"><option value="key" data-t="con.key"></option><option value="password" data-t="con.password"></option></select></label>
     <p class="note" id="cpw" data-t="con.password.text"></p>
     <div id="ckb"><p class="note" data-t="srv.key.text"></p><pre id="ckey" tabindex="0"></pre><button class="b" type="button" id="ccopy" data-t="srv.copy"></button></div>
-    <p class="note err" id="cerr" role="alert"></p></form>
-  <div class="acts"><button class="b danger" id="cdel" data-t="con.remove"></button><button class="b" id="ccan" data-t="action.cancel"></button><button class="b" form="cform" id="csave" data-t="srv.connect"></button></div></dialog>
+    <p class="note err" id="cerr" role="alert"></p>
+    <div class="acts"><button class="b" type="button" id="ccan" data-t="action.cancel"></button><button class="b" id="csave" data-t="srv.connect"></button></div></form></dialog>
 <dialog class="card" id="sed"><h3 id="set1"></h3>
   <form id="sform"><label class="f"><span data-t="theme.name"></span><input type="text" id="sname" maxlength="60" required autocomplete="off"></label>
     <h4><span data-t="stack.items"></span> <span id="scount"></span></h4><p class="note" data-t="stack.order"></p><div id="sin"></div>
@@ -428,7 +430,7 @@ const pname=(g,a)=>t(g.type=='lxc'&&a=='shutdown'?'action.cstop':a=='reboot'?'ac
 const ptip=(g,a)=>a=='resume'&&g.status!='running'?t('tip.wake'):['start','resume'].includes(a)?pname(g,a):t(g.type=='lxc'&&a=='shutdown'?'tip.shutdown.ct':'tip.'+a);
 /* the Proxmox host itself has id 0 */
 const machine=id=>+id?S.guests.find(g=>g.id==id):{id:0,name:S.node.name,type:'host',status:'running',ip:'127.0.0.1',console:S.node.console};
-const conBtn=g=>{const x=t(g.console?'con.open':'con.first');return g.status=='running'&&!g.paused&&(g.console||g.type!='docker')?`<button class="b${g.console?'':' unset'}" data-con="${g.id}" data-tip="${esc(x)}" aria-haspopup="dialog" aria-label="${esc(x+' '+g.name)}">${ic('console')}</button>`:''};
+const conBtn=g=>{const on=g.console?.ready,x=t(on?'con.open':'con.first');return g.status=='running'&&!g.paused&&(on||g.type!='docker')?`<button class="b${on?'':' unset'}" data-con="${g.id}" data-tip="${esc(x)}" aria-haspopup="dialog" aria-label="${esc(x+' '+g.name)}">${ic('console')}</button>`:''};
 function power(g){
   const d=doing.get(g.id),lk=g.lock&&g.lock!='suspended';
   /* a VM may ignore a shutdown request, so forcing it stays available while waiting */
@@ -650,7 +652,7 @@ function guests(){
     if(grid.children[ix]!==el)grid.insertBefore(el,grid.children[ix]);
     const cnt=(g.inner?.items||[]).filter(i=>shown(g.id,i.kind)).length,more=shown(g.id,'more'),metaOut=!on||!!g.paused||!!g.lock||g.cpu==null,mp=pc(g.mem,g.maxmem),hot=on&&(g.cpu>=.85||(mp>=85&&!g.memHost)||pc(g.disk??0,g.maxdisk)>=85);
     el.className=`card ${sig[id]?'calm':''} ${on?hot?'hot':'':'off'} ${on&&open&&cnt>12?'wide':''}`;
-    const k=JSON.stringify([on,open,!!g.console,doing.get(g.id),g.hw,S.can,g.conf,g.maxswap,running(g).map(w=>w.id),Array.isArray(g.backups)?[g.backups[0],since(g.backups[1]||0)]:g.backups,g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP,'|',...flip].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
+    const k=JSON.stringify([on,open,!!g.console?.ready,doing.get(g.id),g.hw,S.can,g.conf,g.maxswap,running(g).map(w=>w.id),Array.isArray(g.backups)?[g.backups[0],since(g.backups[1]||0)]:g.backups,g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP,'|',...flip].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
     if(sig[id]!=k){el.classList.toggle('calm',!!sig[id]);sig[id]=k;
       const f=document.activeElement,fk=el.contains(f)?(f.dataset.sec?`[data-sec=${f.dataset.sec}]`:f.dataset.cf?`[data-cf=${f.dataset.cf}]`:f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.yml?`[data-yml="${CSS.escape(f.dataset.yml)}"]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.con?'[data-con]':f.dataset.hw?'[data-hw]':f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
       el.innerHTML=`<div class="head"><button class="tog" aria-expanded="${open}" data-tog="${g.id}"><i class="chev"></i><i class="dot ${g.paused?'hold':on?'on':''}"></i><h3>${esc(g.name)}</h3><span class="sub">${ext?esc(t('srv.tag')):`${T} ${g.id}`}</span></button>
@@ -710,7 +712,7 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   if(b.dataset.yml)return openYaml(+b.dataset.id,b.dataset.yml);
   if(b.dataset.log)return openLog(+b.dataset.id,b.dataset.log,b.dataset.n);
   if(b.dataset.s)return stackDo(b.dataset.s,b.dataset.sid);
-  if(b.dataset.con){return useConsole(b.dataset.con)}
+  if(b.dataset.con)return useConsole(b.dataset.con,b)
   if(b.dataset.hw)return openHw(+b.dataset.hw);
   if(b.dataset.cf)return openCf(+b.dataset.id,b.dataset.cf);
   if(b.classList.contains('grip'))return;
@@ -858,6 +860,9 @@ function openMenu(d,x,y){const it={vmid:+d.id,kind:d.k,name:d.n},m=$('#menu'),g=
     m.hidePopover();const l=its(),s=S.stacks.find(s=>s.id==b.dataset.sid);if(!s)return editStack({name:'',items:l});
     const h=tick(s)=='true',n=l.length;
     try{await post('api/stacks',{id:s.id,name:s.name,items:h?s.items.filter(i=>!l.some(x=>sameItem(i,x))).map(bare):[...s.items.map(bare),...l.filter(i=>!has(s,i))]});await load();toast(t((h?'stack.removed':'stack.added')+(n>1?'.all':''),{item:n>1?pj:it.name,name:s.name,n:nf(n)}))}catch(x){toast(x.message,1)}};
+  menuAt(x,y)}
+function popMenu(h,x,y,go){const m=$('#menu');m.innerHTML=h;m.onclick=e=>{const b=e.target.closest('button');if(b)go(b)};menuAt(x,y)}
+function menuAt(x,y){const m=$('#menu');
   m.onkeydown=e=>{const l=[...m.querySelectorAll('button')],k={ArrowDown:1,ArrowUp:-1}[e.key];if(k){e.preventDefault();l[(l.indexOf(document.activeElement)+k+l.length)%l.length].focus()}};
   m.showPopover();const r=m.getBoundingClientRect();m.style.left=Math.max(10,Math.min(x,innerWidth-r.width-10))+'px';m.style.top=Math.max(10,Math.min(y,innerHeight-r.height-10))+'px';m.querySelector('button').focus({preventScroll:true})}
 for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('contextmenu',e=>{const r=e.target.closest('.it');if(r){e.preventDefault();openMenu(r.dataset,e.clientX,e.clientY)}});
@@ -903,11 +908,14 @@ let cn=null,xt=null;
 const xterm=()=>xt||=new Promise((ok,no)=>{const l=document.createElement('link'),s=document.createElement('script');l.rel='stylesheet';l.href='xterm.css';s.src='xterm.js';s.onload=ok;s.onerror=()=>{xt=null;s.remove();no(Error(t('con.lost')))};document.head.append(l,s)});
 function conButtons(){for(const[b,k,x]of[['#cnr','restart','con.again'],['#cne','edit','con.edit'],['#cny','copy','con.copy'],['#cnc','close','theme.close']]){$(b).innerHTML=ic(k);$(b).dataset.tip=t(x);$(b).setAttribute('aria-label',t(x))}}
 function conSize(big){const x=t(big?'log.shrink':'log.grow'),b=$('#cnx');$('#con').classList.toggle('big',big);b.innerHTML=ic(big?'shrink':'grow');b.dataset.tip=x;b.setAttribute('aria-label',x);b.setAttribute('aria-pressed',big);localStorage.setItem('console',big?'1':'')}
-const useConsole=id=>{const g=machine(id);return g?.console?openConsole(g.id):editAccess(g,true)};
-$('#hc').onclick=e=>{const b=e.target.closest('button');if(b)'reboot'in b.dataset?openRestart():useConsole(0)};
-async function openConsole(id){const g=machine(id);if(!g)return;
+/* one way in: it opens. Several SSH connections: a menu asks which */
+const conName=(g,c)=>`${c.user}@${c.host||(g.ip||'').split('/')[0]}${c.port==22?'':':'+c.port}`;
+const useConsole=(id,b)=>{const g=machine(id),c=g?.console;if(!c?.ready)return editAccess(g,true);if(!c.on||c.ssh.length<2)return openConsole(g.id,c.on?c.ssh[0].cid:'');
+  const r=b.getBoundingClientRect();popMenu(`<p>${esc(t('con.pick'))}</p>`+c.ssh.map(x=>`<button role="menuitem" data-cid="${x.cid}">${esc(conName(g,x))}</button>`).join(''),r.right,r.bottom+4,x=>{$('#menu').hidePopover();openConsole(g.id,x.dataset.cid)})};
+$('#hc').onclick=e=>{const b=e.target.closest('button');if(b)'reboot'in b.dataset?openRestart():useConsole(0,b)};
+async function openConsole(id,cid=''){const g=machine(id);if(!g)return;
   $('#cnt').textContent=t('con.title',{name:g.name});$('#cns').textContent=t('srv.connecting');conButtons();$('#cnr').hidden=true;$('#cne').hidden=g.type=='docker';conSize(localStorage.getItem('console')=='1');$('#con').showModal();
-  const me=cn={id};
+  const me=cn={id,cid};
   try{await xterm();await Promise.all([400,700].map(w=>document.fonts.load(w+' 13px JB')));if(cn!=me)return;
     me.term=new Terminal({theme:termTheme,fontFamily:'JB,Menlo,Consolas,monospace',fontSize:13,lineHeight:1.15,cursorBlink:false,scrollback:5000,minimumContrastRatio:4.5,macOptionIsMeta:false});
     me.fit=new FitAddon.FitAddon();me.term.loadAddon(me.fit);me.term.open($('#ct'));me.fit.fit();
@@ -915,13 +923,14 @@ async function openConsole(id){const g=machine(id);if(!g)return;
     me.eye=new ResizeObserver(()=>{try{me.fit.fit()}catch{}});me.eye.observe($('#ct'));conStart(me)}
   catch(x){if(cn==me)$('#cns').textContent=x.message}}
 function conSend(d){const w=cn?.ws;if(w?.readyState!=1)return;if(typeof d=='string')return w.send(d);for(let i=0;i<d.length;i+=65536)w.send(d.subarray(i,i+65536))}
-function conStart(me){const u=new URL('api/console',location.href);u.protocol=u.protocol.replace('http','ws');u.search=new URLSearchParams({vmid:me.id,cols:me.term.cols,rows:me.term.rows});
+const conHow=me=>{const g=machine(me.id),c=g?.console,x=c?.ssh?.find(x=>x.cid==me.cid);return x?' · '+conName(g,x):c?.direct?' · '+t('con.direct'):''};
+function conStart(me){const u=new URL('api/console',location.href);u.protocol=u.protocol.replace('http','ws');u.search=new URLSearchParams({vmid:me.id,cid:me.cid,cols:me.term.cols,rows:me.term.rows});
   let said='',head='';const w=me.ws=new WebSocket(u),mine=()=>cn==me&&me.ws==w;w.binaryType='arraybuffer';$('#cnr').hidden=true;$('#cns').textContent=t('srv.connecting');me.term.focus();
   w.onmessage=e=>{if(!mine())return;
-    if(typeof e.data!='string'){if(!said&&!head)$('#cns').textContent=t('con.on');
+    if(typeof e.data!='string'){if(!said&&!head)$('#cns').textContent=t('con.on')+conHow(me);
       if(head.length<400){head+=new TextDecoder().decode(e.data);if(head.includes('PTY allocation request failed'))said=t('con.nopty')}
       return me.term.write(new Uint8Array(e.data))}
-    const d=JSON.parse(e.data);said=d.error?errText(d):said||t(d.exit==255?'con.failed':'con.ended')};
+    const d=JSON.parse(e.data);said=d.error?errText(d):said||t(d.exit==255&&(me.cid||machine(me.id)?.type=='docker')?'con.failed':'con.ended')};
   w.onclose=()=>{if(!mine())return;$('#cns').textContent=said||t('con.lost');$('#cnr').hidden=false}}
 $('#cnr').onclick=()=>{hideTip();cn.term.reset();conStart(cn)};$('#cnc').onclick=()=>$('#con').close();$('#cnx').onclick=()=>{hideTip();conSize(!$('#con').classList.contains('big'));cn?.term?.focus()};
 $('#cne').onclick=()=>{const g=cn&&machine(cn.id);$('#con').close();if(g)editAccess(g,true)};
@@ -931,25 +940,38 @@ $('#ck').onpointerdown=e=>e.preventDefault();
 $('#ck').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(!k||!cn?.term)return;conSend(new TextEncoder().encode({esc:'\x1b',tab:'\t',c:'\x03'}[k]||(cn.term.modes.applicationCursorKeysMode?'\x1bO':'\x1b[')+k));cn.term.focus()};
 $('#con').oncancel=e=>e.preventDefault();   /* Esc belongs to the terminal */
 $('#con').onclose=()=>{const me=cn;cn=null;me?.eye?.disconnect();me?.ws?.close();me?.term?.dispose();$('#ct').textContent='';hideTip()};
-/* who has a console: only containers and VMs need setting up */
-let ca=null,caOpen=false;   // caOpen: go straight to the console after saving
-function accessList(){const l=[machine(0),...S.guests.filter(g=>g.type!='docker').sort((a,b)=>a.id-b.id)],h=l.map(g=>{const c=g.console;return`<div class="it">${ic("console").replace("<svg","<svg class=\"ic\"")}<div class="t"><div>${esc(g.name)}</div><div class="sub">${esc(g.id?where(g.id):t('con.host'))} · ${esc(c?`${c.user}@${c.host||(g.ip||'').split('/')[0]} · ${t(c.auth=='key'?'con.by.key':'con.by.password')}`:t('con.none'))}</div></div><button class="b" data-acc="${g.id}" aria-label="${esc(t(c?'theme.edit':'con.setup')+' '+g.name)}">${esc(t(c?'theme.edit':'con.setup'))}</button></div>`}).join('');
+/* how to get in: a container opens straight from the host or over SSH; VMs and the host, only over SSH. Each can have several SSH connections */
+let ca=null,cid=null,caOpen=false;   // machine, connection being edited (null: a new one), and whether to go straight to the console after saving
+const conWay=g=>{const c=g.console,n=c?.ssh?.length;return!c?.ready?t('con.none'):!c.on?t('con.direct'):n>1?t('con.ssh.n',{n:nf(n)}):`${conName(g,c.ssh[0])} · ${t(c.ssh[0].auth=='key'?'con.by.key':'con.by.password')}`};
+function accessList(){const l=[machine(0),...S.guests.filter(g=>g.type!='docker').sort((a,b)=>a.id-b.id)],h=l.map(g=>{const x=t(g.console?.ready?'theme.edit':'con.setup');return`<div class="it">${ic("console").replace("<svg","<svg class=\"ic\"")}<div class="t"><div>${esc(g.name)}</div><div class="sub">${esc(g.id?where(g.id):t('con.host'))} · ${esc(conWay(g))}</div></div><button class="b" data-acc="${g.id}" aria-label="${esc(x+' '+g.name)}">${esc(x)}</button></div>`}).join('');
   if(sig.acc!=h){const f=document.activeElement?.dataset?.acc;sig.acc=h;$('#cl').innerHTML=h;if(f)$(`[data-acc="${f}"]`)?.focus({preventScroll:true})}}
 $('#cl').onclick=e=>{const b=e.target.closest('[data-acc]');if(b)editAccess(machine(b.dataset.acc))};
-async function editAccess(g,then=false){if(!g)return;hideTip();const c=g.console;caOpen=then;
+function editAccess(g,then=false){if(!g)return;hideTip();caOpen=then;ca=g.id;$('#cat').textContent=t('con.title',{name:g.name});if(g.console?.direct||g.console?.ssh?.length)accessView();else editLogin()}
+/* the list of ways into one machine */
+function accessView(){const g=machine(ca),c=g?.console;if(!c)return $('#cax').close();const ct=g.type=='lxc',on=c.on||!ct;
+  $('#cform').hidden=true;$('#cways').hidden=false;$('#cck').hidden=!ct;$('#cssh').checked=on;$('#cssh').disabled=!c.direct&&on;$('#chow').textContent=t(!on?'con.how.direct':ct?'con.how.ssh':'con.how.vm');$('#cwl').classList.toggle('off',!on);
+  $('#cwl').innerHTML=c.ssh.map(x=>{const n=conName(g,x);return`<div class="it"><div class="t"><div>${esc(n)}</div><div class="sub">${esc(t(x.auth=='key'?'con.by.key':'con.by.password'))}</div></div>${[['edit','theme.edit','edit'],['del','con.remove','close']].map(([k,l,i])=>`<button class="b" data-${k}="${x.cid}" data-tip="${esc(t(l))}" aria-label="${esc(t(l)+' '+n)}">${ic(i)}</button>`).join('')}</div>`}).join('');
+  $('#cadd').hidden=!on;$('#cgo').hidden=!c.ready||g.status!='running';if(!$('#cax').open)$('#cax').showModal()}
+async function editLogin(c){const g=machine(ca);
   try{const r=await fetch('api/servidores',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));
-    ca=g.id;$('#cat').textContent=t('con.title',{name:g.name});const ip=(g.ip||'').split('/')[0];$('#chost').value=c?.host||'';$('#chost').placeholder=ip;$('#chost').required=!ip;$('#cport').value=c?.port||22;$('#cuser').value=c?.user||'root';$('#cauth').value=c?.auth||'key';
-    $('#ckey').textContent=keyLine(j.key);$('#cerr').textContent='';$('#cdel').hidden=!c;$('#cauth').onchange();$('#cax').showModal()}catch(x){toast(x.message,1)}}
-$('#cauth').onchange=()=>{const k=$('#cauth').value=='key';$('#ckb').hidden=!k;$('#cpw').hidden=k};$('#ccan').onclick=()=>$('#cax').close();
+    cid=c?.cid||null;const ip=(g.ip||'').split('/')[0];$('#chost').value=c?.host||'';$('#chost').placeholder=ip;$('#chost').required=!ip;$('#cport').value=c?.port||22;$('#cuser').value=c?.user||'root';$('#cauth').value=c?.auth||'key';
+    $('#ckey').textContent=keyLine(j.key);$('#cerr').textContent='';$('#cauth').onchange();$('#cways').hidden=true;$('#cform').hidden=false;if(!$('#cax').open)$('#cax').showModal()}catch(x){toast(x.message,1);if($('#cax').open)accessView()}}
+$('#cssh').onchange=async()=>{const on=$('#cssh').checked,g=machine(ca);if(!g.console.ssh.length)return editLogin();
+  try{await post('api/console/ssh',{id:ca,on});await load()}catch(x){toast(x.message,1)}accessView()};
+$('#cadd').onclick=()=>editLogin();$('#cdone').onclick=()=>$('#cax').close();
+$('#cgo').onclick=()=>{const g=machine(ca),b=$('#cgo');r=b.getBoundingClientRect();$('#cax').close();useConsole(g.id,{getBoundingClientRect:()=>r})};
+$('#cwl').onclick=async e=>{const b=e.target.closest('button');if(!b)return;hideTip();const g=machine(ca),c=g.console.ssh.find(x=>x.cid==(b.dataset.edit||b.dataset.del));if(!c)return;if(b.dataset.edit)return editLogin(c);
+  if(!await ask(t('theme.ask',{name:conName(g,c)}),t('con.ask.remove'),'',t('con.remove')))return;
+  try{await post('api/console/apagar',{id:ca,cid:c.cid});await load();toast(t('con.removed',{name:g.name}))}catch(x){toast(x.message,1)}
+  if(machine(ca)?.console?.direct||machine(ca)?.console?.ssh.length)accessView();else $('#cax').close()};
+$('#cauth').onchange=()=>{const k=$('#cauth').value=='key';$('#ckb').hidden=!k;$('#cpw').hidden=k};$('#ccan').onclick=()=>{const c=machine(ca)?.console;c?.direct||c?.ssh?.length?accessView():$('#cax').close()};
 $('#ccopy').onclick=async()=>{try{await copyText($('#ckey').textContent,$('#cax'));toast(t('srv.copied'))}catch{getSelection().selectAllChildren($('#ckey'))}};
-$('#cform').onsubmit=async e=>{e.preventDefault();const b=$('#csave'),g=machine(ca),d={id:ca,host:$('#chost').value.trim(),port:+$('#cport').value,user:$('#cuser').value.trim(),auth:$('#cauth').value};
+$('#cform').onsubmit=async e=>{e.preventDefault();const b=$('#csave'),g=machine(ca),d={id:ca,cid,host:$('#chost').value.trim(),port:+$('#cport').value,user:$('#cuser').value.trim(),auth:$('#cauth').value};
   b.disabled=true;b.textContent=t('srv.connecting');$('#cerr').textContent='';
-  try{const r=await post('api/console',d);
-    if(r.confirm){if(!await ask(t('srv.trust',{host:r.host}),t('srv.trust.text',{fp:r.confirm}),'',t('srv.trust.yes')))return;await post('api/console',{...d,fingerprint:r.confirm})}
-    $('#cax').close();await load();if(caOpen)openConsole(d.id);else toast(t('con.saved',{name:g.name}))}catch(x){$('#cerr').textContent=x.message;$('#cerr').scrollIntoView({block:'nearest'})}
+  try{let r=await post('api/console',d);
+    if(r.confirm){if(!await ask(t('srv.trust',{host:r.host}),t('srv.trust.text',{fp:r.confirm}),'',t('srv.trust.yes')))return;r=await post('api/console',{...d,fingerprint:r.confirm})}
+    await load();if(caOpen&&machine(d.id)?.console?.on){$('#cax').close();openConsole(d.id,r.cid)}else{accessView();toast(t('con.saved',{name:g.name}))}}catch(x){$('#cerr').textContent=x.message;$('#cerr').scrollIntoView({block:'nearest'})}
   finally{b.disabled=false;b.textContent=t('srv.connect')}};
-$('#cdel').onclick=async()=>{const g=machine(ca);if(!g||!await ask(t('theme.ask',{name:t('con.title',{name:g.name})}),t('con.ask.remove'),'',t('con.remove')))return;
-  try{await post('api/console/apagar',{id:ca});$('#cax').close();await load();toast(t('con.removed',{name:g.name}))}catch(x){toast(x.message,1)}};
 
 /* temas */
 let mine=[],draft=null,before=null;

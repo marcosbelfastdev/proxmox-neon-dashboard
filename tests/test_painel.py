@@ -563,5 +563,68 @@ class Prefs(unittest.TestCase):
                 p.save_prefs("b@pve", {**self.PREFS, "sections": bad})
 
 
+KEY = "ssh-ed25519 " + p.base64.b64encode(b"k" * 51).decode()
+
+
+class Consoles(Base):
+    def setUp(self):
+        super().setUp()
+        p.consoles, p.servers = {}, {}
+        for n, v in {"scan_key": lambda s: KEY, "ssh_run": lambda *a: None, "close_ssh": lambda s: None, "public_key": lambda: ""}.items():
+            m = mock.patch.object(p, n, v)
+            m.start()
+            self.addCleanup(m.stop)
+
+    def add(self, i=1, **k):
+        d = {"id": i, "host": "10.0.0.9", "port": 22, "user": "ana", "auth": "key", **k}
+        self.assertIn("confirm", p.console_action("/api/console", d)) if not p.consoles.get(i) else None
+        return p.console_action("/api/console", {**d, "fingerprint": p.fingerprint(KEY)})["cid"]
+
+    def test_container_opens_from_the_host_with_nothing_set_up(self):
+        cmd, how = p.console_open(1, "", True)
+        self.assertEqual((cmd[:3], how), (["lxc-attach", "-n", "1"], p.DIRECT))
+        self.refused("noserver", p.console_open, 1, "", False)   # without the permission in Proxmox
+        self.refused("noserver", p.console_open, 2, "", True)    # a VM needs SSH
+        self.refused("noserver", p.console_open, 99, "", True)
+        self.assertFalse(p.console_info(0, True)["ready"])
+
+    def test_ssh_switch(self):
+        cid = self.add()
+        self.assertEqual(p.console_open(1, "", True)[1], "ssh=ana@10.0.0.9:22")   # the only one
+        self.assertNotIn("key", p.console_info(1, True)["ssh"][0])
+        p.console_action("/api/console/ssh", {"id": 1, "on": False})
+        self.assertEqual(p.console_open(1, cid, True)[1], p.DIRECT)
+        self.assertFalse(p.console_info(1, False)["ready"])
+        self.assertEqual(p.consoles[1]["ssh"][0]["cid"], cid)    # still saved
+        self.add(cid=cid, user="bia")                            # editing doesn't turn it on
+        self.assertEqual((p.consoles[1]["on"], [c["user"] for c in p.consoles[1]["ssh"]]), (False, ["bia"]))
+        self.refused("noserver", p.console_action, "/api/console/ssh", {"id": 2, "on": True})
+
+    def test_two_connections(self):
+        a, b = self.add(2), self.add(2, user="bia")
+        self.refused("conpick", p.console_open, 2, "", True)
+        self.refused("noserver", p.console_open, 2, "00000000", True)
+        self.assertEqual(p.console_open(2, b, False)[1], "ssh=bia@10.0.0.9:22")
+        p.console_action("/api/console/apagar", {"id": 2, "cid": b})
+        self.assertEqual(p.console_open(2, "", False)[1], "ssh=ana@10.0.0.9:22")
+        p.console_action("/api/console/apagar", {"id": 2, "cid": a})
+        self.assertEqual((p.consoles, json.loads(p.CONSOLES_FILE.read_text())), ({}, []))
+        self.refused("noserver", p.console_action, "/api/console/apagar", {"id": 2, "cid": a})
+
+    def test_old_file_keeps_using_ssh(self):
+        x = p.clean_access({"id": 1, "host": "", "port": 22, "user": "root", "auth": "key", "key": KEY})
+        self.assertEqual((x["on"], len(x["ssh"])), (True, 1))
+        self.assertEqual(p.clean_access(json.loads(json.dumps(x))), x)
+        for bad in ({**x, "on": 1}, {**x, "ssh": []}, {**x, "id": -1}, {**x, "ssh": x["ssh"] * 2}, {**x, "ssh": [{**x["ssh"][0], "cid": "../x"}]}, {**x, "ssh": [{**x["ssh"][0], "host": "-oX"}]}):
+            self.refused("setfile", p.clean_access, bad)
+
+    def test_login_shell(self):
+        with tempfile.TemporaryDirectory() as d:
+            for line, shell in (("root:x:0:0:root:%s:/bin/sh" % d, "/bin/sh"), ("root:x:0:0::%s:/usr/sbin/nologin" % d, "/bin/sh"), ("root:x:0:0::%s:/not/here" % d, "/bin/sh")):
+                Path(d, "passwd").write_text("bin:x:1:1::/bin:/bin/false\n" + line + "\n")
+                r = subprocess.run(["sh", "-c", p.LOGIN.replace("/etc/passwd", d + "/passwd")], input='echo "$SHELL $HOME $USER"; pwd -P', capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+                self.assertEqual(r.stdout.split("\n")[:2], [f"{shell} {d} root", os.path.realpath(d)], r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

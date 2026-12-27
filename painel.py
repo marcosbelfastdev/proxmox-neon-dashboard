@@ -1253,14 +1253,15 @@ def server_action(path, d):
     return {"ok": True, "id": s["id"]}
 
 
-# Console: SSH de dentro do painel. As máquinas remotas usam o acesso que já têm; CT e VM, só depois de alguém configurar. Nenhuma senha é guardada: ou entra a chave
-# do painel, ou o próprio ssh pede a senha na tela da console.
+# Console: um terminal na página. Um CT abre direto pelo host, como root (`lxc-attach`), ou por SSH, quando alguém liga o SSH dele. VM e host, só por SSH;
+# as máquinas remotas usam o acesso que já têm. Cada máquina pode ter várias conexões. Nenhuma senha é guardada: ou entra a chave do painel, ou o
+# próprio ssh pede a senha na tela da console.
+# No arquivo: [{"id": 101, "on": SSH ligado, "ssh": [{"cid", "host", "port", "user", "auth", "key"}]}]
 CONSOLES_FILE = SETTINGS / "consoles.json"
 MAX_CONSOLES = 12             # abertas ao mesmo tempo
-try:
-    consoles = {c["id"]: c for c in json.loads(CONSOLES_FILE.read_text())}
-except FileNotFoundError:
-    consoles = {}
+DIRECT = "direto pelo host"
+MAX_LOGINS = 20               # conexões por máquina
+CID_RE = re.compile(r"[0-9a-f]{8}")
 console_slots = threading.BoundedSemaphore(MAX_CONSOLES)
 
 
@@ -1272,44 +1273,104 @@ def clean_console(d, code="console"):
     return {"host": host.strip(), "port": port, "user": user.strip(), "auth": d["auth"]}
 
 
-def console_info(i):
-    """O que a tela precisa saber da console de uma máquina; None quando não há acesso."""
-    if i in servers:
-        return {"auth": "key"}
-    return {k: v for k, v in consoles[i].items() if k != "key"} if i in consoles else None
+def clean_access(x):
+    """Uma máquina do arquivo de consoles ou de um backup. Até 26/12/2026 cada uma tinha uma conexão só, solta no próprio registro."""
+    if not isinstance(x, dict) or type(x.get("id")) is not int or not 0 <= x["id"] < EXT:
+        raise Refuse("setfile")
+    l, on = (x["ssh"], x.get("on")) if "ssh" in x else ([{**x, "cid": "00000000"}], True)
+    if type(on) is not bool or not isinstance(l, list) or not 0 < len(l) <= MAX_LOGINS or not all(
+            isinstance(c, dict) and isinstance(c.get("cid"), str) and CID_RE.fullmatch(c["cid"])
+            and isinstance(c.get("key"), str) and KEY_RE.fullmatch(c["key"]) for c in l) or len({c["cid"] for c in l}) < len(l):
+        raise Refuse("setfile")
+    return {"id": x["id"], "on": on, "ssh": [{"cid": c["cid"], **clean_console(c, "setfile"), "key": c["key"]} for c in l]}
 
 
-def console_server(c):
-    """Destino do SSH. Sem endereço escrito, vale o que a máquina tem agora."""
+try:
+    consoles = {c["id"]: clean_access(c) for c in json.loads(CONSOLES_FILE.read_text())}
+except FileNotFoundError:
+    consoles = {}
+
+
+def console_guest(i):
     # 0 é o próprio host
-    g = next((g for g in state["guests"] if g["id"] == c["id"]), None) if c["id"] else {"ip": "127.0.0.1"}
+    return next((g for g in state["guests"] if g["id"] == i), None) if i else {"type": "host", "ip": "127.0.0.1"}
+
+
+def console_info(i, shell):
+    """O que a tela precisa saber da console de uma máquina. `shell`: a pessoa pode abrir um CT como root, direto pelo host."""
+    if i in servers:
+        return {"ready": True}
+    c, ct = consoles.get(i) or {"on": False, "ssh": []}, (console_guest(i) or {}).get("type") == "lxc"
+    on = bool(c["ssh"]) and (c["on"] or not ct)
+    return {"ready": on or ct and shell, "on": on, "direct": ct and shell, "ssh": [{k: v for k, v in x.items() if k != "key"} for x in c["ssh"]]}
+
+
+def console_server(i, c):
+    """Destino do SSH. Sem endereço escrito, vale o que a máquina tem agora."""
+    g = console_guest(i)
     if not g:
         raise Refuse("noserver")
     host = c["host"] or (g.get("ip") or "").split("/")[0]
     if not HOST_RE.fullmatch(host or ""):
         raise Refuse("conhost")
-    return {"id": f"c{c['id']}", "host": host, "port": c["port"], "user": c["user"], "key": c.get("key")}
+    return {"id": f"c{i}-{c['cid']}", "host": host, "port": c["port"], "user": c["user"], "key": c.get("key")}
+
+
+def console_open(i, cid, shell):
+    """(comando, como entra) da console pedida. Sem `cid`, a única conexão que houver."""
+    if i in servers:
+        s = servers[i]
+        return console_cmd(s, "key"), f"ssh={s['user']}@{s['host']}:{s['port']}"
+    info = console_info(i, shell)
+    if not info["ready"]:
+        raise Refuse("noserver")
+    if not info["on"]:
+        return shell_cmd(i), DIRECT
+    l = [c for c in consoles[i]["ssh"] if c["cid"] == cid or not cid]
+    if len(l) != 1:
+        raise Refuse("conpick" if l else "noserver")
+    s = console_server(i, l[0])
+    return console_cmd(s, l[0]["auth"]), f"ssh={s['user']}@{s['host']}:{s['port']}"
+
+
+def save_access(i, change):
+    """Troca o registro de uma máquina pelo que `change` devolver; sem nenhuma conexão, ele sai do arquivo."""
+    global consoles
+    with lock:
+        c = change(consoles.get(i) or {"id": i, "on": False, "ssh": []})
+        new = {k: v for k, v in consoles.items() if k != i}
+        if c["ssh"]:
+            new[i] = c
+        write_private(CONSOLES_FILE, list(new.values()))
+        consoles = new
 
 
 def console_action(path, d):
-    """Liga, altera ou tira a console de um CT, de uma VM ou do host (id 0)."""
-    global consoles
-    i = d.get("id")
-    if type(i) is not int or (path.endswith("/apagar") and i not in consoles):
+    """Grava ou apaga uma conexão SSH de um CT, de uma VM ou do host (id 0), e liga ou desliga o SSH de um CT."""
+    i, cid = d.get("id"), d.get("cid")
+    has = consoles.get(i) if type(i) is int else None
+    old = next((c for c in has["ssh"] if c["cid"] == cid), None) if has else None
+    if type(i) is not int or not console_guest(i) or cid and not old:
         raise Refuse("noserver")
-    if path.endswith("/apagar"):
-        with lock:
-            new = {k: v for k, v in consoles.items() if k != i}
-            write_private(CONSOLES_FILE, list(new.values()))
-            consoles = new
-        (SSH / f"known-c{i}").unlink(missing_ok=True)
+    if path.endswith("/ssh"):
+        if type(d.get("on")) is not bool or not has:
+            raise Refuse("noserver")
+        save_access(i, lambda c: {**c, "on": d["on"]})
         return {"ok": True}
-    c = {"id": i, **clean_console(d)}
-    s = console_server(c)
+    if path.endswith("/apagar"):
+        if not old:
+            raise Refuse("noserver")
+        save_access(i, lambda c: {**c, "ssh": [x for x in c["ssh"] if x["cid"] != cid]})
+        (SSH / f"known-c{i}-{cid}").unlink(missing_ok=True)
+        return {"ok": True}
+    if not old and has and len(has["ssh"]) >= MAX_LOGINS:
+        raise Refuse("loginlimit", max=MAX_LOGINS)
+    c = {"cid": cid or secrets.token_hex(4), **clean_console(d)}
+    s = console_server(i, c)
     public_key()
     c["key"] = s["key"] = scan_key(s)
     fp = fingerprint(c["key"])
-    if c["key"] != (consoles.get(i) or {}).get("key"):
+    if c["key"] not in {x["key"] for x in (has["ssh"] if has and not old else [old] if old else [])}:
         if d.get("fingerprint") is None:
             return {"confirm": fp, "host": s["host"]}
         if d["fingerprint"] != fp:
@@ -1317,15 +1378,28 @@ def console_action(path, d):
     if c["auth"] == "key":
         try:
             ssh_run(s, "true")       # 255 = não entrou; qualquer outra resposta é da máquina, já do lado de dentro
-        except subprocess.TimeoutExpired:
+        except (subprocess.TimeoutExpired, Refuse) as e:
+            if not old:
+                (SSH / f"known-{s['id']}").unlink(missing_ok=True)
+            if isinstance(e, Refuse):
+                raise
             raise Refuse("sshhost", detail="timeout")
         finally:
             close_ssh(s)
-    with lock:
-        new = {**consoles, i: c}
-        write_private(CONSOLES_FILE, list(new.values()))
-        consoles = new
-    return {"ok": True}
+    # uma conexão nova já liga o SSH; mudar uma que existe não mexe nisso
+    save_access(i, lambda a: {**a, "on": a["on"] or not old, "ssh": [c if x["cid"] == cid else x for x in a["ssh"]] if old else [*a["ssh"], c]})
+    return {"ok": True, "cid": c["cid"]}
+
+
+# O shell do root como num login: lê o /etc/passwd do CT, entra na pasta dele e carrega o perfil. Só `sh`, porque um CT mínimo não tem `getent` nem `su`.
+LOGIN = """while IFS=: read -r u x n g c h s; do [ "$n" = 0 ] && break; done < /etc/passwd
+case "$s" in ''|*/nologin|*/false) s=/bin/sh;; esac; [ -x "$s" ] || s=/bin/sh
+export HOME="${h:-/root}" USER="${u:-root}" LOGNAME="${u:-root}" SHELL="$s"; cd "$HOME" 2>/dev/null || cd /; exec "$s" -l"""
+
+
+def shell_cmd(i):
+    return ["lxc-attach", "-n", str(i), "--clear-env", "--set-var", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "--set-var", "TERM=xterm-256color", "--", "/bin/sh", "-c", LOGIN]
 
 
 def console_cmd(s, auth):
@@ -1396,7 +1470,7 @@ def set_size(fd, d):
 
 
 def run_console(ws, cmd, size, still):
-    """Liga o ssh à conexão até um dos dois acabar. `still` diz se quem abriu ainda pode estar aqui."""
+    """Liga o comando (ssh ou lxc-attach) à conexão até um dos dois acabar. `still` diz se quem abriu ainda pode estar aqui."""
     fd, tty = os.openpty()
     proc = None
     try:
@@ -1517,11 +1591,9 @@ def restore_settings(d):
         raise Refuse("setfile")
     hosts = {x["id"]: {"id": x["id"], **clean_server(x, "setfile"), "key": x["key"]} for x in hosts}
     access = d.get("consoles", [])
-    if not isinstance(access, list) or len(access) > 1000 or not all(
-            isinstance(x, dict) and type(x.get("id")) is int and 0 <= x["id"] < EXT
-            and isinstance(x.get("key"), str) and KEY_RE.fullmatch(x["key"]) for x in access):
+    if not isinstance(access, list) or len(access) > 1000:
         raise Refuse("setfile")
-    access = {x["id"]: {"id": x["id"], **clean_console(x, "setfile"), "key": x["key"]} for x in access}
+    access = {c["id"]: c for c in map(clean_access, access)}
     with lock:
         merged = {**groups, **{x["id"]: x for x in stacks if x["id"] not in groups}}   # na ordem do arquivo
         if len(merged) > MAX_STACKS:
@@ -1591,7 +1663,7 @@ def can_manage(user):
 # o que o painel faz como root: só para quem tem a mesma permissão no Proxmox
 EXTRA = {"cpu": (0, "VM.Config.CPU"), "boot": (0, "VM.Config.Options"), "restart": (1, "Sys.PowerMgmt"),
          "ram": (0, "VM.Config.Memory"), "net": (0, "VM.Config.Network"), "bridge": (2, "SDN.Use"), "disk": (0, "VM.Config.Disk"), "move": (0, "VM.Config.Disk", 3, "Datastore.AllocateSpace"),
-         "inside": (0, "VM.GuestAgent.Unrestricted"), "notes": (0, "VM.Config.Options"),
+         "inside": (0, "VM.GuestAgent.Unrestricted"), "shell": (0, "VM.GuestAgent.Unrestricted"), "notes": (0, "VM.Config.Options"),
          "snapshot": (0, "VM.Snapshot"), "backup": (0, "VM.Backup", 3, "Datastore.AllocateSpace"),
          "clone": (0, "VM.Clone", 0, "VM.Allocate", 3, "Datastore.AllocateSpace"), "restore": (0, "VM.Allocate", 0, "VM.Backup", 3, "Datastore.AllocateSpace")}
 
@@ -2961,12 +3033,16 @@ class H(BaseHTTPRequestHandler):
         try:
             if busy:
                 raise Refuse("conlimit", max=MAX_CONSOLES)
-            if not console_info(i):
-                raise Refuse("noserver")
-            s = servers.get(i) or console_server(consoles[i])
-            print(f"console usuario={user!r} id={i} ssh={s['user']}@{s['host']}:{s['port']} ip={self.client_address[0]} aberta", flush=True)
+            cid = q.get("cid", "")
+            cmd, way = console_open(i, cid, may(user)["shell"])
+            print(f"console usuario={user!r} id={i} {way} ip={self.client_address[0]} aberta", flush=True)
             sess = self.session
-            how = run_console(ws, console_cmd(s, console_info(i)["auth"]), num, lambda: sess()[1] == user and console_info(i))
+
+            def still():
+                """O login, a permissão e a conexão com que ela abriu ainda valem?"""
+                c = console_info(i, may(user)["shell"])
+                return sess()[1] == user and (c["direct"] if way == DIRECT else c["ready"] and (not cid or any(x["cid"] == cid for x in c["ssh"])))
+            how = run_console(ws, cmd, num, still)
         except Refuse as e:
             ws.send(1, json.dumps(e.out, ensure_ascii=False).encode())
             ws.send(8, struct.pack(">H", 1000))
@@ -3011,9 +3087,10 @@ class H(BaseHTTPRequestHandler):
                 out = {**state, "reserved": dict(reserved)}
             with work_lock:
                 out["work"] = list(work.values())
+            shell = may(logged)["shell"]
             out["guests"] = [{**g, "backups": backup_count(g)} for g in out["guests"]]
-            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"])} for g in out["guests"] + server_cards()]
-            out["node"] = {**out["node"], "console": console_info(0)}
+            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell)} for g in out["guests"] + server_cards()]
+            out["node"] = {**out["node"], "console": console_info(0, shell)}
             if out["node"].get("name") and host_cpu["cpu"] is not None:
                 out["node"]["cpu"] = host_cpu["cpu"]
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
@@ -3147,7 +3224,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
-        if self.path in ("/api/console", "/api/console/apagar"):
+        if self.path in ("/api/console", "/api/console/ssh", "/api/console/apagar"):
             try:
                 out = console_action(self.path, d)
                 print(f"acao usuario={user!r} id={d.get('id')} acao={self.path!r} ssh={d.get('user')!r} por={d.get('auth')!r} resultado={out}", flush=True)
