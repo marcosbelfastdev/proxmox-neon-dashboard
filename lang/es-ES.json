@@ -786,7 +786,6 @@
  "watch.on": "Activar la supervisión",
  "watch.off": "Desactivar la supervisión",
  "watch.isoff": "Supervisión desactivada",
- "watch.short": "Desactivado",
  "err.pace": "Revisa el perfil: necesita un nombre y pausas de 0 a 600 segundos.",
  "err.pacein": "El panel no pudo preparar esta máquina para volver a iniciar sus contenedores, así que no se detuvo nada. {detail}",
  "node.how": "Contenedores",

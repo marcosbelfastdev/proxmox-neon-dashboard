@@ -786,7 +786,6 @@
  "watch.on": "Turn monitoring on",
  "watch.off": "Turn monitoring off",
  "watch.isoff": "Monitoring is off",
- "watch.short": "Off",
  "err.pace": "Check the profile: it needs a name and pauses from 0 to 600 seconds.",
  "err.pacein": "The dashboard couldn’t prepare this machine to start its containers again, so nothing was stopped. {detail}",
  "node.how": "Containers",

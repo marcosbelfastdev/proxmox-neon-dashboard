@@ -338,21 +338,20 @@ def fan():
     return None
 
 
-# O que a página acompanha: a CPU das máquinas listadas (desligada nas outras) e a rede do host. Vale para todos os aparelhos.
+# O monitoramento da rede do host pode ser desligado. Vale para todos os aparelhos.
 WATCH_FILE = SETTINGS / "monitoramento.json"
 
 
 def clean_watch(d, code="invalid"):
-    if not (isinstance(d, dict) and isinstance(d.get("cpu"), list) and len(d["cpu"]) <= 1000 and all(type(v) is int and 0 < v < 2 * 10**9 for v in d["cpu"])
-            and type(d.get("net")) is bool):
+    if not (isinstance(d, dict) and type(d.get("net")) is bool):
         raise Refuse(code)
-    return {"cpu": sorted(set(d["cpu"])), "net": d["net"]}
+    return {"net": d["net"]}
 
 
 try:
     watch = clean_watch(json.loads(WATCH_FILE.read_text()))
 except FileNotFoundError:
-    watch = {"cpu": [], "net": True}
+    watch = {"net": True}
 
 
 def save_watch(d):
@@ -363,15 +362,6 @@ def save_watch(d):
         watch = new
     poke.set()
     return new
-
-
-def set_watch(d):
-    """Um clique: {"net": bool} ou {"cpu": vmid, "on": bool}."""
-    if type(d.get("net")) is bool:
-        return save_watch({**watch, "net": d["net"]})
-    if type(d.get("cpu")) is not int or type(d.get("on")) is not bool:
-        raise Refuse("invalid")
-    return save_watch({**watch, "cpu": [v for v in watch["cpu"] if v != d["cpu"]] + [d["cpu"]] * d["on"]})
 
 
 def nic_bytes():
@@ -4031,7 +4021,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(409, e.out)
         if self.path == "/api/monitoramento":
             try:
-                out = set_watch(d)
+                out = save_watch(d)
                 print(f"acao usuario={user!r} acao='monitoramento' resultado={out}", flush=True)
                 return self.send(200, out)
             except Refuse as e:

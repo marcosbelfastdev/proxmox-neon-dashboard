@@ -786,7 +786,6 @@
  "watch.on": "Überwachung einschalten",
  "watch.off": "Überwachung ausschalten",
  "watch.isoff": "Überwachung aus",
- "watch.short": "Aus",
  "err.pace": "Prüfe das Profil: Es braucht einen Namen und Pausen von 0 bis 600 Sekunden.",
  "err.pacein": "Das Dashboard konnte diese Maschine nicht darauf vorbereiten, ihre Container wieder zu starten. Es wurde nichts beendet. {detail}",
  "node.how": "Container",

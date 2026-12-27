@@ -786,7 +786,6 @@
  "watch.on": "Ligar o monitoramento",
  "watch.off": "Desligar o monitoramento",
  "watch.isoff": "Monitoramento desligado",
- "watch.short": "Desligado",
  "err.pace": "Confira o perfil: ele precisa de um nome e de pausas de 0 a 600 segundos.",
  "err.pacein": "O painel não conseguiu preparar esta máquina para religar os containers depois, então nada foi parado. {detail}",
  "node.how": "Containers",
