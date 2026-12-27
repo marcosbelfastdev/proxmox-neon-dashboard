@@ -75,6 +75,7 @@ history = deque(maxlen=150)
 wake = threading.Event()
 poke = threading.Event()   # pede uma leitura do Proxmox agora, sem esperar os 4 s
 IDLE_AFTER = 30            # a página aberta pede o estado a cada 4 s; sem pedido por este tempo, ninguém está olhando
+READ_EVERY = 30            # de quanto em quanto tempo ler os containers e serviços de cada máquina; as ações leem na hora
 viewed = time.monotonic()  # último pedido de estado; começa em agora para a primeira leitura sair ao ligar
 view_lock = threading.Lock()
 fresh = threading.Event()  # os CTs já foram lidos desde que a página abriu
@@ -103,7 +104,7 @@ class PveError(Exception):
 
 
 def pve(method, path, data=None, timeout=15, token=True):
-    c = PveConn("127.0.0.1", 8006, timeout=timeout)
+    c = PveConn("127.0.0.1", 8006, timeout=timeout, context=ctx)   # sem o ctx, o Python monta outro a cada conexão
     try:
         h = {"Authorization": TOKEN} if token else {}
         body = None
@@ -253,6 +254,21 @@ def details(kind, vmid, on):
             "unused": [{"id": k, "vol": after[k]} for k in sorted(after, key=nat) if re.fullmatch(r"unused\d+", k)]}
 
 
+cards = {}   # vmid -> (texto, ligada, resultado): só interpreta de novo a configuração que mudou
+
+
+def card_conf(kind, vmid, on):
+    """hardware(), details() e can_hibernate() de uma máquina."""
+    try:
+        text = Path(f"/etc/pve/{'lxc' if kind == 'lxc' else 'qemu-server'}/{vmid}.conf").read_text()
+    except OSError:
+        text = ""
+    old = cards.get(vmid)
+    if not old or old[:2] != (text, on):
+        old = cards[vmid] = (text, on, (hardware(kind, vmid, on), details(kind, vmid, on), kind == "qemu" and on and can_hibernate(vmid)))
+    return old[2]
+
+
 def ct_memory(vmid):
     """(RAM que não dá para liberar, swap) em uso num CT, em bytes. O cache de arquivos fica de fora."""
     d = Path(f"/sys/fs/cgroup/lxc/{vmid}")
@@ -383,7 +399,7 @@ def poll_cpu():
 
 
 def poll_pve():
-    last = None
+    last, asked = None, True
     while True:
         try:
             now, b = time.time(), nic_bytes()
@@ -392,6 +408,10 @@ def poll_pve():
                 history.append([round(now), max(0, b[0] - last[1][0]) / dt, max(0, b[1] - last[1][1]) / dt])
             if b:
                 last = (now, b)
+            if not asked and not watching() and not slow and now - state["updated"] < READ_EVERY:
+                asked = poke.wait(4)   # página fechada: só a rede, para o gráfico não ter buracos
+                poke.clear()
+                continue
             res = pve("GET", "/cluster/resources")
             n = pve("GET", f"/nodes/{NODE}/status")
             guests, storages, cpu = [], [], n.get("cpu", 0)
@@ -403,11 +423,11 @@ def poll_pve():
                     # uma VM suspensa vem com o estado do QEMU ("paused"...): segue ligada, ocupando a RAM
                     qmp = r["status"] if r["type"] == "qemu" and r["status"] not in ("running", "stopped", "unknown") else None
                     on = r["status"] == "running" or bool(qmp)
-                    more, conf = hardware(r["type"], v, on), details(r["type"], v, on)
+                    more, conf, sleeps = card_conf(r["type"], v, on)
                     swap, top = (ct_memory(v)[1], conf["ram"]["swap"] << 20) if r["type"] == "lxc" else vm_swap.get(v, (None, None))
                     guests.append({
                         **more, "id": v, "type": r["type"], "name": r.get("name", str(v)), "status": "running" if on else r["status"],
-                        "paused": qmp, "canResume": qmp in RESUMABLE, "canHibernate": r["type"] == "qemu" and on and can_hibernate(v),
+                        "paused": qmp, "canResume": qmp in RESUMABLE, "canHibernate": sleeps,
                         "lock": r.get("lock"), "cpu": r.get("cpu", 0), "cpus": r["type"] == "lxc" and more["hw"]["cores"] or r.get("maxcpu", 0),
                         "mem": r.get("mem", 0), "maxmem": r.get("maxmem", 0),
                         # sem dados do convidado, o PVE devolve a memória do processo no host
@@ -432,7 +452,7 @@ def poll_pve():
             print("coleta:", repr(e), file=sys.stderr, flush=True)
             with lock:
                 state["error"] = str(e) or type(e).__name__
-        poke.wait(4)
+        asked = poke.wait(4)
         poke.clear()
 
 
@@ -527,6 +547,7 @@ def view():
                 missing[k] = t + gap
             fresh.clear()
             wake.set()
+            poke.set()
     fresh.wait(4)
 
 
@@ -631,16 +652,36 @@ def vm_boxes(vmid):
     return [i for i in docker_items(r.stdout.splitlines()) if i["on"]]
 
 
-def agent_boxes(vmid):
-    """Containers de uma VM Linux com agente: só para fechar e ligar um por vez."""
-    try:
-        cur, _ = read_conf("qemu", vmid)
-        if not cur.get("ostype", "").startswith("l2") or not re.match(r"(enabled=)?1\b", cur.get("agent", "")):
-            raise ValueError
-        boxes[vmid] = vm_boxes(vmid)
-    except Exception:
+AGENT_EVERY = 300   # cada pergunta ao agente abre o `qm` (Perl), que gasta ~0,7 s de CPU
+agent_next = {}     # VM -> quando perguntar de novo
+
+
+def agent_inside(vmid):
+    """Swap e containers de uma VM Linux, numa pergunta só ao agente. Os containers servem para fechar e ligar um por vez."""
+    now = time.monotonic()
+    if now < agent_next.get(vmid, 0):
+        return
+    agent_next[vmid] = now + AGENT_EVERY
+    cur, _ = read_conf("qemu", vmid)
+    if not cur.get("ostype", "").startswith("l2") or not re.match(r"(enabled=)?1\b", cur.get("agent", "")):
+        vm_swap.pop(vmid, None)
         boxes.pop(vmid, None)
         return
+    try:
+        r = vm_exec(vmid, "sh", "-c", "cat /proc/meminfo; echo DOCKER\n" + DOCKER_PS)
+        mem, ps = r.stdout.split("DOCKER\n", 1)
+        vm_swap[vmid] = swap_of(mem)
+    except Exception:   # há sistemas que proíbem rodar comandos pelo agente, mas deixam ler arquivos
+        boxes.pop(vmid, None)
+        agent_swap(vmid)
+        if vmid not in vm_swap:
+            agent_next[vmid] = now + 60   # a VM pode estar ligando
+        return
+    if "DOCKERDOWN" in ps:
+        boxes.pop(vmid, None)
+        agent_next[vmid] = now + 60
+        return
+    boxes[vmid] = [i for i in docker_items(ps.splitlines()) if i["on"]]
     keep_synced(vmid)
 
 
@@ -725,15 +766,16 @@ def agent_disk(vmid):
         vm_disk.pop(vmid, None)  # sem agente (ou sem suporte): só o tamanho do disco
 
 
+def swap_of(meminfo):
+    m = dict(re.findall(r"^(\w+):\s+(\d+) kB", meminfo, re.M))
+    total = int(m["SwapTotal"]) << 10
+    return total - (int(m["SwapFree"]) << 10), total
+
+
 def agent_swap(vmid):
-    """Swap de dentro de uma VM Linux. Ler arquivo pelo agente exige root."""
+    """Swap de uma VM Linux, lendo só o arquivo. Pelo agente isso exige root."""
     try:
-        cur, _ = read_conf("qemu", vmid)
-        if not cur.get("ostype", "").startswith("l2") or not re.match(r"(enabled=)?1\b", cur.get("agent", "")):
-            raise ValueError
-        m = dict(re.findall(r"^(\w+):\s+(\d+) kB", as_root("get", f"/nodes/{NODE}/qemu/{vmid}/agent/file-read", file="/proc/meminfo")["content"], re.M))
-        total = int(m["SwapTotal"]) << 10
-        vm_swap[vmid] = (total - (int(m["SwapFree"]) << 10), total)
+        vm_swap[vmid] = swap_of(as_root("get", f"/nodes/{NODE}/qemu/{vmid}/agent/file-read", file="/proc/meminfo")["content"])
     except Exception:
         vm_swap.pop(vmid, None)
 
@@ -783,14 +825,13 @@ def poll_inner():
             for v in {v for v in inner if v < EXT} - {i for i, _ in on}:
                 inner.pop(v, None)
                 synced.pop(v, None)
-            for v in boxes.keys() - {i for i, _ in on}:
-                boxes.pop(v, None)
-                synced.pop(v, None)
+            for v in agent_next.keys() - {i for i, _ in on}:
+                for d in (agent_next, boxes, vm_swap, synced):
+                    d.pop(v, None)
             jobs = [ex.submit(inspect, i) for i, t in on if t == "lxc"]
             if n % 4 == 0:
-                jobs += [ex.submit(f, i) for i, t in on if t == "qemu" for f in (agent_disk, agent_swap, agent_boxes)]
-                for v in vm_swap.keys() - {i for i, _ in on}:
-                    vm_swap.pop(v, None)
+                jobs += [ex.submit(agent_disk, i) for i, t in on if t == "qemu"]
+            jobs += [ex.submit(agent_inside, i) for i, t in on if t == "qemu"]
             for j in jobs:
                 j.result()
             n += 1
@@ -799,7 +840,7 @@ def poll_inner():
             except Exception as e:
                 print("ajustes:", repr(e), file=sys.stderr, flush=True)
             fresh.set()
-            if not wake.wait(20 if on else 2) and not watching():
+            if not wake.wait(READ_EVERY if on else 2) and not watching():
                 wake.wait()   # página fechada: não gasta CPU dos CTs; view() e as ações acordam
                 n = 0
             wake.clear()
@@ -1042,7 +1083,8 @@ def save_pace(d):
             if g["type"] == "lxc" and g["status"] == "running":
                 inspect(g["id"])
             elif g["id"] in boxes:
-                agent_boxes(g["id"])
+                agent_next.pop(g["id"], None)
+                agent_inside(g["id"])
     threading.Thread(target=tell, daemon=True).start()
     return {"ok": True, **new}
 
@@ -1575,7 +1617,7 @@ def poll_servers():
     with ThreadPoolExecutor(8) as ex:
         while True:
             list(ex.map(inspect_server, list(servers)))
-            time.sleep(20)
+            time.sleep(READ_EVERY)
             while not watching():
                 time.sleep(1)
 

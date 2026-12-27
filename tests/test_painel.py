@@ -505,6 +505,38 @@ class Read(Base):
         self.assertIsNone(p.details("qemu", 2, False)["ram"]["next"])
         self.assertEqual(p.details("qemu", 2, False)["ram"]["memory"], 8192)
 
+    def test_config_is_parsed_again_only_when_it_changes(self):
+        text = ["memory: 512\n"]
+        with mock.patch.object(p, "cards", {}), mock.patch.object(p.Path, "read_text", lambda *a: text[0]), mock.patch.object(p, "details", side_effect=lambda *a: text[0]) as d:
+            for t, on, want in (("memory: 512\n", True, 1), ("memory: 512\n", True, 1), ("memory: 1024\n", True, 2), ("memory: 1024\n", False, 3), ("memory: 1024\n", False, 3)):
+                text[0] = t
+                self.assertEqual(p.card_conf("lxc", 1, on)[1], t)
+                self.assertEqual(d.call_count, want)
+
+    def test_agent_is_asked_once_for_swap_and_containers(self):
+        self.confs[2] = ({"ostype": "l26", "agent": "enabled=1"}, {})
+        out = "SwapTotal:  2048 kB\nSwapFree:  1024 kB\nDOCKER\nD|web|running|Up 2 hours|app|x|web|\nD|old|exited|Exited (0) 2 hours ago|app|x|old|\n"
+        done = lambda *a, **k: subprocess.CompletedProcess(a, 0, out, "")
+        for n in ("agent_next", "boxes", "vm_swap", "synced"):
+            m = mock.patch.object(p, n, {})
+            m.start()
+            self.addCleanup(m.stop)
+        with mock.patch.object(p, "vm_exec", side_effect=done) as e, mock.patch.object(p, "keep_synced") as k:
+            p.agent_inside(2)
+            p.agent_inside(2)
+            self.assertEqual((e.call_count, k.call_count), (1, 1))
+        self.assertEqual((p.vm_swap[2], [i["name"] for i in p.boxes[2]]), ((1 << 20, 2 << 20), ["web"]))
+        p.agent_next.clear()
+        with mock.patch.object(p, "vm_exec", lambda *a, **k: subprocess.CompletedProcess(a, 255, "", "not running")):
+            p.agent_inside(2)
+        self.assertEqual((p.vm_swap, p.boxes), ({}, {}))
+        self.assertLess(p.agent_next[2] - p.time.monotonic(), 61)      # asks again soon: it may be starting
+        self.confs[2] = ({"ostype": "win11", "agent": "1"}, {})
+        p.agent_next.clear()
+        with mock.patch.object(p, "vm_exec") as e:
+            p.agent_inside(2)
+            e.assert_not_called()
+
     def test_default_memory(self):
         self.assertEqual(p.details("lxc", 1, True)["ram"], {"memory": 512, "swap": 512, "next": None})
 
