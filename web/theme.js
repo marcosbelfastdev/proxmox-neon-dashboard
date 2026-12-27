@@ -53,10 +53,29 @@ const contrast=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+.05)/(Math.m
 const isLight=t=>lum(t.panel)>.35;
 /* reduz a mistura até o texto ficar legível (4,5:1), se der */
 const least=(k,make,read)=>{while(k>.05&&read(make(k))<4.55)k-=.03;return make(k)};
-let theme=THEMES[0];
+/* backgrounds: any theme can swap the color and the pattern behind the cards; the other colors stay. The choice is kept per theme */
+const HUES={red:355,orange:24,gold:46,green:140,teal:178,blue:215,purple:268,pink:322},BACKS=['own','deep','soft',...Object.keys(HUES)],PATTERNS=['own','none','grid','dots','stripes','net'];
+const hsl=(h,s,l)=>{const a=s*Math.min(l,1-l),f=n=>{const k=(n+h/30)%12;return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0')};return'#'+f(0)+f(8)+f(4)};
+const hue=c=>{const[r,g,b]=rgb(c),m=Math.max(r,g,b),d=m-Math.min(r,g,b);return d?60*(m==r?((g-b)/d+6)%6:m==g?(b-r)/d+2:(r-g)/d+4):null};
+const PAT={none:()=>'none',grid:c=>lines(c(.1),44),dots:c=>`radial-gradient(${c(.24)} 1.6px,transparent 2.1px) 0 0/24px 24px`,stripes:c=>`repeating-linear-gradient(135deg,${c(.075)} 0 2px,transparent 2px 16px)`,net:c=>lines(c(.09),44)};
+/* the background color, pulled back until the title and the texts on it are as readable as before (or 3.4:1 for the large title) */
+function backColor(t,id){const light=isLight(t);if(!id||id=='own')return t.bg;
+  const read=c=>Math.min(contrast(t.text,c)/1.5,contrast(t.low,c)),want=Math.min(3.4,read(t.bg)),pull=light?'#ffffff':'#000000';
+  let c=id=='deep'?mix(t.bg,light?t.text:'#000000',light?.13:.6):id=='soft'?mix(t.bg,light?'#ffffff':mix(t.halo,t.text,.5),light?.6:.13):hsl(HUES[id],light?.62:.6,light?.85:.145),k=0;
+  while(read(c)<want&&k++<25)c=mix(c,pull,.08);return c}
+/* suggested first: the hues this theme already uses */
+const backOrder=t=>{const near=n=>Math.min(...[t.halo,t.low,t.mid,t.high].map(hue).filter(h=>h!=null).map(h=>{const d=Math.abs(h-HUES[n]);return Math.min(d,360-d)}),999);const far=k=>Math.max(...rgb(backColor(t,k)).map((v,i)=>Math.abs(v-rgb(t.bg)[i])))>7;
+  return['own',...['deep','soft',...Object.keys(HUES).sort((a,b)=>near(a)-near(b))].filter(k=>far(k)||backOf(t).color==k)]};
+let backs={};
+const okBack=b=>b&&typeof b=='object'&&BACKS.includes(b.color)&&PATTERNS.includes(b.pattern);
+function setBacks(o){backs={};for(const k in o||{})if(okBack(o[k])&&(o[k].color!='own'||o[k].pattern!='own'))backs[k]={color:o[k].color,pattern:o[k].pattern};try{localStorage.setItem('fundos',JSON.stringify(backs))}catch{}}
+const backOf=t=>Object.hasOwn(backs,t.id)?backs[t.id]:{color:'own',pattern:'own'};
+/* the theme as it is seen: with the chosen background in place */
+const dress=(t,b=backOf(t))=>({...t,bg:backColor(t,b.color),fx:b.pattern=='own'?t.fx:b.pattern=='net'});
+let theme=THEMES[0],seen=theme;
 let termTheme;   // colors for the console window
-function applyTheme(t){
-  theme=t;const light=isLight(t),g=t.glow/100,h=a=>alpha(t.halo,a*g),hi=a=>alpha(t.high,a*g),white=a=>`rgba(255,255,255,${a})`;
+function applyTheme(t,b=backOf(t)){
+  theme=t;t=seen=dress(t,b);const light=isLight(t),g=t.glow/100,h=a=>alpha(t.halo,a*g),hi=a=>alpha(t.high,a*g),white=a=>`rgba(255,255,255,${a})`;
   const cool=mix(t.halo,t.mid,.5),btn=(c,a)=>mix(t.panel,c,a),dim=least(light?.3:.38,k=>mix(t.text,t.panel,k),c=>Math.min(contrast(c,t.panel),contrast(c,t.bg))),shade=light?alpha(mix(t.text,t.halo,.2),.22):'rgba(0,0,0,.6)';
   /* title of a Compose group: a touch lighter than the card on dark themes, a soft tint on light ones */
   const group=mix(t.panel,mix(t.halo,t.text,light?.15:.5),light?.17:.11);
@@ -87,9 +106,12 @@ function applyTheme(t){
     Object.assign(v,{pat:k.bg?k.bg(t,alpha):'none',aura1:'transparent',aura2:'transparent',aura3:'transparent',glass:'linear-gradient(transparent,transparent)',panel:t.panel,pop:t.panel,bar:t.bg,line:alpha(t.halo,k.w||k.double?1:.7),
       halo:lift!='none'?lift:soft,halo2:lift!='none'?lift:soft,hot:`0 0 0 1px ${t.high}`,offhalo:lift,title:t.glow&&name=='terminal'?`0 0 8px ${h(1)}`:'none',
       face:`linear-gradient(${btn1},${btn1})`,faced:mix(t.panel,t.halo,.3),bshade:'none',btext:'none',bhalo:`0 0 0 1px ${v.ring}`,dface:`linear-gradient(${mix(t.panel,t.high,.14)},${mix(t.panel,t.high,.14)})`,dhalo:`0 0 0 1px ${t.high}`})}
+  if(HUES[b.color]!=null&&name=='glass'){const x=hsl(HUES[b.color],.75,light?.62:.5),y=hsl((HUES[b.color]+28)%360,.7,light?.66:.45);   /* the colored light follows the background */
+    Object.assign(v,{aura1:alpha(x,light?.3:.26),aura2:alpha(y,light?.24:.2),aura3:alpha(x,light?.2:.14)})}
+  if(b.pattern!='own')v.pat=PAT[b.pattern](a=>alpha(light?mix(cool,t.text,.4):mix(cool,'#ffffff',.3),light?a*1.5:a));
   document.documentElement.dataset.look=name;
   const s=document.documentElement.style;for(const k in v)s.setProperty('--'+k,v[k]);
   s.colorScheme=light?'light':'dark';document.querySelector('meta[name=theme-color]').content=t.bg}
 function rememberTheme(t){localStorage.setItem('tema',JSON.stringify(t));applyTheme(t)}
 const validTheme=t=>t&&COLORS.every(c=>/^#[0-9a-f]{6}$/i.test(t[c]))&&t.glow>=0;
-{let t=null;try{t=JSON.parse(localStorage.getItem('tema'))}catch{}applyTheme(validTheme(t)?THEMES.find(x=>x.id==t.id)||t:THEMES[0])}
+{let t=null;try{setBacks(JSON.parse(localStorage.getItem('fundos')))}catch{}try{t=JSON.parse(localStorage.getItem('tema'))}catch{}applyTheme(validTheme(t)?THEMES.find(x=>x.id==t.id)||t:THEMES[0])}

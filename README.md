@@ -26,7 +26,7 @@ A single-page dashboard for one Proxmox VE host: guests, Docker containers, and 
 - **Your order**: group cards by CT, VM, and remote machine, and sort them by number or name.
 - **Reserved vs. real**: how much RAM and disk you've promised to guests compared with what the host has.
 - **Sign-in with your Proxmox realms**: PAM, PVE, LDAP, AD, and OpenID.
-- **33 themes in seven styles, and an editor**, nine languages (English for the US, UK, Canada, and Australia; Portuguese for Brazil and Portugal; Spanish for Spain and Mexico; German), and one file to download or restore all your settings.
+- **33 themes in seven styles, and an editor**; any of them can take another background color and pattern without changing the rest; nine languages (English for the US, UK, Canada, and Australia; Portuguese for Brazil and Portugal; Spanish for Spain and Mexico; German), and one file to download or restore all your settings.
 
 The server is one Python file that uses only the standard library. There is nothing to build and no database.
 

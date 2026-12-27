@@ -195,6 +195,9 @@ dialog .acts{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 #tlist{overflow:auto;overscroll-behavior:contain;min-height:200px;margin:0 -10px;padding:3px 10px;scrollbar-width:thin}
 #tlist h4{font:400 12.5px var(--bf);color:var(--dim);margin:12px 0 7px}
 #tlist h4:first-child{margin-top:0}
+#tback2{flex:none;border-top:1px solid var(--rule);margin-top:10px;padding-top:11px}#tback2 h4{font:400 12.5px var(--bf);color:var(--dim);margin:0 0 7px}#tback2 h4 b{font-weight:600;color:var(--ink)}
+.bks{display:flex;flex-wrap:wrap;gap:7px}.bk{all:unset;box-sizing:border-box;cursor:pointer;width:42px;height:40px;border-radius:var(--rb);border:1px solid var(--bline)}.bk[aria-checked=true]{border-color:var(--ring);box-shadow:0 0 0 2px var(--ring)}.bk:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+#tback2 label{display:flex;align-items:center;gap:9px;margin-top:10px;font-size:12.5px;color:var(--dim)}#tback2 select{min-height:40px;font-size:14px}
 .tg{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:9px}
 .th{all:unset;box-sizing:border-box;cursor:pointer;padding:10px;border-radius:var(--rb);border:1px solid var(--rule);min-width:0}
 .th[aria-pressed=true]{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring)}
@@ -279,7 +282,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <p class="note" id="rbs" role="status"></p><p class="note err" id="rbe" role="alert"></p></form>
   <div class="acts"><button class="b" id="rbx" data-t="action.cancel"></button><button class="b danger" form="rbf" id="rby"></button></div></dialog>
 <dialog class="card" id="themes"><h3 data-t="theme.title"></h3>
-  <div id="tpick"><div id="tlist"></div><div class="acts"><button class="b" id="tnew" data-t="theme.new"></button><button class="b" id="tmod" data-t="theme.edit"></button><button class="b" id="tclose" data-t="theme.close"></button></div></div>
+  <div id="tpick"><div id="tlist"></div><div id="tback2"><h4 id="tbh"></h4><div class="bks" id="tbc" role="radiogroup" aria-labelledby="tbh"></div><label><span data-t="theme.p"></span><select id="tbp"></select></label></div><div class="acts"><button class="b" id="tnew" data-t="theme.new"></button><button class="b" id="tmod" data-t="theme.edit"></button><button class="b" id="tclose" data-t="theme.close"></button></div></div>
   <form id="tedit" hidden><label class="f"><span data-t="theme.name"></span><input type="text" id="tname" maxlength="40" required autocomplete="off"></label>
     <div class="cg" id="tcol"></div>
     <label class="f"><span data-t="theme.glow"></span><input type="range" id="tglow" min="0" max="150" step="5"></label>
@@ -1021,34 +1024,45 @@ $('#cform').onsubmit=async e=>{e.preventDefault();const b=$('#csave'),g=machine(
   finally{b.disabled=false;b.textContent=t('srv.connect')}};
 
 /* temas */
-let mine=[],draft=null,before=null;
+let mine=[],draft=null,before=null,draftPat='own';
 const all=()=>[...THEMES,...mine],repaint=()=>{if(still)frame(0)};
 async function loadThemes(){try{const r=await fetch('api/temas',{cache:'no-store'});if(!r.ok)return;mine=(await r.json()).filter(validTheme);
   const cur=all().find(x=>x.id==theme.id)||THEMES[0];if(!draft)rememberTheme(cur);list();repaint()}catch{}}
-function list(){const card=x=>`<button class="th" data-th="${esc(x.id)}" aria-pressed="${x.id==theme.id}"><span class="sw" style="border-radius:${Math.min(LOOKS[x.look]?.r??6,13)}px">${['bg','panel','halo','low','mid','high'].map(c=>`<i style="background:${esc(x[c])}"></i>`).join('')}</span><b style='font-family:${x.look&&LOOKS[x.look]?LOOKS[x.look].tf:'inherit'}'>${esc(x.name)}</b></button>`;
+function list(){const card=x=>`<button class="th" data-th="${esc(x.id)}" aria-pressed="${x.id==theme.id}"><span class="sw" style="border-radius:${Math.min(LOOKS[x.look]?.r??6,13)}px">${['bg','panel','halo','low','mid','high'].map(c=>`<i style="background:${esc(c=='bg'?dress(x).bg:x[c])}"></i>`).join('')}</span><b style='font-family:${x.look&&LOOKS[x.look]?LOOKS[x.look].tf:'inherit'}'>${esc(x.name)}</b></button>`;
   $('#tlist').innerHTML=[['mine',mine],['dark',THEMES.filter(x=>!isLight(x))],['light',THEMES.filter(isLight)]].filter(g=>g[1].length).map(([k,l])=>`<h4>${esc(t('theme.g.'+k))}</h4><div class="tg">${l.map(card).join('')}</div>`).join('');
-  $('#tmod').hidden=!mine.some(x=>x.id==theme.id)}
+  $('#tmod').hidden=!mine.some(x=>x.id==theme.id);backList()}
+function backList(){const b=backOf(theme);$('#tbh').innerHTML=`${esc(t('theme.back',{name:theme.name}))} <b>${esc(t('theme.b.'+b.color))}</b>`;
+  $('#tbc').innerHTML=backOrder(theme).map(k=>`<button type="button" class="bk" role="radio" data-bk="${k}" aria-checked="${k==b.color}" tabindex="${k==b.color?0:-1}" style="background:${backColor(theme,k)}" data-tip="${esc(t('theme.b.'+k))}" aria-label="${esc(t('theme.b.'+k))}"></button>`).join('');
+  $('#tbp').innerHTML=PATTERNS.map(k=>`<option value="${k}">${esc(t('theme.p.'+k))}</option>`).join('');$('#tbp').value=b.pattern}
+function setBack(id,b){setBacks({...backs,[id]:b})}
+function pickBack(b){setBack(theme.id,{...backOf(theme),...b});applyTheme(theme);list();repaint()}
 function mode(edit){$('#themes').classList.toggle('pick',!edit);$('#tpick').hidden=edit;$('#tedit').hidden=!edit}
 function openThemes(){draft=null;mode(false);list();if(!$('#themes').open)$('#themes').show();const b=$('#tlist [aria-pressed=true]');b?.scrollIntoView({block:'nearest'});b?.focus({preventScroll:true})}
 function closeThemes(){if(draft){applyTheme(before);draft=null;repaint()}$('#themes').close();$('#bt').focus()}
 function edit(t0){before=theme;draft=t0;$('#tname').value=draft.name;$('#tglow').value=draft.glow;$('#tfx').checked=draft.fx;$('#tlook').innerHTML=Object.keys(LOOKS).map(k=>`<option value="${k}">${esc(t('theme.l.'+k))}</option>`).join('');$('#tlook').value=LOOKS[draft.look]?draft.look:'glass';$('#tdel').hidden=!draft.id;
   $('#tcol').innerHTML=COLORS.map(c=>`<label><input type="color" data-c="${c}" value="${draft[c]}">${esc(t('theme.c.'+c))}</label>`).join('');mode(true);preview();$('#tname').focus()}
-function preview(){COLORS.forEach(c=>draft[c]=$(`#tcol [data-c=${c}]`).value);draft.glow=+$('#tglow').value;draft.fx=$('#tfx').checked;draft.look=$('#tlook').value;applyTheme(draft);repaint();
+function preview(){COLORS.forEach(c=>draft[c]=$(`#tcol [data-c=${c}]`).value);draft.glow=+$('#tglow').value;draft.fx=$('#tfx').checked;draft.look=$('#tlook').value;if(draft.fx)draftPat='own';applyTheme(draft,{color:'own',pattern:draftPat});repaint();
   $('#twarn').textContent=contrast(draft.text,draft.panel)<4.5?t('theme.lowtext'):Math.min(contrast(draft.low,draft.panel),contrast(draft.mid,draft.panel),contrast(draft.high,draft.panel))<2.5?t('theme.lowcolor'):''}
 $('#bt').onclick=()=>$('#themes').open?closeThemes():openThemes();$('#tclose').onclick=closeThemes;
 $('#themes').onkeydown=e=>{if(e.key=='Escape'){e.preventDefault();closeThemes()}};
 $('#tlist').onclick=e=>{const b=e.target.closest('[data-th]');if(!b)return;rememberTheme(all().find(x=>x.id==b.dataset.th));list();repaint();$('#tlist [aria-pressed=true]').focus()};
-$('#tnew').onclick=()=>edit({...theme,id:null,name:t('theme.copy',{name:theme.name}).slice(0,40)});$('#tmod').onclick=()=>edit({...theme});
+$('#tbc').onclick=e=>{const b=e.target.closest('[data-bk]');if(!b)return;pickBack({color:b.dataset.bk});$('#tbc [aria-checked=true]').focus({preventScroll:true})};
+$('#tbc').onkeydown=e=>{const n={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key],l=[...$('#tbc').children],i=l.indexOf(e.target);if(!n||i<0)return;e.preventDefault();l[(i+n+l.length)%l.length].click()};
+$('#tbp').onchange=()=>pickBack({pattern:$('#tbp').value});
+/* editing starts from what is on screen: the chosen background color becomes the theme's own */
+const worn=()=>{const p=backOf(theme).pattern;draftPat=p=='net'?'own':p;return{...seen}};
+$('#tnew').onclick=()=>edit({...worn(),id:null,name:t('theme.copy',{name:theme.name}).slice(0,40)});$('#tmod').onclick=()=>edit(worn());
 $('#tedit').oninput=e=>{if(e.target.id!='tname')preview()};$('#tback').onclick=()=>{applyTheme(before);repaint();openThemes()};
 $('#tedit').onsubmit=async e=>{e.preventDefault();preview();draft.name=$('#tname').value.trim();
-  try{const r=await post('api/temas',draft);rememberTheme(r.theme);draft=null;await loadThemes();openThemes();toast(t('theme.saved',{name:r.theme.name}))}catch(x){toast(x.message,1)}};
+  try{const r=await post('api/temas',draft);setBack(r.theme.id,{color:'own',pattern:draftPat});rememberTheme(r.theme);draft=null;await loadThemes();openThemes();toast(t('theme.saved',{name:r.theme.name}))}catch(x){toast(x.message,1)}};
 $('#tdel').onclick=async()=>{const d=draft;if(!await ask(t('theme.ask',{name:d.name}),t('theme.ask.text'),'',t('theme.delete')))return;
-  try{await post('api/temas/apagar',{id:d.id});draft=null;rememberTheme(THEMES[0]);await loadThemes();openThemes();toast(t('theme.deleted',{name:d.name}))}catch(x){toast(x.message,1)}};
+  try{await post('api/temas/apagar',{id:d.id});setBack(d.id,null);draft=null;rememberTheme(THEMES[0]);await loadThemes();openThemes();toast(t('theme.deleted',{name:d.name}))}catch(x){toast(x.message,1)}};
 
 /* o que é deste navegador também fica no servidor (para o backup); navegador novo começa com o que foi usado por último */
 let adopt=fresh;
-const prefs=()=>({theme:theme.id,language:I.lang,collapsed:[...shut].sort((a,b)=>a-b),projects:[...shutP].sort(),sections:[...flip].sort(),login:localStorage.getItem('login'),order});
+const prefs=()=>({theme:theme.id,backgrounds:Object.fromEntries(Object.entries(backs).sort(([a],[b])=>a<b?-1:1)),language:I.lang,collapsed:[...shut].sort((a,b)=>a-b),projects:[...shutP].sort(),sections:[...flip].sort(),login:localStorage.getItem('login'),order});
 async function usePrefs(p){
+  if(p.backgrounds&&typeof p.backgrounds=='object'){setBacks(p.backgrounds);applyTheme(theme)}
   const th=all().find(x=>x.id==p.theme);if(th){rememberTheme(th);list();repaint()}
   if(Array.isArray(p.collapsed)){shut.clear();p.collapsed.filter(Number.isInteger).forEach(x=>shut.add(x));localStorage.setItem('fechados',JSON.stringify([...shut]))}
   if(Array.isArray(p.projects)){shutP.clear();p.projects.filter(x=>typeof x=='string').forEach(x=>shutP.add(x));localStorage.setItem('projetos',JSON.stringify([...shutP]))}
@@ -1091,7 +1105,7 @@ function layout(){links=[];for(const q of view()?[inStacks()?'#sgrid>.card':view
 function link(els){const r=els.map(e=>{const b=e.getBoundingClientRect();return{l:b.left,r:b.right,t:b.top+scrollY,b:b.bottom+scrollY,x:b.left+b.width/2}});
   r.forEach(a=>{const R=r.filter(b=>b.l>=a.r&&b.t<a.b&&b.b>a.t).sort((p,q)=>p.l-q.l)[0];if(R){const y=(Math.max(a.t,R.t)+Math.min(a.b,R.b))/2;links.push([a.r-14,y,R.l+14,y])}
     const D=r.filter(b=>b.t>=a.b&&b.l<a.r&&b.r>a.l).sort((p,q)=>p.t-q.t)[0];if(D){const x=(Math.max(a.l,D.l)+Math.min(a.r,D.r))/2;links.push([x,a.b-14,x,D.t+14])}})}
-function frame(t){cx.clearRect(0,0,W,H);if(theme.fx){const cool=rgb(mix(theme.halo,theme.mid,.6));
+function frame(t){cx.clearRect(0,0,W,H);if(seen.fx){const cool=rgb(mix(theme.halo,theme.mid,.6));
   for(const p of P){p.x=(p.x+p.a+W)%W;p.y=(p.y+p.b+H)%H}
   cx.lineWidth=1;for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],b=P[j],d=Math.hypot(a.x-b.x,a.y-b.y);if(d<150){cx.strokeStyle=`rgba(${cool},${.34*(1-d/150)})`;cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y);cx.stroke()}}
   cx.strokeStyle=alpha(theme.low,.8);for(const p of P)cx.strokeRect(p.x-p.s,p.y-p.s,p.s*2,p.s*2)}

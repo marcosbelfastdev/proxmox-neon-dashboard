@@ -804,10 +804,15 @@ def read_prefs():
         return {}
 
 
+BACKS = ("own", "deep", "soft", "red", "orange", "gold", "green", "teal", "blue", "purple", "pink")   # fundos de tema, os mesmos de theme.js
+PATTERNS = ("own", "none", "grid", "dots", "stripes", "net")
+
+
 def save_prefs(user, d):
     theme, lang, collapsed, login = (d.get(k) for k in ("theme", "language", "collapsed", "login"))
     projects = d.get("projects", read_prefs().get(user, {}).get("projects", []))   # grupos do Compose recolhidos: "108/nome"
     sections = d.get("sections", read_prefs().get(user, {}).get("sections", []))   # seções fora do padrão: "108/more", "<stack>/stack"
+    backs = d.get("backgrounds", read_prefs().get(user, {}).get("backgrounds", {}))   # tema -> fundo escolhido
     order = d.get("order") or {"group": "none", "sort": "id", "running": True}
     if not (isinstance(order, dict) and order.get("group") in ("none", "ct", "vm", "docker") and order.get("sort") in ("id", "name")
             and type(order.get("running")) is bool and order.get("stacks", "manual") in ("manual", "name")):
@@ -818,9 +823,11 @@ def save_prefs(user, d):
             and all(isinstance(v, str) and re.fullmatch(r"[1-9]\d{0,9}/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", v) for v in projects)
             and isinstance(sections, list) and len(sections) <= 1000
             and all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}/(more|docker|service|loose|stack)", v) for v in sections)
+            and isinstance(backs, dict) and len(backs) <= 200
+            and all(re.fullmatch(r"[a-z0-9-]{1,40}", k) and isinstance(b, dict) and set(b) == {"color", "pattern"} and b["color"] in BACKS and b["pattern"] in PATTERNS for k, b in backs.items())
             and (login is None or isinstance(login, str) and REALM_RE.fullmatch(login))):
         raise Refuse("invalid")
-    new = {"theme": theme, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "sections": sorted(set(sections)), "login": login,
+    new = {"theme": theme, "backgrounds": backs, "language": lang, "collapsed": sorted(set(collapsed)), "projects": sorted(set(projects)), "sections": sorted(set(sections)), "login": login,
            "order": {"stacks": "manual", **{k: order[k] for k in ("group", "sort", "running", "stacks") if k in order}}}
     with lock:
         prefs = read_prefs()

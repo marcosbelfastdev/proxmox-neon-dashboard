@@ -812,5 +812,30 @@ inspect) f=$3; shift 3; case "$f" in *Running*) grep -qx "$1" run && echo true |
             self.refused("when", p.restart_host, "ana", 5, True)
 
 
+class Backgrounds(unittest.TestCase):
+    """Each theme can wear another background; the choice travels with the person's preferences."""
+    def save(self, **more):
+        p.save_prefs("ana@pam", {"theme": "nord", "language": "en-US", "collapsed": [], "login": None, **more})
+        return p.read_prefs()["ana@pam"]["backgrounds"]
+
+    def test_saved_and_kept(self):
+        b = {"nord": {"color": "teal", "pattern": "dots"}}
+        self.assertEqual(self.save(backgrounds=b), b)
+        self.assertEqual(self.save(), b)     # a page opened before the update does not know about it
+        self.assertEqual(self.save(backgrounds={}), {})
+
+    def test_refused(self):
+        for b in ([], {"nord": "teal"}, {"nord": {"color": "beige", "pattern": "own"}}, {"nord": {"color": "teal"}}, {"No rd": {"color": "teal", "pattern": "own"}},
+                  {"nord": {"color": "teal", "pattern": ["dots"]}}, {"nord": {"color": "teal", "pattern": "own", "x": 1}}):
+            with self.assertRaises(p.Refuse):
+                self.save(backgrounds=b)
+
+    def test_same_choices_in_the_page(self):
+        js = (Path(p.__file__).parent / "web/theme.js").read_text()
+        self.assertEqual([*p.PATTERNS], json.loads(js.split("PATTERNS=")[1].split(";")[0].replace("'", '"')))
+        hues = [x.split(":")[0] for x in js.split("HUES={")[1].split("}")[0].split(",")]
+        self.assertEqual([*p.BACKS], ["own", "deep", "soft", *hues])
+
+
 if __name__ == "__main__":
     unittest.main()
