@@ -5,7 +5,7 @@ Login pelos realms que o próprio Proxmox informa (PAM, PVE, LDAP, AD, OpenID...
 tem permissão de administrar as VMs. Também lê e comanda servidores Docker de fora, por SSH. Config por variáveis de ambiente (ver README). Só biblioteca padrão.
 """
 import calendar
-import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, signal, socketserver, ssl, stat, struct, subprocess, sys, termios, threading, time
+import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, signal, socket, socketserver, ssl, stat, struct, subprocess, sys, termios, threading, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -133,7 +133,7 @@ def pvesh_error(text):
 def as_root(method, path, **opts):
     """API do Proxmox como root, pela linha de comando do host. O token do painel não pode mudar configurações nem
     reiniciar o host; quem pede precisa ter a permissão no Proxmox (`require`)."""
-    r = subprocess.run(["pvesh", method, path, *(x for k, v in opts.items() for x in ("--" + k, str(v))), "--output-format", "json"],
+    r = subprocess.run(["pvesh", method, path, *(x for k, v in opts.items() for i in (v if isinstance(v, list) else [v]) for x in ("--" + k, str(i))), "--output-format", "json"],
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60)
     if r.returncode:
         raise Refuse("proxmox", detail=pvesh_error(r.stderr))
@@ -2434,13 +2434,13 @@ def new_session(user):
 
 
 def privs(user, cache={}):
-    """Permissões do usuário no Proxmox: (sobre as máquinas, sobre o host, sobre as redes, sobre os storages). Confere de novo a cada 30 s."""
-    got, when = cache.get(user, ((frozenset(),) * 4, 0))
+    """Permissões do usuário no Proxmox: (sobre as máquinas, sobre o host, sobre as redes, sobre os storages, sobre tudo). Confere de novo a cada 30 s."""
+    got, when = cache.get(user, ((frozenset(),) * 5, 0))
     if time.time() - when > 30:
         try:
             p = pve("GET", "/access/permissions?" + urlencode({"userid": user})) or {}
             has = lambda *paths: frozenset(k for k, v in next((p[x] for x in paths if p.get(x)), {}).items() if v)
-            got = has("/vms", "/"), has(f"/nodes/{NODE}", "/nodes", "/"), has("/sdn/zones", "/sdn", "/"), has("/storage", "/")
+            got = has("/vms", "/"), has(f"/nodes/{NODE}", "/nodes", "/"), has("/sdn/zones", "/sdn", "/"), has("/storage", "/"), has("/")
         except (PveError, OSError):
             pass  # API fora do ar: vale a última resposta (sem resposta anterior, não entra)
         cache[user] = (got, time.time())
@@ -2685,7 +2685,8 @@ EXTRA = {"cpu": (0, "VM.Config.CPU"), "boot": (0, "VM.Config.Options"), "restart
          "ram": (0, "VM.Config.Memory"), "net": (0, "VM.Config.Network"), "bridge": (2, "SDN.Use"), "disk": (0, "VM.Config.Disk"), "move": (0, "VM.Config.Disk", 3, "Datastore.AllocateSpace"),
          "inside": (0, "VM.GuestAgent.Unrestricted"), "shell": (0, "VM.GuestAgent.Unrestricted"), "notes": (0, "VM.Config.Options"),
          "snapshot": (0, "VM.Snapshot"), "backup": (0, "VM.Backup", 3, "Datastore.AllocateSpace"),
-         "clone": (0, "VM.Clone", 0, "VM.Allocate", 3, "Datastore.AllocateSpace"), "restore": (0, "VM.Allocate", 0, "VM.Backup", 3, "Datastore.AllocateSpace")}
+         "clone": (0, "VM.Clone", 0, "VM.Allocate", 3, "Datastore.AllocateSpace"), "restore": (0, "VM.Allocate", 0, "VM.Backup", 3, "Datastore.AllocateSpace"),
+         "jobs": (4, "Sys.Modify", 3, "Datastore.Allocate"), "jobrun": (0, "VM.Backup", 3, "Datastore.AllocateSpace", 3, "Datastore.Allocate", 4, "Sys.Modify")}
 
 
 def may(user):
@@ -3013,7 +3014,7 @@ work, work_lock = {}, threading.Lock()   # id -> {"vmid","what","new","start","e
 
 
 def step(method, path, **opts):
-    return ["pvesh", method, f"/nodes/{NODE}/{path}", *(x for k, v in opts.items() if v is not None for x in ("--" + k, str(v)))]
+    return ["pvesh", method, f"/nodes/{NODE}/{path}", *(x for k, v in opts.items() if v is not None for i in (v if isinstance(v, list) else [v]) for x in ("--" + k, str(i)))]
 
 
 # Roda os passos em ordem, fora do painel. O `pvesh` devolve 0 mesmo quando a tarefa falha: o que vale é o resultado que
@@ -3111,7 +3112,7 @@ if errors:
 """
 
 
-def long_task(vmid, what, steps, new=None, folders=None):
+def long_task(vmid, what, steps, new=None, folders=None, **more):
     wid, out = secrets.token_hex(6), DATA / "tarefas"
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     with work_lock:
@@ -3119,7 +3120,7 @@ def long_task(vmid, what, steps, new=None, folders=None):
             del work[k]
         if any(not w["end"] and {vmid, new or vmid} & {w["vmid"], w["new"]} for w in work.values()):
             raise Refuse("working")
-        w = work[wid] = {"id": wid, "vmid": vmid, "what": what, "new": new, "start": time.time(), "end": None, "error": None}
+        w = work[wid] = {"id": wid, "vmid": vmid, "what": what, "new": new, "start": time.time(), "end": None, "error": None, **more}
     log = out / (wid + ".log")
 
     def go():
@@ -3137,7 +3138,7 @@ def long_task(vmid, what, steps, new=None, folders=None):
         except Exception as e:
             w["error"] = str(e) or type(e).__name__
         w["end"] = time.time()
-        if what in ("backup", "restore"):
+        if what in ("backup", "restore", "job"):
             backups["when"] = 0
         poke.set()
     th = threading.Thread(target=go, daemon=True)
@@ -3302,6 +3303,540 @@ def poll_backups():
         except Exception as e:
             print("backups:", repr(e), file=sys.stderr, flush=True)
         time.sleep(30)
+
+
+# ---------- aba Backup: os agendamentos do Proxmox, o caminho de cada um até onde os dados ficam, e os servidores de backup (PBS) ----------
+JOB_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{1,59}")
+STORE_ID = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,99}")
+KEEPS = ("keep-last", "keep-hourly", "keep-daily", "keep-weekly", "keep-monthly", "keep-yearly")
+ROOT_ONLY = ("script", "tmpdir", "dumpdir")   # o Proxmox só deixa o root@pam mexer nestes
+MODES = {"mode": ("snapshot", "suspend", "stop"), "compress": ("0", "lzo", "gzip", "zstd", "1"), "notification-mode": ("auto", "legacy-sendmail", "notification-system", "none"),
+         "mailnotification": ("always", "failure"), "pbs-change-detection-mode": ("legacy", "data", "metadata")}
+NUMBERS = {"bwlimit": (0, 10**9), "zstd": (0, 256), "pigz": (0, 256), "ionice": (0, 8), "lockwait": (0, 10**5), "stopwait": (0, 10**5)}
+FLAGS = ("enabled", "repeat-missed", "protected", "stdexcludes")
+CHOICE = ("all", "vmid", "exclude", "pool")
+# o que o painel edita; o resto que houver no agendamento fica como está
+JOB_KEYS = {"node", "storage", "schedule", "comment", "mailto", "notes-template", "prune-backups", "performance", "fleecing", "exclude-path", *CHOICE, *ROOT_ONLY, *MODES, *NUMBERS, *FLAGS}
+
+
+def props(d):
+    return ",".join(f"{k}={v}" for k, v in d.items())
+
+
+def as_props(v):
+    """Um campo composto do Proxmox ("a=1,b=2") como dicionário; a API às vezes já o devolve aberto."""
+    return {k: str(x) for k, x in v.items()} if isinstance(v, dict) else dict(x.split("=", 1) for x in str(v or "").split(",") if "=" in x)
+
+
+def clean_job(d):
+    """Os campos da janela de agendamento -> as opções do Proxmox. Ausente ou None = o padrão dele."""
+    def bad(field):
+        raise Refuse("jobfield", field=field)
+    get = lambda k: None if d.get(k) in (None, "") else d[k]
+    line = lambda k, top: v.strip() if isinstance(v := get(k), str) and len(v) <= top and not re.search(r"[\x00-\x1f]", v) else None if v is None else bad(k)
+    ids = lambda k: ",".join(map(str, dict.fromkeys(v))) if isinstance(v := d.get(k), list) and 0 < len(v) <= 1000 and all(type(i) is int and 0 < i < EXT for i in v) else bad(k)
+    out = {"schedule": line("schedule", 128) or bad("schedule"), "storage": line("storage", 100), "comment": line("comment", 512), "node": line("node", 63), "mailto": line("mailto", 512)}
+    if out["storage"] and not STORE_ID.fullmatch(out["storage"]):
+        bad("storage")
+    if out["node"] and not re.fullmatch(r"[A-Za-z0-9-]+", out["node"]):
+        bad("node")
+    pick = d.get("pick")
+    if pick == "vmid":
+        out["vmid"] = ids("vmid")
+    elif pick == "pool":
+        out["pool"] = line("pool", 100) or bad("pool")
+    elif pick in ("all", "exclude"):
+        out["all"] = 1
+        if pick == "exclude":
+            out["exclude"] = ids("exclude")
+    else:
+        bad("pick")
+    for k, l in MODES.items():
+        v = get(k)
+        out[k] = None if v is None else str(v) if str(v) in l else bad(k)
+    for k, (a, b) in NUMBERS.items():
+        v = get(k)
+        out[k] = None if v is None else v if type(v) is int and a <= v <= b else bad(k)
+    for k in FLAGS:
+        v = d.get(k)
+        out[k] = None if v is None else int(v) if type(v) is bool else bad(k)
+    for k in ROOT_ONLY:
+        out[k] = line(k, 512)
+        if out[k] and not re.fullmatch(r"/[^,]*", out[k]):
+            bad(k)
+    note = get("notes-template")
+    if note is not None and not (isinstance(note, str) and len(note) <= 1024 and not re.search(r"[\x00-\x09\x0b-\x1f]", note)):
+        bad("notes-template")
+    out["notes-template"] = note and note.replace("\\", "\\\\").replace("\n", "\\n")
+    keep = get("prune-backups")
+    if keep is not None:
+        if not isinstance(keep, dict) or not keep or not (keep == {"keep-all": 1} or set(keep) <= set(KEEPS) and all(type(v) is int and 0 < v < 10**5 for v in keep.values())):
+            bad("prune-backups")
+        keep = props(keep)
+    out["prune-backups"] = keep
+    perf = get("performance")
+    if perf is not None:
+        if not isinstance(perf, dict) or not perf or not all(k in ("max-workers", "pbs-entries-max") and type(v) is int and 0 < v < 10**10 for k, v in perf.items()) or perf.get("max-workers", 1) > 256:
+            bad("performance")
+        perf = props(perf)
+    out["performance"] = perf
+    fl = get("fleecing")
+    if fl is not None:
+        if not isinstance(fl, dict) or type(fl.get("enabled")) is not bool or not (fl.get("storage") is None or isinstance(fl["storage"], str) and STORE_ID.fullmatch(fl["storage"])):
+            bad("fleecing")
+        fl = f"enabled={int(fl['enabled'])}" + (f",storage={fl['storage']}" if fl.get("storage") else "")
+    out["fleecing"] = fl
+    paths = d.get("exclude-path") or []
+    if not (isinstance(paths, list) and len(paths) <= 100 and all(isinstance(x, str) and 0 < len(x.strip()) <= 512 and not re.search(r"[\x00-\x1f]", x) for x in paths)):
+        bad("exclude-path")
+    out["exclude-path"] = [x.strip() for x in paths] or None
+    if not out["storage"] and not out["dumpdir"]:
+        bad("storage")
+    if not out["storage"] and (out["notes-template"] or out["protected"]):
+        bad("notes-template" if out["notes-template"] else "protected")   # o Proxmox exige um storage para os dois
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def show_job(j):
+    """Um agendamento do Proxmox do jeito que a janela usa."""
+    out = {k: v for k, v in j.items() if k in JOB_KEYS and k not in CHOICE}
+    nums = lambda v: [int(x) for x in re.findall(r"\d+", str(v or ""))]
+    whole = str(j.get("all", 0)) == "1"
+    out.update(id=j["id"], next=j.get("next-run"), pick="pool" if j.get("pool") else "exclude" if whole and j.get("exclude") else "all" if whole else "vmid",
+               vmid=nums(j.get("vmid")), exclude=nums(j.get("exclude")), pool=j.get("pool"), other=sorted(set(j) - JOB_KEYS - {"id", "type", "next-run", "digest"}))
+    for k in FLAGS:
+        out[k] = str(j[k]) == "1" if k in j else None
+    out["enabled"] = out["enabled"] is not False
+    for k in NUMBERS:
+        if k in j:
+            out[k] = int(j[k])
+    if "compress" in j:
+        out["compress"] = str(j["compress"])
+    for k in ("prune-backups", "performance"):
+        if j.get(k):
+            out[k] = {a: int(b) for a, b in as_props(j[k]).items() if b.isdigit()}
+    if j.get("fleecing"):
+        v = j["fleecing"]
+        f = as_props(v if isinstance(v, dict) else re.sub(r"^([01])(?=,|$)", r"enabled=\1", str(v)))
+        out["fleecing"] = {"enabled": f.get("enabled") == "1", "storage": f.get("storage")}
+    if j.get("notes-template"):
+        out["notes-template"] = re.sub(r"\\(\\|n)", lambda m: "\n" if m[1] == "n" else "\\", j["notes-template"])
+    if isinstance(j.get("exclude-path"), str):
+        out["exclude-path"] = [x for x in re.split(r"[\0\n]", j["exclude-path"]) if x]
+    return out
+
+
+def raw_jobs():
+    return {j["id"]: j for j in pve("GET", "/cluster/backup") if j.get("type", "vzdump") == "vzdump"}
+
+
+def job_action(path, d, user):
+    """Cria, muda, pausa, apaga ou inicia um agendamento de backup do Proxmox."""
+    what = path.rsplit("/", 1)[1]
+    require(user, "jobrun" if what == "iniciar" else "jobs")
+    i, now_ = d.get("id"), raw_jobs()
+    if what != "agendamento" or i:
+        if not (isinstance(i, str) and JOB_ID.fullmatch(i)):
+            raise Refuse("jobid")
+    root = user == "root@pam"
+    if what != "agendamento" and i not in now_:
+        raise Refuse("nojob")
+    if what == "apagar":
+        as_root("delete", f"/cluster/backup/{i}")
+    elif what == "pausar":
+        if type(d.get("enabled")) is not bool:
+            raise Refuse("invalid")
+        as_root("set", f"/cluster/backup/{i}", enabled=int(d["enabled"]))
+    elif what == "iniciar":
+        return run_job(now_[i], root)
+    else:
+        new, new_one = clean_job(d), d.get("new") is True
+        old = now_.get(i, {}) if not new_one else {}
+        if new_one and i in now_:
+            raise Refuse("jobexists", id=i)
+        if not new_one and not old:
+            raise Refuse("nojob")
+        for k in ROOT_ONLY:
+            if not root and (new.get(k) or "") != (old.get(k) or ""):
+                raise Refuse("rootonly", field=k)
+        gone = sorted(k for k in JOB_KEYS & set(old) if k not in new)
+        if new_one:
+            i = i or "backup-" + secrets.token_hex(4) + "-" + secrets.token_hex(2)
+            as_root("create", "/cluster/backup", id=i, **new)
+        else:
+            as_root("set", f"/cluster/backup/{i}", **{k: v for k, v in new.items() if root or k not in ROOT_ONLY}, **({"delete": ",".join(gone)} if gone else {}))
+    job_cache.pop(i, None)
+    seen["jobs"] = 0
+    return {"ok": True, "id": i}
+
+
+def run_job(j, root):
+    """Roda agora, com as mesmas opções do agendamento (o "Run now" do Proxmox)."""
+    if not root and any(j.get(k) for k in ROOT_ONLY):
+        raise Refuse("rootonly", field=next(k for k in ROOT_ONLY if j.get(k)))
+    if j.get("storage") and next((x for x in storage_list() if x["storage"] == j["storage"]), {}).get("disable"):
+        raise Refuse("storageoff", name=j["storage"])
+    opts = {k: props(v) if isinstance(v, dict) else v for k, v in j.items() if k not in ("id", "type", "node", "schedule", "next-run", "comment", "repeat-missed", "enabled", "digest", "starttime", "dow", "all", "quiet")}
+    if str(j.get("all", 0)) == "1":
+        opts["all"] = 1
+    nodes = [j["node"]] if j.get("node") else [n["node"] for n in pve("GET", "/nodes") if n.get("status") == "online"]
+    steps = []
+    for n in nodes:
+        s = step("create", "vzdump", **opts)
+        s[2] = f"/nodes/{n}/vzdump"
+        steps.append(s)
+    if any(w["what"] == "job" and not w["end"] for w in work.values()):
+        raise Refuse("jobworking")
+    return long_task(None, "job", steps, job=j["id"])
+
+
+def find_run(wid):
+    """A tarefa do Proxmox que um pedido feito aqui abriu. Ela aparece instantes depois do clique; None enquanto isso."""
+    w = work.get(wid)
+    if not w or w["what"] not in ("backup", "job"):
+        raise Refuse("notask")
+    if not w.get("upid"):
+        l = [t for t in pve("GET", f"/nodes/{NODE}/tasks?" + urlencode({"source": "all", "typefilter": "vzdump", "limit": 20}))
+             if t["starttime"] >= int(w["start"]) - 1 and str(t.get("id") or "") == str(w["vmid"] or t.get("id") or "")]
+        w["upid"] = min(l, key=lambda t: t["starttime"])["upid"] if l else None
+    if not w["upid"] and w["error"]:
+        raise Refuse("proxmox", detail=w["error"][:400])
+    return w["upid"]
+
+
+# Andamento: o que o log do vzdump diz. Numa VM ele traz a porcentagem; num CT enviado a um PBS só diz, a cada minuto,
+# quanto já processou, e a porcentagem é uma estimativa pelo tamanho do último backup dele (ou pelo disco usado, se não há nenhum).
+RUN_RE = re.compile(r"UPID:([A-Za-z0-9-]+):[0-9A-F]+:[0-9A-F]+:([0-9A-F]+):vzdump:[^:/\s]*:[^:/\s]+:")
+RUN_UNITS = {"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40}
+run_logs = {}   # upid -> linhas já lidas
+
+
+def run_lines(upid):
+    m = RUN_RE.fullmatch(upid or "")
+    if not m:
+        raise Refuse("notask")
+    base = f"/nodes/{m[1]}/tasks/{quote(upid, safe='')}"
+    try:
+        st, l = pve("GET", base + "/status"), run_logs.setdefault(upid, [])
+        while len(l) < 50000:
+            got = pve("GET", f"{base}/log?" + urlencode({"start": len(l), "limit": 1000}))
+            got = [x["t"] for x in got if x["n"] > len(l)]
+            l += got
+            if len(got) < 1000:
+                break
+    except PveError:
+        raise Refuse("notask")
+    for k in [k for k in run_logs if k != upid][:-8]:
+        run_logs.pop(k, None)
+    return st, l
+
+
+def job_header(line):
+    """Primeira linha do log -> o que foi pedido: (máquinas, storage, todas?, menos, pool)"""
+    if not line.startswith("INFO: starting new backup job: vzdump"):
+        return None
+    try:
+        w = shlex.split(line.split(": vzdump", 1)[1])
+    except ValueError:
+        return None
+    o, ids, k = {}, [], None
+    for x in w:
+        if x.startswith("--"):
+            k, _, v = x[2:].partition("=")
+            o[k] = v
+            if v:
+                k = None
+        elif k:
+            o[k], k = x, None
+        elif x.isdigit():
+            ids.append(int(x))
+    return tuple(sorted(ids)), o.get("storage"), o.get("all") == "1", tuple(sorted(int(x) for x in re.findall(r"\d+", o.get("exclude", "")))), o.get("pool")
+
+
+def job_key(j):
+    s = show_job(j)
+    return tuple(sorted(s["vmid"])), j.get("storage"), s["pick"] in ("all", "exclude"), tuple(sorted(s["exclude"])), s["pool"]
+
+
+def progress(lines, status=None, expect=(), sizes={}):
+    """O log de um backup -> {"pct","est","guests":[{"id","state","pct","est","error"}]}. `status`: resultado final da tarefa."""
+    guests, cur = {i: {"id": i, "state": "wait", "pct": 0, "est": False, "error": None} for i in expect}, None
+    head = next((h for h in map(job_header, lines[:3]) if h), None)
+    for i in head[0] if head else ():
+        guests.setdefault(i, {"id": i, "state": "wait", "pct": 0, "est": False, "error": None})
+    for l in lines:
+        if m := re.match(r"INFO: Starting Backup of VM (\d+) \((\w+)\)", l):
+            cur = guests.setdefault(int(m[1]), {"id": int(m[1]), "pct": 0, "est": False, "error": None})
+            cur.update(state="run", kind=m[2])
+        elif m := re.match(r"INFO: Finished Backup of VM (\d+) \(([\d:]+)\)", l):
+            if int(m[1]) in guests:
+                guests[int(m[1])].update(state="ok", pct=100, est=False, took=m[2])
+            cur = None
+        elif m := re.match(r"ERROR: Backup of VM (\d+) failed - (.*)", l):
+            guests.setdefault(int(m[1]), {"id": int(m[1]), "pct": 0, "est": False}).update(state="failed", error=m[2][:400])
+            cur = None
+        elif cur and (m := re.match(r"INFO:\s+(\d+)% \(", l)):
+            cur["pct"] = min(99, int(m[1]))
+        elif cur and (m := re.match(r"INFO: processed ([\d.]+) ([KMGT]?i?B) in ", l)) and sizes.get(cur["id"]) and m[2] in RUN_UNITS:
+            cur.update(pct=max(cur["pct"], min(95, round(100 * float(m[1]) * RUN_UNITS[m[2]] / sizes[cur["id"]]))), est=True)
+    l = list(guests.values())
+    if status is not None:
+        for g in l:
+            if g["state"] in ("wait", "run"):
+                g["state"] = "skipped" if g["state"] == "wait" else "failed"
+    good = status is not None and (status == "OK" or status.startswith("WARNINGS"))
+    over = ("ok", "failed") if status is None else ("ok",)     # depois de uma falha vale só o que ficou pronto
+    done = sum(100 if g["state"] in over else g["pct"] for g in l)
+    return {"pct": 100 if good else min(99, done // len(l)) if l else 0, "est": any(g["est"] and g["state"] == "run" for g in l), "guests": l}
+
+
+def run_progress(upid, start):
+    st, l = run_lines(upid)
+    head = next((h for h in map(job_header, l[:3]) if h), None)
+    j = next((j for j in seen["raw"].values() if head and job_key(j) == head), None)
+    sizes = {}
+    for b in backups["list"]:     # do mais novo para o mais velho
+        sizes.setdefault(b["vmid"], b["size"])
+    for g in state["guests"]:     # nunca teve backup: vale o espaço que ela ocupa
+        sizes.setdefault(g["id"], g.get("disk"))
+    end = st.get("status") != "running"
+    out = progress(l, st.get("exitstatus") or "?" if end else None, [g["id"] for g in job_guests(j)] if j and head and head[2:] != (False, (), None) else (), sizes)
+    names = {g["id"]: g["name"] for g in state["guests"]}
+    for g in out["guests"]:
+        g["name"] = names.get(g["id"])
+    return {**out, "upid": upid, "running": not end, "status": st.get("exitstatus") if end else None, "start": st.get("starttime"), "user": st.get("user"),
+            "job": j and j["id"], "storage": head and head[1], "lines": l[start:start + 5000], "from": start, "total": len(l)}
+
+
+def active_runs():
+    return [{"upid": t["upid"], "start": t["starttime"], "user": t.get("user")} for t in pve("GET", f"/nodes/{NODE}/tasks?" + urlencode({"source": "active", "typefilter": "vzdump"})) if t.get("status") in (None, "", "RUNNING", "running")]
+
+
+def running_now():
+    out = []
+    for r in active_runs():
+        try:
+            x = run_progress(r["upid"], 10**9)
+            out.append({**r, **{k: x[k] for k in ("pct", "est", "job")}, "guest": next((g["id"] for g in x["guests"] if g["state"] == "run"), None)})
+        except (Refuse, PveError, OSError):
+            out.append({**r, "pct": 0, "est": False, "job": None, "guest": None})
+    return out
+
+
+def stop_run(upid):
+    m = RUN_RE.fullmatch(upid or "")
+    if not m:
+        raise Refuse("notask")
+    as_root("delete", f"/nodes/{m[1]}/tasks/{upid}")
+    return {"ok": True}
+
+
+# "raw": agendamentos como o Proxmox os dá; "runs": upid -> o que rodou; "pbs": storage de PBS -> última leitura do servidor
+PBS_FILE = DATA / "servidores-backup.json"
+seen, seen_lock = {"jobs": 0, "raw": {}, "runs": {}, "early": []}, threading.Lock()
+job_cache = {}      # agendamento -> (configuração, hora, máquinas incluídas)
+try:
+    pbs = json.loads(PBS_FILE.read_text())
+except (OSError, ValueError):
+    pbs = {}
+
+
+def job_guests(j):
+    """As máquinas que o Proxmox diz que entram neste agendamento."""
+    conf, old = json.dumps({k: v for k, v in j.items() if k != "next-run"}, sort_keys=True), job_cache.get(j["id"])
+    if not old or old[0] != conf or time.time() - old[1] > 600:
+        try:
+            tree = pve("GET", f"/cluster/backup/{j['id']}/included_volumes")
+            old = job_cache[j["id"]] = (conf, time.time(), [{"id": int(g["id"]), "name": g.get("name"), "type": g.get("type")} for g in tree.get("children", []) if str(g.get("id", "")).isdigit()])
+        except (PveError, OSError):
+            return old[2] if old else []
+    return old[2]
+
+
+def read_runs():
+    """Resultado dos últimos backups agendados: a tarefa não diz de que agendamento é, mas o log começa com o que foi pedido."""
+    runs, early = {}, []
+    for t in pve("GET", f"/nodes/{NODE}/tasks?" + urlencode({"typefilter": "vzdump", "limit": 100})):
+        if not t.get("endtime"):
+            continue
+        old = seen["runs"].get(t["upid"])
+        if not old:
+            try:
+                first = pve("GET", f"/nodes/{NODE}/tasks/{quote(t['upid'], safe='')}/log?" + urlencode({"start": 0, "limit": 3}))
+            except (PveError, OSError):
+                continue
+            old = {"upid": t["upid"], "start": t["starttime"], "end": t["endtime"], "status": t.get("status", "?"), "key": next((h for h in (job_header(x["t"]) for x in first) if h), None)}
+        runs[t["upid"]] = old
+        if not old["key"] and old["status"] != "OK" and t.get("user") == "root@pam" and time.time() - old["start"] < 7 * 86400:
+            early.append({k: old[k] for k in ("upid", "start", "status")})
+    seen.update(runs=runs, early=early)
+
+
+PBS_PROBE = r"""PATH=$PATH:/usr/sbin:/sbin; export PATH
+command -v proxmox-backup-debug >/dev/null || { echo NOPBS; exit 0; }
+for p in version config/datastore config/s3 config/remote admin/sync admin/verify admin/prune admin/gc status/datastore-usage nodes/localhost/tasks; do
+  case $p in admin/sync) o="--sync-direction all";; nodes/localhost/tasks) o="--errors 1 --limit 20";; *) o=;; esac
+  echo "@ $p"; proxmox-backup-debug api get "/$p" $o --output-format json 2>/dev/null | tr -d '\n'; echo
+done
+echo "@ end"
+"""
+
+
+def parse_pbs(text):
+    """Só os campos que a página mostra: as chaves e senhas dos S3 e dos remotos não são guardadas nem enviadas."""
+    got = {}
+    for part in text.split("@ ")[1:]:
+        k, _, v = part.partition("\n")
+        try:
+            got[k.strip()] = json.loads(v)
+        except ValueError:
+            pass
+    if "end" not in text.rsplit("@ ", 1)[-1] or "config/datastore" not in got:
+        raise Refuse("inner", detail="Proxmox Backup Server")
+    keep = lambda l, *names: [{k: x[k] for k in names if x.get(k) is not None} for x in got.get(l) or []]
+    use, gc = {x["store"]: x for x in got.get("status/datastore-usage") or []}, {x["store"]: x for x in got.get("admin/gc") or []}
+    out = []
+    for x in keep("config/datastore", "name", "path", "comment", "backend", "maintenance-mode", "gc-schedule", "backing-device"):
+        b, u, g = as_props(x.pop("backend", "")), use.get(x["name"], {}), gc.get(x["name"], {})
+        out.append({**x, "s3": b.get("client") if b.get("type") == "s3" else None, "bucket": b.get("bucket"), "used": u.get("used"), "total": u.get("total"), "full": u.get("estimated-full-date"), "error": u.get("error"),
+                    "gc": {"end": g.get("last-run-endtime"), "status": g.get("last-run-state"), "next": g.get("next-run"), "disk": g.get("disk-bytes"), "data": g.get("index-data-bytes")}})
+    v = got.get("version") or {}
+    run_ = ("last-run-endtime", "last-run-state", "next-run", "schedule", "comment", "disable")
+    return {"version": f"{v.get('version', '')}.{v.get('release', '')}".strip("."), "stores": out,
+            "s3": keep("config/s3", "id", "endpoint", "port", "region"), "remotes": keep("config/remote", "name", "host", "port", "comment"),
+            "sync": keep("admin/sync", "id", "store", "ns", "remote", "remote-store", "remote-ns", "sync-direction", *run_), "verify": keep("admin/verify", "id", "store", "ns", *run_),
+            "prune": keep("admin/prune", "id", "store", "ns", *KEEPS, *run_),
+            "failed": [x for x in keep("nodes/localhost/tasks", "worker_type", "worker_id", "starttime", "status") if x.get("worker_type") != "reader"][:5]}
+
+
+def addresses(name):
+    try:
+        return {x[4][0] for x in socket.getaddrinfo(name, None, type=socket.SOCK_STREAM)}
+    except OSError:
+        return {name}
+
+
+def find_pbs(host):
+    """A máquina onde este PBS roda: uma VM ou CT daqui, ou um servidor cadastrado por SSH. None se nenhuma é."""
+    ips = addresses(host)
+    if ips & {"127.0.0.1", "::1"} or host == HOST:
+        return 0
+    try:   # quem respondeu por este IP na rede (/proc/net/arp: IP, tipo, situação, MAC, ...)
+        macs = {f[3].lower() for f in map(str.split, Path("/proc/net/arp").read_text().splitlines()[1:]) if f[0] in ips and f[3] != "00:00:00:00:00:00"}
+    except (OSError, IndexError):
+        macs = set()
+    for g in state["guests"]:
+        nets = [v.lower() for k, v in read_conf(g["type"], g["id"])[0].items() if re.fullmatch(r"net\d+", k)]
+        if g.get("ip") in ips or any(m in v for m in macs for v in nets) or any(f"ip={i}/" in v for i in ips for v in nets):
+            return g["id"]
+    i = next((i for i, s in list(servers.items()) if s["host"] == host or addresses(s["host"]) & ips), None)
+    old = pbs.get(host, {}).get("vmid")   # desligado, ninguém responde pelo IP: vale a máquina de antes, se ainda existe
+    return i if i is not None else old if old in {g["id"] for g in state["guests"]} else None
+
+
+def read_pbs(host, i):
+    try:
+        r = subprocess.run(["sh", "-c", PBS_PROBE], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60) if i == 0 else run(i, "sh", "-c", PBS_PROBE, timeout=60)
+        if "NOPBS" in r.stdout:
+            raise Refuse("nopbs")
+        if r.returncode:
+            raise Refuse("inner", detail=(r.stderr.strip() or "?")[:160])
+        new = {**parse_pbs(r.stdout), "read": time.time(), "error": None}
+    except subprocess.TimeoutExpired:
+        new = {**pbs.get(host, {}), "error": {"error": "innertimeout"}}
+    except (Refuse, OSError) as e:
+        new = {**pbs.get(host, {}), "error": e.out if isinstance(e, Refuse) else {"error": "inner", "detail": str(e)[:160]}}
+    pbs[host] = {**new, "vmid": i, "tried": time.time()}
+
+
+def storage_list():
+    return pve("GET", "/storage") or []
+
+
+def read_storages():
+    """Os storages que guardam backup, com o destino de cada um."""
+    live = {x["storage"]: x for x in pve("GET", f"/nodes/{NODE}/storage?" + urlencode({"content": "backup"}))}
+    out = []
+    for x in storage_list():
+        if "backup" not in x.get("content", "").split(","):
+            continue
+        n = live.get(x["storage"], {})
+        out.append({**{k: x[k] for k in ("storage", "type", "server", "port", "datastore", "namespace", "path", "export", "share", "nodes", "pool", "monhost", "subdir") if x.get(k)}, "off": bool(x.get("disable")),
+                    "keep": as_props(x.get("prune-backups")), "active": bool(n.get("active")), "used": n.get("used"), "total": n.get("total"), "encrypted": bool(x.get("encryption-key"))})
+    return sorted(out, key=lambda x: x["storage"])
+
+
+def poll_pbs():
+    """Cada PBS é lido a cada 10 min enquanto estiver ligado. Um que só acorda para os backups fica com a última leitura, que é gravada."""
+    time.sleep(8)
+    was = {}
+    while True:
+        try:
+            hosts = {x["server"] for x in storage_list() if x.get("type") == "pbs" and x.get("server")}
+            up, changed = {g["id"]: g["status"] == "running" and not g.get("paused") for g in state["guests"]}, set(pbs) - hosts
+            for h in changed:
+                pbs.pop(h)
+            for h in hosts:
+                i = find_pbs(h)
+                on = i is not None and (i == 0 or i >= EXT or bool(up.get(i)))
+                old = pbs.get(h, {})
+                if on and (not was.get(h) or time.time() - old.get("tried", 0) > 600 or old.get("vmid") != i or old.get("error") and time.time() - old["tried"] > 60):
+                    read_pbs(h, i)
+                    changed.add(h)
+                elif not on and (old.get("vmid", -1) != i or old.get("error")):
+                    pbs[h] = {**old, "vmid": i, "error": None}
+                    changed.add(h)
+                was[h] = on
+            if changed:
+                write_private(PBS_FILE, pbs)
+        except Exception as e:
+            print("servidores de backup:", repr(e), file=sys.stderr, flush=True)
+        time.sleep(30)
+
+
+def backup_page(user):
+    """Tudo o que a aba Backup mostra."""
+    with seen_lock:
+        if time.time() - seen["jobs"] > 8:
+            seen["raw"] = raw_jobs()
+            read_runs()
+            seen["stores"] = read_storages()
+            seen["jobs"] = time.time()
+    last = {}
+    for b in backups["list"]:
+        last.setdefault((b["storage"], b["vmid"]), b["time"])
+    runs, jobs_, covered = sorted(seen["runs"].values(), key=lambda r: -r["start"]), [], set()
+    for j in seen["raw"].values():
+        got, r = job_guests(j), next((r for r in runs if r["key"] and tuple(r["key"]) == job_key(j)), None)
+        s = show_job(j)
+        if s["enabled"]:
+            covered |= {g["id"] for g in got}
+        jobs_.append({**s, "guests": [{**g, "last": last.get((j.get("storage"), g["id"]))} for g in got], "run": r and {k: r[k] for k in ("upid", "start", "end", "status")}})
+    status = {g["id"]: (g["name"], g["status"], g.get("paused"), g.get("lock")) for g in state["guests"]}
+    hosts = []
+    for h in sorted({x["server"] for x in seen["stores"] if x["type"] == "pbs" and x.get("server")}):
+        x = {k: v for k, v in pbs.get(h, {}).items() if k != "tried"}
+        i = x.get("vmid")
+        g = status.get(i) or ((servers[i]["name"], server_info.get(i, {}).get("status"), None, None) if i in servers else (None, None, None, None))
+        hosts.append({"host": h, "vmid": i, "name": g[0], "on": i == 0 or g[1] == "running" and not g[2], **{k: v for k, v in x.items() if k != "vmid"}})
+    return {"jobs": sorted(jobs_, key=lambda j: (not j["enabled"], j["next"] or 9e12, j["id"])), "storages": seen["stores"], "servers": hosts, "active": running_now(), "early": seen["early"],
+            "uncovered": [{"id": g["id"], "name": g["name"], "type": g["type"]} for g in state["guests"] if g["id"] not in covered], "read": backups["read"], "root": user == "root@pam", "node": NODE,
+            "now": time.time()}
+
+
+def job_choices():
+    """O que a janela de agendamento oferece."""
+    return {"nodes": sorted(n["node"] for n in pve("GET", "/nodes")), "pools": sorted(x["poolid"] for x in pve("GET", "/pools") or []),
+            "fleecing": sorted(x["storage"] for x in storage_list() if {"images", "rootdir"} & set(x.get("content", "").split(",")) and not x.get("disable"))}
+
+
+def next_dates(text):
+    if not (isinstance(text, str) and 0 < len(text) <= 128):
+        raise Refuse("jobfield", field="schedule")
+    try:
+        return [x["timestamp"] for x in pve("GET", "/cluster/jobs/schedule-analyze?" + urlencode({"schedule": text, "iterations": 5}))]
+    except PveError:
+        raise Refuse("jobfield", field="schedule")
 
 
 def backup(vmid, d):
@@ -4157,6 +4692,23 @@ class H(BaseHTTPRequestHandler):
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"]), **({"next": next_rule(s, time.time())} if s.get("sched") else {})} for s in stacks]
             return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "now": time.time()})
+        if path in ("/api/backup", "/api/backup/opcoes", "/api/backup/datas", "/api/backup/andamento"):
+            if not logged:
+                return self.send(401, {"error": "session"})
+            q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            try:
+                if path == "/api/backup":
+                    return self.send(200, {**backup_page(logged), "can": may(logged)})
+                if path.endswith("/opcoes"):
+                    return self.send(200, job_choices())
+                if path.endswith("/datas"):
+                    return self.send(200, next_dates(q.get("schedule")))
+                upid = q.get("upid") or find_run(q.get("work"))
+                return self.send(200, run_progress(upid, int(q["from"]) if q.get("from", "").isdigit() else 0) if upid else {"upid": None})
+            except Refuse as e:
+                return self.send(409, e.out)
+            except (PveError, OSError, subprocess.TimeoutExpired) as e:
+                return self.send(409, {"error": "proxmox", "detail": str(e)[:200]})
         if re.fullmatch(r"/api/rede/\d{1,5}", path):
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -4285,7 +4837,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "denied"})
         key, user = self.session()
         try:
-            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas") else 4096
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas", "/api/backup/agendamento") else 4096
             d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
             if not isinstance(d, dict):
                 raise ValueError
@@ -4328,6 +4880,19 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
+        if self.path in ("/api/backup/agendamento", "/api/backup/pausar", "/api/backup/apagar", "/api/backup/iniciar", "/api/backup/parar"):
+            try:
+                if self.path.endswith("/parar"):
+                    require(user, "jobrun")
+                    out = stop_run(d.get("upid"))
+                else:
+                    out = job_action(self.path, d, user)
+                print(f"acao usuario={user!r} acao={self.path!r} id={d.get('id')!r} resultado={out}", flush=True)
+                return self.send(200, out)
+            except Refuse as e:
+                return self.send(409, e.out)
+            except (PveError, OSError, subprocess.TimeoutExpired) as e:
+                return self.send(409, {"error": "proxmox", "detail": str(e)[:200]})
         if self.path == "/api/ritmos":
             try:
                 out = save_pace(d)
@@ -4483,6 +5048,7 @@ if __name__ == "__main__":
     threading.Thread(target=poll_heat, daemon=True).start()
     threading.Thread(target=poll_pve, daemon=True).start()
     threading.Thread(target=poll_agenda, daemon=True).start()
+    threading.Thread(target=poll_pbs, daemon=True).start()
     threading.Thread(target=resume_slow, daemon=True).start()
     threading.Thread(target=poll_cpu, daemon=True).start()
     threading.Thread(target=poll_inner, daemon=True).start()

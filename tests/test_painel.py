@@ -1250,5 +1250,113 @@ class Schedules(Base):
         self.assertEqual((p.jobs[i]["done"], p.jobs[i]["errors"], p.jobs[i]["auto"]), (3, [], True))
 
 
+class BackupTab(unittest.TestCase):
+    OK = {"schedule": "sat 04:10", "storage": "pbs", "pick": "vmid", "vmid": [101, 108], "enabled": True}
+    J = {"id": "job-a", "type": "vzdump", "schedule": "02:00", "storage": "pbs", "vmid": "101,108", "enabled": 1, "comment": "x", "bwlimit": 5, "script": "/hook", "quiet": 1}
+    LOG = ["INFO: starting new backup job: vzdump 7 8 --storage pbs --mode snapshot", "INFO: Starting Backup of VM 7 (qemu)", "INFO:  26% (8.4 GiB of 32.0 GiB) in 3s, read: 1 GiB/s"]
+
+    def refused(self, code, f, *a):
+        with self.assertRaises(p.Refuse) as e:
+            f(*a)
+        self.assertEqual(e.exception.out["error"], code)
+        return e.exception.out
+
+    def test_fields_become_proxmox_options(self):
+        c = p.clean_job({**self.OK, "notes-template": "a\\b\n{{guestname}}", "prune-backups": {"keep-last": 7}, "performance": {"max-workers": 4}, "fleecing": {"enabled": True, "storage": "local"},
+                         "exclude-path": ["/tmp/a b"], "bwlimit": 0, "comment": " x "})
+        self.assertEqual(c, {"schedule": "sat 04:10", "storage": "pbs", "comment": "x", "vmid": "101,108", "bwlimit": 0, "enabled": 1, "notes-template": "a\\\\b\\n{{guestname}}", "prune-backups": "keep-last=7",
+                             "performance": "max-workers=4", "fleecing": "enabled=1,storage=local", "exclude-path": ["/tmp/a b"]})
+        self.assertEqual(p.clean_job({**self.OK, "pick": "exclude", "exclude": [9]})["all"], 1)
+        self.assertNotIn("vmid", p.clean_job({**self.OK, "pick": "all"}))
+
+    def test_round_trip(self):
+        for j in (self.J, {"id": "job-b", "schedule": "daily", "storage": "s", "all": 1, "exclude": "5", "enabled": 0, "notes-template": "a\\nb", "fleecing": {"enabled": "1", "storage": "x"}, "prune-backups": {"keep-all": "1"},
+                           "performance": {"pbs-entries-max": "99"}, "exclude-path": ["/a"], "protected": 1, "stdexcludes": 0}):
+            back = p.clean_job(p.show_job(j))
+            for k, v in j.items():
+                if k in p.JOB_KEYS:
+                    self.assertEqual(str(back[k]), p.props(v) if isinstance(v, dict) else str(v), k)
+        self.assertEqual(p.show_job(self.J)["other"], ["quiet"])
+
+    def test_bad_fields_are_named(self):
+        for k, v in (("schedule", ""), ("schedule", "a\nb"), ("storage", "--x"), ("storage", None), ("vmid", []), ("vmid", ["1"]), ("pick", "x"), ("mode", "x"), ("bwlimit", -1), ("bwlimit", True), ("prune-backups", {"keep-x": 1}),
+                     ("prune-backups", {"keep-last": 0}), ("prune-backups", {}), ("performance", {"max-workers": 999}), ("fleecing", {"enabled": 1}), ("fleecing", {"enabled": True, "storage": "a,b"}), ("exclude-path", ["a\0"]), ("node", "a b"),
+                     ("script", "x"), ("protected", "1"), ("notes-template", "\0")):
+            self.assertEqual(self.refused("jobfield", p.clean_job, {**self.OK, k: v})["field"], k)
+
+    def act(self, what, d, user="root@pam"):
+        sent = []
+        with mock.patch.multiple(p, raw_jobs=lambda: {"job-a": self.J}, require=lambda *a: None, as_root=lambda m, u, **o: sent.append((m, u, o))):
+            p.job_action("/api/backup/" + what, d, user)
+        return sent
+
+    def test_update_clears_only_what_was_there_and_keeps_the_rest(self):
+        (m, u, o), = self.act("agendamento", {**self.OK, "id": "job-a", "script": "/hook"})
+        self.assertEqual((m, u, o["delete"], o["script"]), ("set", "/cluster/backup/job-a", "bwlimit,comment", "/hook"))
+        (_, _, o), = self.act("agendamento", {**self.OK, "id": "job-a", "script": "/hook"}, "me@pve")
+        self.assertNotIn("script", o)     # Proxmox would refuse it from anyone else; it stays as it is
+        self.assertNotIn("script", o["delete"])
+        self.refused("rootonly", self.act, "agendamento", {**self.OK, "id": "job-a", "script": "/other"}, "me@pve")
+        self.refused("rootonly", self.act, "agendamento", {**self.OK, "id": "job-a"}, "me@pve")
+
+    def test_create_pause_delete(self):
+        self.assertEqual(self.act("agendamento", {**self.OK, "new": True, "id": "job-b"})[0][::2], ("create", {"id": "job-b", **p.clean_job(self.OK)}))
+        self.assertRegex(self.act("agendamento", {**self.OK, "new": True})[0][2]["id"], "^backup-[0-9a-f]{8}-[0-9a-f]{4}$")
+        self.refused("jobexists", self.act, "agendamento", {**self.OK, "new": True, "id": "job-a"})
+        self.assertEqual(self.act("pausar", {"id": "job-a", "enabled": False}), [("set", "/cluster/backup/job-a", {"enabled": 0})])
+        self.assertEqual(self.act("apagar", {"id": "job-a"}), [("delete", "/cluster/backup/job-a", {})])
+        self.refused("nojob", self.act, "apagar", {"id": "zz"})
+        self.refused("jobid", self.act, "apagar", {"id": "../x"})
+
+    def test_run_now_uses_the_schedule_options(self):
+        got = []
+        with mock.patch.multiple(p, storage_list=lambda: [{"storage": "pbs"}], pve=lambda *a: [{"node": "n1", "status": "online"}], long_task=lambda *a, **k: got.append((a, k)) or {"id": "w"}), mock.patch.dict(p.work, clear=True):
+            self.refused("rootonly", p.run_job, self.J, False)
+            p.run_job({**self.J, "prune-backups": {"keep-last": "2"}}, True)
+            (_, what, steps), k = got[0]
+            o = dict(zip(steps[0][3::2], steps[0][4::2]))
+            self.assertEqual((what, k, steps[0][2]), ("job", {"job": "job-a"}, "/nodes/n1/vzdump"))
+            self.assertEqual((o["--prune-backups"], o["--vmid"], o["--script"]), ("keep-last=2", "101,108", "/hook"))
+            self.assertFalse({"--id", "--schedule", "--enabled", "--comment", "--type", "--quiet"} & set(o))
+            p.work["w"] = {"what": "job", "end": None}
+            self.refused("jobworking", p.run_job, self.J, True)
+        with mock.patch.object(p, "storage_list", lambda: [{"storage": "pbs", "disable": 1}]):
+            self.refused("storageoff", p.run_job, self.J, True)
+
+    def test_progress(self):
+        x = p.progress(self.LOG)
+        self.assertEqual((x["pct"], [g["state"] for g in x["guests"]]), (13, ["run", "wait"]))
+        l = self.LOG + ["INFO: Finished Backup of VM 7 (00:01:00)", "INFO: Starting Backup of VM 8 (lxc)", "INFO: processed 5.000 GiB in 1m, uploaded 1.000 GiB"]
+        x = p.progress(l, None, (), {8: 10 << 30})
+        self.assertEqual((x["pct"], x["est"], x["guests"][1]["pct"]), (75, True, 50))
+        self.assertEqual(p.progress(l, None, (), {8: 1 << 30})["guests"][1]["pct"], 95)    # bigger than last time: never 100 before the end
+        self.assertEqual(p.progress(l, None)["pct"], 50)                                     # no earlier backup to compare with
+        self.assertEqual(p.progress(l + ["INFO: Finished Backup of VM 8 (00:01:00)"], "OK")["pct"], 100)
+        x = p.progress(l + ["ERROR: Backup of VM 8 failed - no space"], "job errors")
+        self.assertEqual((x["pct"], x["guests"][1]["state"], x["guests"][1]["error"]), (50, "failed", "no space"))
+        self.assertEqual([g["state"] for g in p.progress(self.LOG, "interrupted")["guests"]], ["failed", "skipped"])
+        self.assertEqual(p.progress([], None)["pct"], 0)
+
+    def test_header_matches_the_schedule(self):
+        h = p.job_header("INFO: starting new backup job: vzdump 108 101 --storage pbs --notes-template '{{guestname}} x' --quiet 1")
+        self.assertEqual(h, p.job_key(self.J))
+        self.assertEqual(p.job_header("INFO: starting new backup job: vzdump --all 1 --exclude 5 --storage s"), p.job_key({"id": "job-b", "all": 1, "exclude": "5", "storage": "s"}))
+        self.assertIsNone(p.job_header("could not activate storage"))
+
+    def test_pbs_secrets_never_leave_the_reader(self):
+        t = '@ version\n{"version":"4.2","release":"1"}\n@ config/datastore\n[{"name":"d","path":"/p","backend":"bucket=b,client=s,type=s3"}]\n@ config/s3\n[{"id":"s","endpoint":"e","access-key":"AAA","secret-key":"BBB"}]\n' \
+            '@ config/remote\n[{"name":"r","host":"h","password":"CCC","auth-id":"DDD"}]\n@ admin/sync\n\n@ end\n'
+        x = p.parse_pbs(t)
+        self.assertEqual((x["version"], x["stores"][0]["s3"], x["stores"][0]["bucket"], x["s3"], x["remotes"]), ("4.2.1", "s", "b", [{"id": "s", "endpoint": "e"}], [{"name": "r", "host": "h"}]))
+        self.assertFalse(any(k in json.dumps(x) for k in ("AAA", "BBB", "CCC", "DDD")))
+        self.refused("inner", p.parse_pbs, t.replace("@ end\n", ""))
+
+    def test_only_backup_tasks_can_be_followed_or_stopped(self):
+        for u in ("", None, "x", "UPID:n:0:0:0:qmstart:1:root@pam:", "UPID:n:0/../0:0:0:vzdump::root@pam:"):
+            self.refused("notask", p.run_lines, u)
+            self.refused("notask", p.stop_run, u)
+        self.refused("notask", p.find_run, "nope")
+
+
 if __name__ == "__main__":
     unittest.main()

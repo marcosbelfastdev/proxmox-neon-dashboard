@@ -43,7 +43,101 @@ def fill():
     p.state["storages"] = [{"name": n, "kind": "x", "used": 300 * G, "total": 800 * G, "ok": True} for n in ("local-lvm", "tank")]
 
 
+JOBS = {
+    "nightly": {"id": "nightly", "type": "vzdump", "comment": "Every night", "schedule": "02:30", "storage": "pbs", "vmid": "101,108", "enabled": 1, "mode": "snapshot", "compress": "zstd", "node": "demo",
+                "prune-backups": {"keep-last": "7", "keep-weekly": "4", "keep-monthly": "2"}, "notes-template": "{{guestname}}", "notification-mode": "notification-system", "fleecing": {"enabled": "1", "storage": "local-lvm"}},
+    "router": {"id": "router", "type": "vzdump", "comment": "Router, once a week", "schedule": "sat 04:10", "storage": "pbs", "vmid": "400", "enabled": 1, "mode": "snapshot", "exclude-path": ["/var/cache/*", "/tmp/a b"],
+               "performance": {"max-workers": "4"}, "bwlimit": "51200", "script": "/usr/local/bin/hook.sh", "quiet": 1},
+    "monthly-usb": {"id": "monthly-usb", "type": "vzdump", "schedule": "sat *-*-1..7 05:00", "storage": "usb-disk", "all": 1, "exclude": "600", "enabled": 0, "mode": "stop", "notes-template": "{{guestname}}\\nmonthly"},
+}
+STORES = [{"storage": "local-lvm", "type": "lvmthin", "content": "images,rootdir"}, {"storage": "tank", "type": "zfspool", "content": "images,rootdir"},
+          {"storage": "pbs", "type": "pbs", "content": "backup", "server": "backup.example.com", "datastore": "home", "prune-backups": "keep-all=1", "encryption-key": "1"},
+          {"storage": "usb-disk", "type": "dir", "content": "backup", "path": "/mnt/usb", "prune-backups": "keep-last=2"},
+          {"storage": "office", "type": "nfs", "content": "backup,iso", "server": "10.0.0.9", "export": "/volume1/proxmox", "path": "/mnt/pve/office", "disable": 1}]
+RUNS = {}    # upid -> (start, machines, storage, stopped at)
+OLD = [("nightly", 30000, 900, "OK"), ("router", 200000, 700, "job errors")]
+
+
+def job_ids(j):
+    out = {int(x) for x in str(j.get("exclude") or "").split(",") if x}
+    return [v for v in CONF if v not in out] if j.get("all") else [int(x) for x in str(j.get("vmid") or "").split(",") if x]
+
+
+def run_log(up):
+    """A backup that takes 12 seconds for each machine."""
+    t0, ids, store, cut = RUNS[up]
+    l, at = [f"INFO: starting new backup job: vzdump {' '.join(map(str, ids))} --storage {store} --mode snapshot"], (cut or time.time()) - t0 - 2
+    for v in ids:
+        if at < 0:
+            break
+        kind = CONF[v][0]
+        l += [f"INFO: Starting Backup of VM {v} ({kind})", f"INFO: {'VM' if kind == 'qemu' else 'CT'} Name: {CONF[v][1]}", "INFO: backup mode: snapshot"]
+        for i in range(1, min(12, int(at) + 1)):
+            l.append(f"INFO:  {i * 8}% ({i * 1.6:.1f} GiB of 20.0 GiB) in {i}s, read: 1.6 GiB/s, write: 70.2 MiB/s" if kind == "qemu" else f"INFO: processed {i * 1.7:.3f} GiB in {i}s, uploaded {i / 9:.3f} GiB")
+        if at >= 12:
+            l += [f"INFO: Finished Backup of VM {v} (00:00:12)", f"INFO: Backup finished at {time.strftime('%F %T')}"]
+        at -= 12
+    done = not cut and at >= 0
+    return l + (["INFO: Backup job finished successfully", "TASK OK"] if done else ["TASK ERROR: interrupted by signal"] if cut else []), "OK" if done else "interrupted by signal" if cut else None
+
+
+def backup_api(method, path, o):
+    """The parts of Proxmox's API the Backup tab uses; None when the path is for someone else."""
+    path, _, q = path.partition("?")
+    if path == "/cluster/backup":
+        if method == "create":
+            JOBS[o["id"]] = {"type": "vzdump", **{k: v for k, v in o.items()}}
+        return [{**j, "next-run": int(time.time()) // 86400 * 86400 + 86400 + 19800 + 9000 * i} for i, j in enumerate(JOBS.values())]
+    if path.startswith("/cluster/backup/"):
+        i = path.split("/")[3]
+        if path.endswith("/included_volumes"):
+            return {"children": [{"id": v, "name": CONF[v][1], "type": CONF[v][0], "children": []} for v in job_ids(JOBS[i]) if v in CONF]}
+        if method == "delete":
+            del JOBS[i]
+        for k in o.pop("delete", "").split(","):
+            JOBS.get(i, {}).pop(k, None)
+        JOBS.get(i, {}).update(o)
+        return {}
+    if path == "/storage":
+        return STORES
+    if path == "/pools":
+        return []
+    if path == "/nodes":
+        return [{"node": "demo", "status": "online"}]
+    if path == "/nodes/demo/storage" and "content=backup" in q:
+        return [{"storage": s["storage"], "active": 1, "used": 300 * G, "total": 800 * G} for s in STORES if "backup" in s["content"] and not s.get("disable")]
+    if path.startswith("/cluster/jobs/schedule-analyze"):
+        if "bad" in q:
+            raise p.PveError("bad")
+        return [{"timestamp": int(now) // 86400 * 86400 + 86400 * i + 19800} for i in range(1, 6)]
+    if path == "/nodes/demo/tasks" and "vmid=" not in q:
+        live = [{"upid": u, "type": "vzdump", "id": "", "starttime": int(r[0]), "user": "root@pam", **({"endtime": int(time.time()), "status": run_log(u)[1]} if run_log(u)[1] else {})} for u, r in RUNS.items()]
+        if "source=active" in q:
+            return [t for t in live if "endtime" not in t]
+        return live + [{"upid": f"UPID:demo:0000000{n}:00000001:00000001:vzdump::root@pam:", "type": "vzdump", "id": "", "user": "root@pam", "starttime": int(now - s), "endtime": int(now - s + d), "status": st} for n, (_, s, d, st) in enumerate(OLD, 1)]
+    up = p.unquote(path.split("/")[4]) if "/tasks/" in path else None
+    if method == "delete" and up in RUNS:
+        RUNS[up] = (*RUNS[up][:3], time.time())
+        return {}
+    if up in RUNS or up and ":vzdump::" in up:
+        if up in RUNS:
+            l, st = run_log(up)
+        else:
+            j, _, _, st = OLD[int(up.split(":")[2]) - 1]
+            ids = job_ids(JOBS[j]) if j in JOBS else [108]
+            l = [f"INFO: starting new backup job: vzdump {' '.join(map(str, ids))} --storage pbs --mode snapshot"]
+            for v in ids:
+                l += [f"INFO: Starting Backup of VM {v} ({CONF[v][0]})", f"INFO: Finished Backup of VM {v} (00:07:12)" if st == "OK" else f"ERROR: Backup of VM {v} failed - connection to the backup server timed out"]
+        if path.endswith("/status"):
+            return {"status": "stopped" if st else "running", "exitstatus": st, "starttime": int(RUNS[up][0] if up in RUNS else now - OLD[int(up.split(":")[2]) - 1][1]), "user": "root@pam"}
+        at = int(q.split("start=")[1].split("&")[0])
+        return [{"n": i, "t": x} for i, x in enumerate(l, 1)][at:at + 1000]
+    return None
+
+
 def as_root(method, path, **o):
+    if (got := backup_api(method, path, o)) is not None:
+        return got
     if "/config" not in path or method != "set":
         raise p.Refuse("proxmox", detail="demo: " + path)
     v = int(path.split("/")[4])
@@ -77,6 +171,8 @@ def upid(kind, v, n):
 
 
 def pve(method, path, data=None, **k):
+    if (got := backup_api(method, path, {})) is not None:
+        return got
     if path.endswith("/snapshot"):
         return [{"name": "current"}, *SNAPS.get(int(path.split("/")[4]), [])]
     if path.endswith("/storage"):
@@ -125,9 +221,9 @@ p.read_disk = read_disk
 p.feature = lambda g, name: g["id"] != 108
 
 
-def long_task(vmid, what, steps, new=None, folders=None):
+def long_task(vmid, what, steps, new=None, folders=None, **more):
     """Takes 4 seconds and really does the snapshots."""
-    w = p.work["w%d" % len(p.work)] = {"id": "w%d" % len(p.work), "vmid": vmid, "what": what, "new": new, "start": time.time(), "end": None, "error": None}
+    w = p.work["w%d" % len(p.work)] = {"id": "w%d" % len(p.work), "vmid": vmid, "what": what, "new": new, "start": time.time(), "end": None, "error": None, **more}
     print("steps:", steps, flush=True)
 
     def done():
@@ -146,14 +242,26 @@ def long_task(vmid, what, steps, new=None, folders=None):
         if what == "grow" and steps[0][0] == "pvesh":
             cur, key, n = CONF[vmid][3], steps[0][4], int(steps[0][6][1:-1])
             cur[key] = p.re.sub(r"size=(\d+)G", lambda m: f"size={int(m[1]) + n}G", cur[key])
-        w.update(end=time.time(), error="unexpected status" if what == "backup" else None)
+        w.update(end=time.time(), error=None)
+    if what in ("backup", "job"):    # it shows up in Proxmox a moment later, and is followed there
+        o = dict(zip(steps[0][3::2], steps[0][4::2]))
+        ids = [vmid] if vmid else job_ids(JOBS[more["job"]])
+        up = f"UPID:demo:0000F{len(RUNS):03X}:00000001:{int(time.time()):08X}:vzdump:{vmid or ''}:root@pam:"
+
+        def begin():
+            RUNS[up] = (time.time(), ids, o.get("--storage", "pbs"), None)
+            while not (st := run_log(up)[1]):
+                time.sleep(.5)
+            w.update(end=time.time(), error=None if st == "OK" else st)
+        p.threading.Timer(1, begin).start()
+        return {"id": w["id"]}
     p.threading.Timer(4, done).start()
     return {"id": w["id"]}
 
 
 p.long_task = long_task
 p.as_root, p.pve, p.refresh = as_root, pve, fill
-p.privs = lambda user: ((frozenset(p.NEEDED | {x for v in p.EXTRA.values() for x in v[1::2]}),) * 4)
+p.privs = lambda user: ((frozenset(p.NEEDED | {x for v in p.EXTRA.values() for x in v[1::2]}),) * 5)
 
 
 KEY = "ssh-ed25519 " + p.base64.b64encode(b"k" * 51).decode()
@@ -199,6 +307,13 @@ class Demo(p.H):
 
 
 fill()
+p.pbs["backup.example.com"] = {"vmid": 101, "version": "4.2.1", "read": now - 7000, "error": None, "tried": now, "stores": [
+    {"name": "home", "path": "/mnt/cache/home", "comment": "In the cloud", "s3": "cloud", "bucket": "home-backups", "used": 41 * G, "total": 120 * G, "full": None, "error": None,
+     "gc": {"end": now - 50000, "status": "OK", "next": None, "disk": 260 * G, "data": 1900 * G}},
+    {"name": "archive", "path": "/mnt/big/archive", "s3": None, "bucket": None, "used": 700 * G, "total": 800 * G, "full": None, "error": None, "gc": {"end": None, "status": None, "next": None, "disk": None, "data": None}}],
+    "s3": [{"id": "cloud", "endpoint": "s3.example.com", "port": 443}], "remotes": [{"name": "friend", "host": "pbs.friend.example"}],
+    "sync": [{"id": "s1", "store": "home", "remote": "friend", "remote-store": "from-home", "sync-direction": "push", "schedule": "daily", "last-run-endtime": int(now - 40000), "last-run-state": "OK"}],
+    "verify": [{"id": "v1", "store": "home", "schedule": "weekly"}], "prune": [], "failed": [{"worker_type": "garbage_collection", "worker_id": "home", "starttime": int(now - 300000), "status": "failed to reach bucket: No route to host"}]}
 p.inner.update({400: p.vm_inner(VM_BOXES), 101: {"items": [], "custom": False, "error": None}, 108: {"custom": False, "error": None, "items": [
     {"kind": "docker", "name": n, "st": "active", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")] + [
     {"kind": "docker", "name": "updater", "st": "inactive", "on": False, "bad": False, "group": None, "text": "", "health": ""}] + [

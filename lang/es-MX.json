@@ -84,5 +84,6 @@
  "tip.sch.put": "Agregar todo este stack a un horario",
  "sch.putall": "Agregar «{name}» a un horario",
  "sch.taken.ask": "¿Agregar solo los demás?",
- "sch.taken.yes": "Agregar los demás"
+ "sch.taken.yes": "Agregar los demás",
+ "bkp.v.legacy-sendmail": "Correo electrónico desde el host (sendmail)"
 }
