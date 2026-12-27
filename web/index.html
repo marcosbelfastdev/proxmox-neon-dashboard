@@ -516,7 +516,7 @@ function dockers(g,l){
   return`<div class="cpjs">${multi.map(([p,m])=>{const on=m.filter(isLive).length,b=busy.has(g.id+'/~'+p),open=!shutP.has(g.id+'/'+p);
     return`<div class="cpj" role="group" aria-label="${esc(t('compose.label',{name:p}))}"><div class="cpjh"><button class="tog gt" aria-expanded="${open}" data-gt="${esc(p)}" data-id="${g.id}"><i class="chev"></i>${icon('compose')}<i class="dot ${m.some(i=>i.bad)?'bad':on==m.length?'on':on?'part':''}"></i><div class="t"><h5 title="${esc(p)}">${esc(p)}</h5><div class="sub">${esc(b?t('action.wait'):t('compose.count',{on,n:m.length}))}</div></div></button>${ctl(g.id,p,[on<m.length,on>0],b||m.some(i=>busy.has(g.id+'/'+i.name)),'g')}${ymlBtn(g.id,p)}</div>${open?`<div class="items">${m.map(i=>row(i,1)).join('')}</div>`:''}</div>`}).join('')}${rest}</div>`}
 function items(g){
-  const n=g.inner; if(g.type=='qemu')return'';
+  const n=g.inner; if(g.type=='qemu'&&!n?.items.length&&!n?.error)return'';   /* a VM shows its containers, when it has any */
   if(!n)return`<p class="note">${esc(t('svc.reading'))}</p>`;
   const row=i=>itemRow(g.id,i);
   const sec=(k,title,extra)=>{const l=n.items.filter(i=>i.kind==k),open=shown(g.id,k);if(!l.length&&!extra)return'';

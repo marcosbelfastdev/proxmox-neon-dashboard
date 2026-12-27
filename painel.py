@@ -649,6 +649,9 @@ def auto_service(name, load, active, sub):
 def inspect(vmid):
     if vmid >= EXT:
         return inspect_server(vmid)
+    if is_vm(vmid):
+        agent_next.pop(vmid, None)
+        return agent_inside(vmid)
     old = inner.get(vmid, {})
     try:
         ask = asked_units(vmid)
@@ -685,6 +688,11 @@ AGENT_EVERY = 300   # cada pergunta ao agente abre o `qm` (Perl), que gasta ~0,7
 agent_next = {}     # VM -> quando perguntar de novo
 
 
+def vm_inner(items, error=None):
+    """Uma VM mostra só os containers: os serviços dela não são lidos."""
+    return {"items": items, "custom": False, "systemd": False, "error": error}
+
+
 def agent_inside(vmid):
     """Swap e containers de uma VM Linux, numa pergunta só ao agente. Os containers servem para fechar e ligar um por vez."""
     now = time.monotonic()
@@ -693,24 +701,35 @@ def agent_inside(vmid):
     agent_next[vmid] = now + AGENT_EVERY
     cur, _ = read_conf("qemu", vmid)
     if not cur.get("ostype", "").startswith("l2") or not re.match(r"(enabled=)?1\b", cur.get("agent", "")):
-        vm_swap.pop(vmid, None)
-        boxes.pop(vmid, None)
+        for d in (vm_swap, boxes, inner):
+            d.pop(vmid, None)
         return
     try:
-        r = vm_exec(vmid, "sh", "-c", "cat /proc/meminfo; echo DOCKER\n" + DOCKER_PS)
+        r = vm_exec(vmid, "sh", "-c", "cat /proc/meminfo; echo DOCKER\n" + DOCKER_PS + "[ ! -s /var/lib/neon-pace/list ] || echo PACING")
         mem, ps = r.stdout.split("DOCKER\n", 1)
         vm_swap[vmid] = swap_of(mem)
     except Exception:   # há sistemas que proíbem rodar comandos pelo agente, mas deixam ler arquivos
         boxes.pop(vmid, None)
+        old = inner.get(vmid)
+        if old:   # já respondeu antes: fica a última lista, com o aviso
+            inner[vmid] = {**old, "error": {"error": "innertimeout"}}
         agent_swap(vmid)
-        if vmid not in vm_swap:
+        if old or vmid not in vm_swap:
             agent_next[vmid] = now + 60   # a VM pode estar ligando
         return
-    if "DOCKERDOWN" in ps:
+    lines = ps.splitlines()
+    if "DOCKERDOWN" in lines:
         boxes.pop(vmid, None)
+        inner[vmid] = vm_inner([], {"error": "dockerdown"})
         agent_next[vmid] = now + 60
         return
-    boxes[vmid] = [i for i in docker_items(ps.splitlines()) if i["on"]]
+    items = docker_items(lines)
+    if "PACING" in lines:
+        agent_next[vmid] = now + 30   # os containers estão subindo um por vez
+    have = {i["name"] for i in items}
+    mark_missing(vmid, {(k, n) for k, n in in_settings(vmid) if k == "docker" and n not in have})
+    inner[vmid] = vm_inner(items)
+    boxes[vmid] = [i for i in items if i["on"]]
     keep_synced(vmid)
 
 

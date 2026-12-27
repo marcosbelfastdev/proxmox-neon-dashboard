@@ -517,7 +517,7 @@ class Read(Base):
         self.confs[2] = ({"ostype": "l26", "agent": "enabled=1"}, {})
         out = "SwapTotal:  2048 kB\nSwapFree:  1024 kB\nDOCKER\nD|web|running|Up 2 hours|app|x|web|\nD|old|exited|Exited (0) 2 hours ago|app|x|old|\n"
         done = lambda *a, **k: subprocess.CompletedProcess(a, 0, out, "")
-        for n in ("agent_next", "boxes", "vm_swap", "synced"):
+        for n in ("agent_next", "boxes", "vm_swap", "synced", "inner"):
             m = mock.patch.object(p, n, {})
             m.start()
             self.addCleanup(m.stop)
@@ -526,10 +526,17 @@ class Read(Base):
             p.agent_inside(2)
             self.assertEqual((e.call_count, k.call_count), (1, 1))
         self.assertEqual((p.vm_swap[2], [i["name"] for i in p.boxes[2]]), ((1 << 20, 2 << 20), ["web"]))
+        self.assertEqual([(i["name"], i["on"], i["group"]) for i in p.inner[2]["items"]], [("web", True, "app"), ("old", False, "app")])
+        self.assertGreater(p.agent_next[2] - p.time.monotonic(), 290)
+        out += "PACING\n"      # the containers are still coming up one at a time
+        with mock.patch.object(p, "vm_exec", side_effect=done), mock.patch.object(p, "keep_synced"), mock.patch.object(p, "is_vm", lambda v: True):
+            p.inspect(2)        # after an action it doesn't wait for the next turn
+        self.assertLess(p.agent_next[2] - p.time.monotonic(), 31)
         p.agent_next.clear()
         with mock.patch.object(p, "vm_exec", lambda *a, **k: subprocess.CompletedProcess(a, 255, "", "not running")):
             p.agent_inside(2)
         self.assertEqual((p.vm_swap, p.boxes), ({}, {}))
+        self.assertEqual((len(p.inner[2]["items"]), p.inner[2]["error"]), (2, {"error": "innertimeout"}))   # keeps the last list
         self.assertLess(p.agent_next[2] - p.time.monotonic(), 61)      # asks again soon: it may be starting
         self.confs[2] = ({"ostype": "win11", "agent": "1"}, {})
         p.agent_next.clear()

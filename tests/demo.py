@@ -25,6 +25,10 @@ real = p.details
 p.details = lambda k, v, on: {**real(k, v, on), "notes": p.first_notes("#" + p.quote(notes[v]))}
 
 
+VM_BOXES = [{"kind": "docker", "name": f"{g}-{n}", "st": "up", "n": 3, "unit": "hour", "on": True, "bad": False, "group": g, "health": None} for g, n in (("mail", "smtp"), ("mail", "imap"), ("mail", "db"), ("proxy", "web"))] + [
+    {"kind": "docker", "name": "mail-antivirus", "st": "ago", "n": 2, "unit": "day", "on": False, "bad": False, "group": "mail", "health": None}]
+
+
 def fill():
     l = []
     for v, (kind, name, on, conf, new, _) in CONF.items():
@@ -33,7 +37,7 @@ def fill():
         l.append({**p.hardware(kind, v, on), "id": v, "type": kind, "name": name, "status": "running" if on else "stopped", "paused": None, "canResume": False, "canHibernate": kind == "qemu",
                   "lock": None, "cpu": .07 * on, "cpus": int(conf["cores"]), "mem": int(mem * used), "maxmem": mem, "memHost": v == 400, "disk": 20 * G if on and kind == "lxc" else None,
                   "maxdisk": 80 * G, "uptime": 90000 * on, "ip": None, "conf": {**c, "snapshots": len(SNAPS.get(v, []))}, "swap": p.ct_memory(v)[1], "maxswap": (c["ram"]["swap"] or 0) << 20 if kind == "lxc" else None})
-    p.boxes[400] = [{"name": f"box{n}"} for n in range(4)]
+    p.boxes[400] = [i for i in VM_BOXES if i["on"]]
     p.state.update(guests=l, updated=time.time(), node={"name": "demo", "cpu": .1, "cpus": 16, "model": "Demo CPU", "mem": 30 * G, "maxmem": 64 * G, "swap": 0, "maxswap": 8 * G, "disk": 20 * G,
                    "maxdisk": 90 * G, "uptime": 900000, "load": ["0.5", "0.4", "0.3"], "version": "9.3", "kernel": "7.0", "temp": 45, "fan": None})
     p.state["storages"] = [{"name": n, "kind": "x", "used": 300 * G, "total": 800 * G, "ok": True} for n in ("local-lvm", "tank")]
@@ -195,7 +199,7 @@ class Demo(p.H):
 
 
 fill()
-p.inner.update({101: {"items": [], "custom": False, "error": None}, 108: {"custom": False, "error": None, "items": [
+p.inner.update({400: p.vm_inner(VM_BOXES), 101: {"items": [], "custom": False, "error": None}, 108: {"custom": False, "error": None, "items": [
     {"kind": "docker", "name": n, "st": "running", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")] + [
     {"kind": "docker", "name": "updater", "st": "exited", "on": False, "bad": False, "group": None, "text": "", "health": ""}] + [
     {"kind": "service", "name": n, "st": "running", "on": True, "bad": False, "group": None, "text": "", "health": ""} for n in ("ssh", "cron")]}})
