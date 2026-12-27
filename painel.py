@@ -5,7 +5,7 @@ Login pelos realms que o próprio Proxmox informa (PAM, PVE, LDAP, AD, OpenID...
 tem permissão de administrar as VMs. Também lê e comanda servidores Docker de fora, por SSH. Config por variáveis de ambiente (ver README). Só biblioteca padrão.
 """
 import calendar
-import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, ssl, struct, subprocess, sys, termios, threading, time
+import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, socketserver, ssl, struct, subprocess, sys, termios, threading, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -492,13 +492,13 @@ def view():
 
 def forget_missing():
     """Tira dos ajustes o que sumiu há mais de GONE_AFTER."""
-    global stacks, chosen, stopped, consoles
+    global stacks, chosen, stopped, consoles, pace
     now = time.time()
     with lock:
         if state["error"] or not state["updated"]:
             return   # sem uma leitura boa não dá para dizer que uma máquina sumiu
         ids = {g["id"] for g in state["guests"]} | set(servers) | {0}
-        used = {i["vmid"] for s in stacks for i in s["items"]} | {int(k) for k in (*chosen, *stopped)} | set(consoles)
+        used = {i["vmid"] for s in stacks for i in s["items"]} | {int(k) for k in (*chosen, *stopped)} | set(consoles) | {x["vmid"] for x in pace["profiles"]} | set(pace["off"])
         for k in [k for k in list(missing) if not k[1] and (k[0] in ids or k[0] not in used)]:
             missing.pop(k, None)
         for v in used - ids:
@@ -520,6 +520,10 @@ def forget_missing():
         if new != consoles:
             write_private(CONSOLES_FILE, list(new.values()))
             consoles = new
+        new = clean_pace({**pace, "off": [v for v in pace["off"] if (v, None, None) not in old], "profiles": [x for x in pace["profiles"] if (x["vmid"], None, None) not in old]})
+        if new != pace:
+            write_private(PACE_FILE, new)
+            pace = new
         with stopped_lock:
             new = {v: l for v, l in ((v, [n for n in l if not dead(int(v), "service", n)]) for v, l in stopped.items()) if l}
             if new != stopped:
@@ -562,6 +566,8 @@ def inspect(vmid):
     except Exception as e:
         msg = {"error": "innertimeout"} if isinstance(e, subprocess.TimeoutExpired) else {"error": "inner", "detail": str(e)}
         inner[vmid] = {"items": old.get("items", []), "custom": old.get("custom", False), "error": msg}
+        return
+    keep_synced(vmid)
 
 
 def asked_units(vmid):
@@ -713,6 +719,7 @@ def poll_inner():
                 on = [(g["id"], g["type"]) for g in state["guests"] if g["status"] == "running" and not g.get("paused")]
             for v in {v for v in inner if v < EXT} - {i for i, _ in on}:
                 inner.pop(v, None)
+                synced.pop(v, None)
             jobs = [ex.submit(inspect, i) for i, t in on if t == "lxc"]
             if n % 4 == 0:
                 jobs += [ex.submit(f, i) for i, t in on if t == "qemu" for f in (agent_disk, agent_swap)]
@@ -893,6 +900,338 @@ def item_status(i, guests):
     return {**out, **service_item(i["name"], *units_now.get(i["vmid"], {}).get(i["name"], ("", "inactive", "dead")))}
 
 
+# Perfis de pausa: quantos segundos esperar entre um container e o próximo, ao desligar e ao ligar. Um perfil é de uma máquina
+# ou global (vmid 0). Vale o da máquina; sem nenhum dela, o global; sem global, ou com os perfis desligados, tudo vai direto.
+# Tudo o que é automático (stacks, projetos, ligar a máquina) usa o padrão; ao desligar uma máquina, a página pergunta qual usar.
+PACE_FILE = SETTINGS / "ritmos.json"   # {"on", "off": [vmid], "profiles": [{"id","vmid","name","up","down"}], "default": {vmid: id}}
+# Scripts do host (backups) perguntam aqui: /pausa ("101 15 15" = ligar, desligar; "*" = as outras) e /neon-pace. Só o root abre.
+# curl -sf -m 5 --unix-socket /run/painel-pve.sock http://painel/pausa
+PACE_SOCK = E.get("PACE_SOCK", "/run/painel-pve.sock")
+MAX_PACES, MAX_GAP = 200, 600
+
+
+def clean_pace(d, code="pace"):
+    ok = lambda v: type(v) is int and 0 <= v < 2 * 10**9
+    if not (isinstance(d, dict) and type(d.get("on")) is bool and isinstance(d.get("off"), list) and len(d["off"]) <= 1000 and all(map(ok, d["off"]))
+            and isinstance(d.get("profiles"), list) and len(d["profiles"]) <= MAX_PACES and isinstance(d.get("default"), dict)):
+        raise Refuse(code)
+    out, use = [], {}
+    for x in d["profiles"]:
+        if not (isinstance(x, dict) and ok(x.get("vmid")) and isinstance(x.get("name"), str) and 0 < len(x["name"].strip()) <= 40
+                and all(type(x.get(k)) is int and 0 <= x[k] <= MAX_GAP for k in ("up", "down"))
+                and (x.get("id") is None or isinstance(x["id"], str) and re.fullmatch(r"p-[0-9a-f]{8}", x["id"]))):
+            raise Refuse(code)
+        out.append({"id": x.get("id") or "p-" + secrets.token_hex(4), "vmid": x["vmid"], "name": x["name"].strip(), "up": x["up"], "down": x["down"]})
+    if len({x["id"] for x in out}) < len(out):
+        raise Refuse(code)
+    for x in out:   # quem tem perfil tem um padrão: o escolhido ou, sem escolha, o primeiro (que pode ser o único)
+        v = str(x["vmid"])
+        if d["default"].get(v) == x["id"] or v not in use:
+            use[v] = x["id"]
+    return {"on": d["on"], "off": sorted(set(d["off"])), "profiles": out, "default": use}
+
+
+NO_PACE = {"on": True, "off": [], "profiles": [], "default": {}}
+try:
+    pace = clean_pace(json.loads(PACE_FILE.read_text()))
+except FileNotFoundError:
+    pace = NO_PACE
+
+
+def paces(vmid):
+    """Os perfis que valem numa máquina: os dela ou, sem nenhum, os globais."""
+    if not pace["on"] or vmid in pace["off"]:
+        return []
+    return [x for x in pace["profiles"] if x["vmid"] == vmid] or [x for x in pace["profiles"] if x["vmid"] == 0]
+
+
+def usual(vmid):
+    """O perfil padrão de uma máquina, ou None."""
+    return next((x for x in paces(vmid) if pace["default"].get(str(x["vmid"])) == x["id"]), None)
+
+
+def gap_of(vmid, way):
+    return (usual(vmid) or {way: 0})[way]
+
+
+def save_pace(d):
+    global pace
+    new = clean_pace(d)
+    with lock:
+        write_private(PACE_FILE, new)
+        pace = new
+    synced.clear()
+
+    def tell():   # os CTs ligados recebem a pausa nova já; os outros, quando forem lidos
+        for g in list(state["guests"]):
+            if g["type"] == "lxc" and g["status"] == "running":
+                inspect(g["id"])
+    threading.Thread(target=tell, daemon=True).start()
+    return {"ok": True, **new}
+
+
+def gaps():
+    # -1 não é máquina nenhuma: cai no global
+    own = sorted({x["vmid"] for x in pace["profiles"]} | set(pace["off"]) - {0})
+    return "".join(f"{v or '*'} {gap_of(v or -1, 'up')} {gap_of(v or -1, 'down')}\n" for v in [0, *(v for v in own if v)])
+
+
+class PaceHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        text = {"/pausa": gaps, "/neon-pace": lambda: GUEST_PACE}.get(self.path)
+        data = text().encode() if text else b""
+        self.send_response(200 if text else 404)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+class PaceServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def serve_pace():
+    try:
+        os.unlink(PACE_SOCK)
+    except FileNotFoundError:
+        pass
+    old = os.umask(0o177)
+    try:
+        server = PaceServer(PACE_SOCK, PaceHandler)
+    finally:
+        os.umask(old)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+# Dentro do CT. O Docker sobe tudo de uma vez; um container parado com `docker stop` ele deixa parado. Então, quando a máquina
+# desliga, a lista do que rodava é anotada e tudo é parado; quando ela liga, a lista sobe um por vez, primeiro quem os outros
+# precisam (depends_on do Compose). Se a máquina cair sem desligar, não há lista e o Docker sobe tudo junto, como sempre.
+GUEST_PACE = r"""#!/bin/sh
+# Starts the containers of this machine one at a time after a boot. Installed by Proxmox Neon Dashboard.
+# To stop them one at a time before a shutdown: neon-pace stop. To give up and start them again: neon-pace resume
+D=/var/lib/neon-pace
+order() {
+  [ $# -gt 0 ] || return 0
+  docker inspect -f '{{.Id}}|{{.Name}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.depends_on"}}' "$@" 2>/dev/null | awk -F'|' '
+    function depth(i, lvl,   a, n, k, m, d, j) { if (lvl > 20) return 0; n = split(deps[i], a, ","); m = 0
+      for (k = 1; k <= n; k++) { sub(/:.*/, "", a[k]); j = at[proj[i] "|" a[k]]; if (a[k] != "" && j) { d = 1 + depth(j, lvl + 1); if (d > m) m = d } } return m }
+    { id[NR] = $1; name[NR] = $2; proj[NR] = $3; deps[NR] = $5; if ($3 != "") at[$3 "|" $4] = NR }
+    END { for (i = 1; i <= NR; i++) print depth(i, 0) "|" name[i] "|" id[i] }' | sort -t'|' -k1,1n -k2,2 | cut -d'|' -f3
+}
+case "$1" in
+  order) shift; order "$@" ;;
+  keep) mkdir -p $D; touch $D/off; cat > $D/list.new; mv $D/list.new $D/list ;;
+  forget) rm -f /var/lib/neon-pace/list ;;
+  boot)
+    rm -f /var/lib/neon-pace/off /var/lib/neon-pace/stopping
+    [ -s $D/list ] || exit 0
+    i=0; until docker info >/dev/null 2>&1; do i=$((i+1)); [ $i -lt 90 ] || { echo "Docker did not answer"; exit 1; }; sleep 2; done
+    up=$(cat $D/up 2>/dev/null); first=1; bad=
+    for c in $(order $(cat $D/list)); do
+      [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" = true ] && continue
+      [ -n "$first" ] || sleep "${up:-0}"
+      [ ! -e $D/off ] || exit 0
+      first=; docker start "$c" >/dev/null && echo "started $(docker inspect -f '{{.Name}}' "$c")" || bad="$bad $c"
+    done
+    for c in $bad; do sleep "${up:-0}"; [ ! -e $D/off ] || exit 0; docker start "$c" >/dev/null || echo "did not start: $c"; done
+    rm -f /var/lib/neon-pace/list ;;
+  stop)
+    down=$(cat $D/down 2>/dev/null); first=1; touch $D/off $D/stopping
+    { docker ps -q --no-trunc; cat $D/list 2>/dev/null; } | sort -u > $D/list.new; mv $D/list.new $D/list
+    for c in $(order $(cat $D/list) | awk '{ l[NR] = $0 } END { for (i = NR; i; i--) print l[i] }'); do
+      [ -n "$first" ] || sleep "${down:-0}"
+      [ -e $D/stopping ] || exit 0
+      first=; docker stop "$c" >/dev/null && echo "stopped $(docker inspect -f '{{.Name}}' "$c")"
+    done ;;
+  resume) rm -f /var/lib/neon-pace/stopping; systemctl restart --no-block neon-pace.service ;;
+  bye)
+    case "$(systemctl is-system-running)" in stopping) ;; *) exit 0 ;; esac
+    touch $D/off
+    { docker ps -q --no-trunc; cat $D/list 2>/dev/null; } | sort -u > $D/list.new; mv $D/list.new $D/list
+    l=$(docker ps -q); [ -z "$l" ] || docker stop $l >/dev/null ;;
+esac
+exit 0
+"""
+GUEST_UNIT = """[Unit]
+Description=Start the containers one at a time (Proxmox Neon Dashboard)
+After=docker.service
+
+[Service]
+Type=exec
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/local/sbin/neon-pace boot
+ExecStop=/bin/sh /usr/local/sbin/neon-pace bye
+TimeoutStopSec=100
+
+[Install]
+WantedBy=multi-user.target
+"""
+# $1 = segundos ao ligar, ou "-" para tirar; $2 = programa; $3 = unidade; $4 = segundos ao desligar. Com uma lista à espera, não tira: ela ainda vai religar os containers.
+PACE_SETUP = """command -v docker >/dev/null 2>&1 && [ -d /run/systemd/system ] || { echo NO; exit 0; }
+p=/usr/local/sbin/neon-pace u=/etc/systemd/system/neon-pace.service
+if [ "$1" = - ]; then
+  [ -e $u ] || exit 0; [ ! -s /var/lib/neon-pace/list ] || exit 0
+  systemctl disable -q --now neon-pace.service; rm -f /usr/local/sbin/neon-pace /etc/systemd/system/neon-pace.service /var/lib/neon-pace/up /var/lib/neon-pace/down /var/lib/neon-pace/off /var/lib/neon-pace/stopping; systemctl daemon-reload; exit
+fi
+set -e; mkdir -p /var/lib/neon-pace; echo "$1" > /var/lib/neon-pace/up; echo "$4" > /var/lib/neon-pace/down
+printf %s "$2" > $p.new; chmod 755 $p.new; mv $p.new $p
+[ "$(cat $u 2>/dev/null; echo .)" = "$3." ] || { printf %s "$3" > $u; systemctl daemon-reload; }
+systemctl enable -q --now neon-pace.service"""
+synced = {}      # vmid -> a pausa que já está no CT
+
+
+def sync_pace(vmid, x):
+    """Deixa no CT quem liga os containers um por vez, ou tira."""
+    up, down = (str(x["up"]), str(x["down"])) if x else ("-", "")
+    r = pct(vmid, "sh", "-c", PACE_SETUP, "sh", up, GUEST_PACE, GUEST_UNIT, down, timeout=30)
+    if r.returncode or "NO" in r.stdout.split():
+        raise Refuse("pacein", detail=(r.stderr.strip() or "Docker, systemd")[:200])
+
+
+def keep_synced(vmid):
+    x = usual(vmid)
+    want = (x["up"], x["down"]) if x else "-"
+    if vmid in slow or synced.get(vmid) == want or not any(i["kind"] == "docker" for i in inner.get(vmid, {}).get("items", [])):
+        return
+    synced[vmid] = want   # uma falha não se repete a cada leitura
+    try:
+        sync_pace(vmid, x)
+    except Exception as e:
+        print(f"pausa vmid={vmid}: {e!r} {getattr(e, 'out', '')}", file=sys.stderr, flush=True)
+
+
+def ranked(items):
+    """Containers na ordem de ligar: primeiro quem os outros precisam."""
+    by = {(i.get("group"), i.get("svc")): i for i in items if i.get("group")}
+
+    def depth(i, lvl=0):
+        return 0 if lvl > 20 else max((1 + depth(d, lvl + 1) for d in (by.get((i.get("group"), n)) for n in i.get("deps", [])) if d), default=0)
+    return sorted(items, key=lambda i: (depth(i), i["name"]))
+
+
+slow = {}        # vmid -> desligamento devagar em andamento: {"action","done","total","back","cancel"}
+SLOW_FILE = DATA / "desligando.json"   # se o painel reiniciar no meio, ele continua
+
+
+def slow_stop(vmid, action, pid):
+    """Fecha um container por vez, com a pausa do perfil, e só então desliga (ou reinicia) a máquina."""
+    with lock:
+        g = next((g for g in state["guests"] if g["id"] == vmid), None)
+        x = next((x for x in paces(vmid) if x["id"] == pid), None)
+        if not g or g["type"] != "lxc" or action not in ("shutdown", "reboot"):
+            raise Refuse("action")
+        if not x:
+            raise Refuse("pace")
+        if vmid in slow:
+            raise Refuse("working")
+        if g["status"] != "running":
+            raise Refuse("stopped")
+        if g.get("lock"):
+            raise Refuse("locked", lock=g["lock"])
+        job = slow[vmid] = {"action": action, "done": 0, "total": 0, "back": False, "cancel": threading.Event()}
+    try:
+        inspect(vmid)
+        info = inner.get(vmid, {})
+        if info.get("error"):
+            raise Refuse(info["error"]["error"], **{k: v for k, v in info["error"].items() if k != "error"})
+        todo = ranked([i for i in info["items"] if i["kind"] == "docker" and i["on"]])[::-1]
+        job["total"] = len(todo)
+        if todo:
+            # sem isto os containers parados aqui não voltariam quando a máquina ligar
+            sync_pace(vmid, usual(vmid) or x)
+            synced.pop(vmid, None)
+            r = pct(vmid, "sh", "-c", '{ docker ps -q --no-trunc; cat /var/lib/neon-pace/list 2>/dev/null; } | sort -u | sh /usr/local/sbin/neon-pace keep')
+            if r.returncode:
+                raise Refuse("pacein", detail=r.stderr.strip()[:200])
+        note_slow(vmid, {"action": action, "profile": pid, "time": time.time()})
+    except BaseException:
+        slow.pop(vmid, None)
+        raise
+
+    def work():
+        off, end = [], "ok"
+        try:
+            for i in todo:
+                if off and job["cancel"].wait(x["down"]) or job["cancel"].is_set():
+                    break
+                r = pct(vmid, "docker", "stop", i["name"], timeout=300)
+                if r.returncode and not GONE_RE.search(r.stderr):
+                    raise RuntimeError(r.stderr.strip()[:200])
+                off.append(i)
+                job["done"] += 1
+            if not job["cancel"].is_set():
+                guest_action(vmid, action)
+                return
+            end = "cancelado"
+        except Exception as e:
+            end = getattr(e, "out", None) or repr(e)
+            job["error"] = getattr(e, "out", None) or {"error": "item", "detail": str(e)[:200]}
+        finally:
+            if end != "ok":   # cancelado ou não deu: volta o que já tinha parado
+                job.update(back=True, done=0, total=len(off))
+                for n, i in enumerate(off[::-1]):
+                    time.sleep(x["up"] if n else 0)
+                    try:
+                        pct(vmid, "docker", "start", i["name"], timeout=150)
+                    except Exception as e:
+                        print(f"religar vmid={vmid} {i['name']}: {e!r}", file=sys.stderr, flush=True)
+                    job["done"] += 1
+                try:
+                    pct(vmid, "sh", "/usr/local/sbin/neon-pace", "resume")   # o que ainda faltar da lista, o próprio CT liga
+                except Exception as e:
+                    print(f"religar vmid={vmid}: {e!r}", file=sys.stderr, flush=True)
+            note_slow(vmid, None)
+            slow.pop(vmid, None)
+            if job.get("error"):
+                slow_errors[vmid] = {**job["error"], "time": time.time()}
+            print(f"desligar devagar vmid={vmid} acao={action!r} perfil={x['name']!r} parados={len(off)} resultado={end}", flush=True)
+            wake.set()
+            poke.set()
+    slow_errors.pop(vmid, None)
+    threading.Thread(target=work, daemon=True).start()
+
+
+def slow_info(vmid):
+    j, e = slow.get(vmid), slow_errors.get(vmid)
+    return {k: j[k] for k in ("action", "done", "total", "back")} if j else {"error": e} if e and time.time() - e["time"] < 60 else None
+
+
+slow_errors = {}     # vmid -> por que o último desligamento devagar não terminou
+
+
+def note_slow(vmid, d):
+    with work_lock:
+        try:
+            old = json.loads(SLOW_FILE.read_text())
+        except (OSError, ValueError):
+            old = {}
+        old.pop(str(vmid), None)
+        write_private(SLOW_FILE, {**old, **({str(vmid): d} if d else {})})
+
+
+def resume_slow():
+    """O painel reiniciou com uma máquina fechando os containers: continua. Depois de 1 h, só esquece."""
+    try:
+        old = json.loads(SLOW_FILE.read_text())
+    except (OSError, ValueError):
+        return
+    for _ in range(60):
+        if state["updated"]:
+            break
+        time.sleep(1)
+    for v, d in old.items():
+        try:
+            if time.time() - d["time"] > 3600:
+                raise Refuse("timeout")
+            slow_stop(int(v), d["action"], d["profile"])
+        except Exception as e:
+            note_slow(v, None)
+            print(f"desligar devagar vmid={v}: não continuou: {e!r} {getattr(e, 'out', '')}", file=sys.stderr, flush=True)
+
+
 def stack_start(sid_, action):
     """Liga na ordem da lista e desliga na ordem inversa, em segundo plano. Um erro não interrompe os outros."""
     with lock:
@@ -909,11 +1248,14 @@ def stack_start(sid_, action):
             todo.reverse()
 
     def work():
+        way = "up" if action == "start" else "down"
         try:
-            for i in todo:
+            for n, i in enumerate(todo):
                 try:
                     if i["vmid"] not in inner:
                         raise Refuse("notrunning")
+                    if n and gap_of(i["vmid"], way) and item_status(i, {g["id"]: g for g in state["guests"] + server_cards()})["on"] != (action == "start"):
+                        time.sleep(gap_of(i["vmid"], way))   # quem já está como pedido não faz ninguém esperar
                     cmd = ["docker", action, i["name"]] if i["kind"] == "docker" else service_cmd(i["vmid"], action, i["name"])
                     r = run(i["vmid"], *cmd, timeout=150)
                     if r.returncode and not GONE_RE.search(r.stderr):   # apagado agora há pouco: segue para o próximo
@@ -1594,6 +1936,7 @@ def restore_settings(d):
     if not isinstance(access, list) or len(access) > 1000:
         raise Refuse("setfile")
     access = {c["id"]: c for c in map(clean_access, access)}
+    rhythm = clean_pace(d["pace"], "setfile") if d.get("pace") is not None else None
     with lock:
         merged = {**groups, **{x["id"]: x for x in stacks if x["id"] not in groups}}   # na ordem do arquivo
         if len(merged) > MAX_STACKS:
@@ -1619,6 +1962,8 @@ def restore_settings(d):
         if groups:
             write_private(STACKS_FILE, list(merged.values()))
             stacks = list(merged.values())
+    if rhythm:
+        save_pace(rhythm)
     wake.set()
 
 
@@ -2701,35 +3046,54 @@ def save_boot(ids):
 RESTART_FILE, RESTART_UNIT = DATA / "reinicio.json", "painel-pve-reinicio"
 
 
+# Com pausa: em cada CT ligado, um container por vez, com o perfil padrão dele; as máquinas, ao mesmo tempo. Só então o host reinicia.
+SLOW_RESTART = """each() { for v in $(pct list | awk 'NR>1 && $2=="running" {print $1}'); do
+  (pct exec $v -- test -x /usr/local/sbin/neon-pace && timeout 3600 pct exec $v -- sh /usr/local/sbin/neon-pace $1) </dev/null >/dev/null 2>&1 &
+done; wait; }
+if [ "$1" = resume ]; then each resume; exit; fi
+each stop
+pvesh create "$1" --command reboot || { each resume; exit 1; }"""
+
+
 def planned_restart():
     try:
         d = json.loads(RESTART_FILE.read_text())
     except (OSError, ValueError):
         return None
-    if subprocess.run(["systemctl", "is-active", "--quiet", RESTART_UNIT + ".timer"], timeout=10).returncode:
-        RESTART_FILE.unlink(missing_ok=True)
-        return None
-    return d
+    on = lambda kind: subprocess.run(["systemctl", "is-active", "--quiet", RESTART_UNIT + kind], timeout=10).returncode == 0
+    if on(".timer"):
+        return d
+    if d.get("slow") and on(".service"):
+        return {**d, "closing": True}
+    RESTART_FILE.unlink(missing_ok=True)
+    return None
 
 
 def cancel_restart():
+    now = planned_restart()
     RESTART_FILE.unlink(missing_ok=True)
     subprocess.run(["systemctl", "stop", RESTART_UNIT + ".timer"], capture_output=True, timeout=20)
+    if now and now.get("closing"):   # já estava fechando os containers: para e religa o que fechou
+        subprocess.run(["systemctl", "stop", RESTART_UNIT + ".service"], capture_output=True, timeout=30)
+        subprocess.Popen(["sh", "-c", SLOW_RESTART, "sh", "resume"], stdin=subprocess.DEVNULL, start_new_session=True)
 
 
-def restart_host(user, at):
-    """`at` = hora em segundos, ou None para já."""
+def restart_host(user, at, slow=False):
+    """`at` = hora em segundos, ou None para já; `slow` = fecha antes os containers, um por vez."""
     path = f"/nodes/{NODE}/status"
-    if at is None:
+    if type(slow) is not bool:
+        raise Refuse("invalid")
+    if at is None and not slow:
+        cancel_restart()
         return as_root("create", path, command="reboot")
-    if type(at) is not int or not time.time() + 30 <= at <= time.time() + 366 * 86400:
+    if at is not None and (type(at) is not int or not time.time() + 30 <= at <= time.time() + 366 * 86400):
         raise Refuse("when")
     cancel_restart()
-    r = subprocess.run(["systemd-run", "--quiet", "--collect", "--unit=" + RESTART_UNIT, f"--on-calendar=@{at}", "--timer-property=AccuracySec=1s",
-                        "pvesh", "create", path, "--command", "reboot"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    r = subprocess.run(["systemd-run", "--quiet", "--collect", "--unit=" + RESTART_UNIT, *([f"--on-calendar=@{at}", "--timer-property=AccuracySec=1s"] if at else ["--no-block"]),
+                        *(["sh", "-c", SLOW_RESTART.replace("$", "$$"), "sh", path] if slow else ["pvesh", "create", path, "--command", "reboot"])], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
     if r.returncode:
         raise Refuse("proxmox", detail=(r.stderr.strip() or "?")[:300])
-    write_private(RESTART_FILE, {"at": at, "user": user})
+    write_private(RESTART_FILE, {"at": at or round(time.time()), "user": user, "slow": slow})
 
 
 def container_action(vmid, name, action):
@@ -2878,6 +3242,19 @@ def project_action(vmid, name, action):
     todo = [x for x in rows if x not in live] if action == "start" else live
     if not todo:
         raise Refuse("projrunning" if action == "start" else "projstopped")
+    gap = gap_of(vmid, "up" if action == "start" else "down")
+    if gap and action != "restart" and len(todo) > 1:   # um por vez, com a pausa do perfil padrão
+        names = {x[0] for x in todo}
+        l = ranked([i for i in inner[vmid]["items"] if i["kind"] == "docker" and i["name"] in names])
+        try:
+            for n, i in enumerate(l if action == "start" else l[::-1]):
+                time.sleep(gap if n else 0)
+                r = run(vmid, "docker", action, i["name"], timeout=150)
+                if r.returncode and not GONE_RE.search(r.stderr):
+                    raise Refuse("docker", detail=((r.stderr.strip().splitlines() or [str(r.returncode)])[-1])[:300])
+        finally:
+            inspect(vmid)
+        return
     if run(vmid, "docker", "compose", "version").returncode == 0:   # o Compose respeita a ordem de dependência
         cmd = ["docker", "compose", "-p", name, action, *(sorted({x[2] for x in todo}) if action == "restart" else [])]
     else:
@@ -3089,7 +3466,8 @@ class H(BaseHTTPRequestHandler):
                 out["work"] = list(work.values())
             shell = may(logged)["shell"]
             out["guests"] = [{**g, "backups": backup_count(g)} for g in out["guests"]]
-            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell)} for g in out["guests"] + server_cards()]
+            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell), "slow": slow_info(g["id"])} for g in out["guests"] + server_cards()]
+            out["pace"] = pace
             out["node"] = {**out["node"], "console": console_info(0, shell)}
             if out["node"].get("name") and host_cpu["cpu"] is not None:
                 out["node"]["cpu"] = host_cpu["cpu"]
@@ -3109,7 +3487,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/preferencias":
             return self.send(200, read_prefs().get(logged) or {}) if logged else self.send(401, {"error": "session"})
         if path == "/api/ajustes":
-            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values()), "consoles": list(consoles.values())}) if logged else self.send(401, {"error": "session"})
+            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace}) if logged else self.send(401, {"error": "session"})
         if re.fullmatch(r"/api/services/\d{1,10}", path):
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -3202,7 +3580,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "denied"})
         key, user = self.session()
         try:
-            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/preferencias", "/api/boot", "/api/notas") else 4096
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas") else 4096
             d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
             if not isinstance(d, dict):
                 raise ValueError
@@ -3228,6 +3606,13 @@ class H(BaseHTTPRequestHandler):
             try:
                 out = console_action(self.path, d)
                 print(f"acao usuario={user!r} id={d.get('id')} acao={self.path!r} ssh={d.get('user')!r} por={d.get('auth')!r} resultado={out}", flush=True)
+                return self.send(200, out)
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path == "/api/ritmos":
+            try:
+                out = save_pace(d)
+                print(f"acao usuario={user!r} acao='perfis de pausa' resultado={out}", flush=True)
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
@@ -3289,7 +3674,7 @@ class H(BaseHTTPRequestHandler):
                 elif "at" not in d:   # reiniciar já tem de ser pedido com todas as letras: {"at": null}
                     raise Refuse("invalid")
                 else:
-                    restart_host(user, d["at"])
+                    restart_host(user, d["at"], d.get("slow", False))
             except Refuse as e:
                 code, out = 409, e.out
             except subprocess.TimeoutExpired:
@@ -3306,7 +3691,16 @@ class H(BaseHTTPRequestHandler):
         code, out = 200, {"ok": True}
         try:
             if self.path == "/api/guest" and action in POWER["qemu"]:
-                guest_action(vmid, action)
+                if isinstance(d.get("profile"), str):
+                    slow_stop(vmid, action, d["profile"])
+                elif vmid in slow:
+                    raise Refuse("working")
+                else:
+                    guest_action(vmid, action)
+            elif self.path == "/api/guest" and action == "cancel":
+                if vmid not in slow:
+                    raise Refuse("stopped")
+                slow[vmid]["cancel"].set()
             elif self.path == "/api/container" and action in ("start", "stop", "restart") and isinstance(name, str):
                 container_action(vmid, name, action)
             elif self.path == "/api/service" and action in ("start", "stop", "restart") and isinstance(name, str):
@@ -3365,7 +3759,9 @@ class Server(ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
+    serve_pace()
     threading.Thread(target=poll_pve, daemon=True).start()
+    threading.Thread(target=resume_slow, daemon=True).start()
     threading.Thread(target=poll_cpu, daemon=True).start()
     threading.Thread(target=poll_inner, daemon=True).start()
     threading.Thread(target=poll_reserved, daemon=True).start()

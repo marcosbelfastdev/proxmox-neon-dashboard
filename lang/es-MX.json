@@ -77,5 +77,6 @@
  "err.bootlist": "Las máquinas de este host cambiaron. Revisa el orden y vuelve a guardar.",
  "err.bootsome": "Algunas máquinas no se cambiaron: {detail}",
  "err.vanished": "{name} ya no existe y se quitó de la lista.",
- "con.add": "Agregar conexión"
+ "con.add": "Agregar conexión",
+ "pace.add": "Agregar perfil"
 }

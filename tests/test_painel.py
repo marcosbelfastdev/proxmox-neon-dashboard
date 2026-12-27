@@ -7,6 +7,8 @@ os.environ.update(PVE_TOKEN_ID="x", PVE_TOKEN_SECRET="x", HOST="localhost", DATA
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import painel as p
 
+REAL_THREAD = p.threading.Thread
+
 CT = "name=eth0,bridge=vmbr0,firewall=1,gw=10.0.0.1,hwaddr=BC:24:11:00:00:01,ip=10.0.0.5/24,mtu=1400,type=veth"
 VM = "virtio=BC:24:11:00:00:02,bridge=vmbr0,firewall=1,queues=2"
 G = 1 << 30
@@ -624,6 +626,190 @@ class Consoles(Base):
                 Path(d, "passwd").write_text("bin:x:1:1::/bin:/bin/false\n" + line + "\n")
                 r = subprocess.run(["sh", "-c", p.LOGIN.replace("/etc/passwd", d + "/passwd")], input='echo "$SHELL $HOME $USER"; pwd -P', capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
                 self.assertEqual(r.stdout.split("\n")[:2], [f"{shell} {d} root", os.path.realpath(d)], r.stderr)
+
+
+class Pace(Base):
+    """Profiles: how long to wait between one container and the next."""
+    def setUp(self):
+        super().setUp()
+        self.ran, self.fail = [], None
+
+        def pct(v, *cmd, timeout=20):
+            self.ran.append((v, *cmd))
+            return subprocess.CompletedProcess(cmd, 1 if self.fail and self.fail in cmd else 0, "", "boom" if self.fail and self.fail in cmd else "")
+        item = lambda n, svc, deps=(), on=True: {"kind": "docker", "name": n, "on": on, "group": "app", "svc": svc, "deps": list(deps)}
+        items = [item("api", "api", ["db"]), item("db", "db"), item("web", "web", ["api"]), item("old", "old", on=False)]
+        self.slept = []
+        for n, v in {"pct": pct, "inspect": lambda v: p.inner.__setitem__(v, {"items": items, "error": None}), "inner": {}, "pace": p.NO_PACE, "synced": {}, "slow": {}, "slow_errors": {},
+                     "guest_action": lambda v, a: self.ran.append((v, a))}.items():
+            m = mock.patch.object(p, n, v)
+            m.start()
+            self.addCleanup(m.stop)
+        m = mock.patch.object(p.time, "sleep", self.slept.append)
+        m.start()
+        self.addCleanup(m.stop)
+
+    def set(self, *l, on=True, off=(), default=None):
+        with mock.patch.object(p.threading, "Thread"):
+            p.save_pace({"on": on, "off": list(off), "default": default or {}, "profiles": [{"vmid": v, "name": n, "up": u, "down": d} for v, n, u, d in l]})
+        return {x["name"]: x["id"] for x in p.pace["profiles"]}
+
+    def test_own_profile_wins_over_global(self):
+        self.assertIsNone(p.usual(1))
+        self.set((0, "ten", 10, 10), (0, "g15", 15, 15), (1, "own", 5, 7))
+        self.assertEqual([x["name"] for x in p.paces(1)], ["own"])
+        self.assertEqual((p.gap_of(1, "up"), p.gap_of(1, "down"), p.gap_of(3, "up")), (5, 7, 10))
+        self.assertEqual(p.gaps(), "* 10 10\n1 5 7\n")
+
+    def test_default_and_only_one(self):
+        ids = self.set((0, "ten", 10, 10), (0, "g15", 15, 20))
+        p.pace = p.clean_pace({**p.pace, "default": {"0": ids["g15"]}})
+        self.assertEqual(p.gap_of(3, "down"), 20)
+        self.set((0, "one", 3, 4))
+        self.assertEqual(p.usual(3)["name"], "one")
+
+    def test_saved_profiles_load_at_startup(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "ajustes").mkdir()
+            Path(d, "ajustes/ritmos.json").write_text(json.dumps({**p.NO_PACE, "profiles": [{"id": "p-00000001", "vmid": 108, "name": "a", "up": 1, "down": 2}]}))
+            code = f"import runpy; print(runpy.run_path({p.__file__!r})['gap_of'](108, 'down'))"
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**os.environ, "DATA_DIR": d})
+            self.assertEqual(r.stdout.strip(), "2", r.stderr)
+
+    def test_switched_off(self):
+        self.set((0, "ten", 10, 10), off=[1])
+        self.assertEqual((p.paces(1), p.gap_of(3, "up")), ([], 10))
+        self.assertEqual(p.gaps(), "* 10 10\n1 0 0\n")
+        self.set((0, "ten", 10, 10), (1, "own", 5, 5), on=False)
+        self.assertEqual((p.usual(1), p.usual(3)), (None, None))
+        self.assertEqual(p.gaps(), "* 0 0\n1 0 0\n")
+
+    def test_bad_values(self):
+        ok = {"vmid": 0, "name": "a", "up": 1, "down": 1}
+        for x in ({**ok, "name": " "}, {**ok, "up": -1}, {**ok, "up": 601}, {**ok, "down": 1.5}, {**ok, "down": True}, {**ok, "vmid": -1}, {**ok, "id": "../x"}, "x"):
+            self.refused("pace", p.clean_pace, {**p.NO_PACE, "profiles": [x]})
+        self.refused("setfile", p.clean_pace, {"on": 1}, "setfile")
+
+    def slowly(self, *a, cancel=False):
+        with mock.patch.object(p.threading, "Thread") as th:
+            p.slow_stop(*a)
+        if cancel:
+            p.slow[1]["cancel"].set()
+        waits = []
+        real = p.slow[1]["cancel"]
+        p.slow[1]["cancel"] = mock.Mock(wait=lambda s: waits.append(s) or real.is_set(), is_set=real.is_set)
+        th.call_args.kwargs["target"]()
+        return waits
+
+    def test_slow_stop(self):
+        i = self.set((0, "g", 2, 9))["g"]
+        self.assertEqual(self.slowly(1, "shutdown", i), [9, 9])
+        self.assertEqual([x[3] for x in self.ran if x[1:3] == ("docker", "stop")], ["web", "api", "db"])
+        self.assertEqual(self.ran[-1], (1, "shutdown"))
+        self.assertIn("keep", self.ran[1][3])      # the list is saved before anything stops
+        self.assertEqual((p.slow, json.loads(p.SLOW_FILE.read_text())), ({}, {}))
+
+    def test_slow_stop_failure_brings_everything_back(self):
+        i, self.fail = self.set((0, "g", 2, 9))["g"], "db"
+        self.slowly(1, "shutdown", i)
+        self.assertEqual([x[3] for x in self.ran if x[1:3] == ("docker", "start")], ["api", "web"])
+        self.assertEqual(self.slept, [0, 2])
+        self.assertNotIn((1, "shutdown"), self.ran)
+        self.assertIn("error", p.slow_info(1))
+
+    def test_slow_stop_cancelled(self):
+        self.slowly(1, "reboot", self.set((0, "g", 2, 9))["g"], cancel=True)
+        self.assertNotIn((1, "reboot"), self.ran)
+        self.assertEqual(p.slow, {})
+
+    def test_slow_stop_refused(self):
+        ids = self.set((0, "g", 2, 9), (1, "own", 1, 1))
+        for code, *a in (("pace", 1, "shutdown", ids["g"]), ("action", 2, "shutdown", ids["g"]), ("stopped", 3, "shutdown", ids["g"]), ("action", 1, "stop", ids["own"])):
+            self.refused(code, p.slow_stop, *a)
+        self.fail = "sh"
+        self.refused("pacein", p.slow_stop, 1, "shutdown", ids["own"])
+        self.assertEqual((p.slow, [x for x in self.ran if "stop" in x]), ({}, []))
+
+    def test_guest_script(self):
+        """The real script with a fake Docker: order, boot, and nothing lost when a container doesn't start."""
+        with tempfile.TemporaryDirectory() as d:
+            D = Path(d)
+            (D / "docker").write_text("""#!/bin/sh
+cd %s; case $1 in info) ;; ps) cat run;; stop) shift; for c; do echo "stop $c" >> log; grep -vx "$c" run > r2; mv r2 run; done;; start) echo "start $2" >> log; [ "$2" != "$(cat broken)" ] && echo $2 >> run;;
+inspect) f=$3; shift 3; case "$f" in *Running*) grep -qx "$1" run && echo true || echo false;; '{{.Name}}') echo /$1;; *) for c; do grep "^$c|" all; done;; esac;; esac
+""" % d)
+            (D / "systemctl").write_text("#!/bin/sh\necho stopping\n")
+            (D / "sleep").write_text(f"#!/bin/sh\necho sleep $1 >> {d}/log\n")
+            for x in ("docker", "systemctl", "sleep"):
+                (D / x).chmod(0o755)
+            (D / "all").write_text("w|/web|app|web|api:service_started:false\na|/api|app|api|db:service_healthy:true,cache:x:y\nd|/db|app|db|\nz|/alone|||\n")
+            (D / "run").write_text("w\na\nd\nz\n")
+            (D / "broken").write_text("")
+            (D / "neon-pace").write_text(p.GUEST_PACE.replace("/var/lib/neon-pace", d + "/st"))
+            (D / "st").mkdir()
+            (D / "st/up").write_text("15\n")
+            (D / "st/down").write_text("8\n")
+
+            def go(*a):
+                (D / "log").write_text("")
+                r = subprocess.run(["sh", d + "/neon-pace", *a], capture_output=True, text=True, env={"PATH": d + ":/usr/bin:/bin"})
+                return r.stdout.split(), (D / "log").read_text().splitlines()
+            self.assertEqual(go("order", "w", "a", "gone", "d", "z")[0], ["z", "d", "a", "w"])
+            self.assertEqual(go("boot")[1], [])           # nothing was noted: nothing to do
+            self.assertEqual(sorted(go("bye")[1]), ["stop a", "stop d", "stop w", "stop z"])
+            self.assertEqual(go("boot")[1], ["start z", "sleep 15", "start d", "sleep 15", "start a", "sleep 15", "start w"])
+            self.assertFalse((D / "st/list").exists())
+            self.assertEqual(go("stop")[1], ["stop w", "sleep 8", "stop a", "sleep 8", "stop d", "sleep 8", "stop z"])
+            go("bye")                                     # the shutdown after it keeps the list
+            (D / "broken").write_text("d")
+            self.assertEqual(go("boot")[1][-2:], ["sleep 15", "start d"])
+            self.assertEqual(sorted((D / "run").read_text().split()), ["a", "w", "z"])
+            (D / "st/list").write_text("d\n")            # a boot was still under way: "stop" keeps what was pending
+            (D / "broken").write_text("")
+            go("stop")
+            self.assertEqual(sorted((D / "st/list").read_text().split()), ["a", "d", "w", "z"])
+            self.assertTrue((D / "st/stopping").exists())
+
+    def test_scripts_can_ask(self):
+        import socket
+        self.set((0, "ten", 10, 12), (1, "own", 5, 7))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(p, "PACE_SOCK", d + "/s"):
+            with mock.patch.object(p.threading, "Thread", REAL_THREAD):
+                p.serve_pace()
+            self.assertEqual(os.stat(d + "/s").st_mode & 0o777, 0o600)
+            for path, want in (("/pausa", b"* 10 12\n1 5 7\n"), ("/neon-pace", p.GUEST_PACE.encode()), ("/x", b"")):
+                with socket.socket(socket.AF_UNIX) as c:
+                    c.connect(d + "/s")
+                    c.sendall(f"GET {path} HTTP/1.0\r\n\r\n".encode())
+                    got = b""
+                    while b := c.recv(65536):
+                        got += b
+                self.assertEqual(got.partition(b"\r\n\r\n")[2], want)
+
+    def test_host_restart(self):
+        ran, on = [], set()
+
+        def run(cmd, **k):
+            ran.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0 if cmd[1] != "is-active" or cmd[-1].rsplit(".")[-1] in on else 3, "", "")
+        with mock.patch.object(p.subprocess, "run", run), mock.patch.object(p.subprocess, "Popen", lambda c, **k: ran.append(c)), mock.patch.object(p, "as_root", lambda *a, **k: ran.append("direct")):
+            p.restart_host("ana", None)
+            self.assertEqual(ran[-1], "direct")
+            p.restart_host("ana", None, True)
+            self.assertIn("--no-block", ran[-1])
+            self.assertNotIn("$", ran[-1][-3].replace("$$", ""))     # systemd-run would expand a single one
+            on.add("service")
+            self.assertTrue(p.planned_restart()["closing"])
+            p.cancel_restart()
+            self.assertEqual(ran[-1][-1], "resume")
+            on.clear()
+            at = int(p.time.time()) + 600
+            p.restart_host("ana", at, True)
+            self.assertIn(f"--on-calendar=@{at}", ran[-1])
+            on.add("timer")
+            self.assertNotIn("closing", p.planned_restart())
+            self.refused("invalid", p.restart_host, "ana", at, "yes")
+            self.refused("when", p.restart_host, "ana", 5, True)
 
 
 if __name__ == "__main__":

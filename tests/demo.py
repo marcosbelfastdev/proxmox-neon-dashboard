@@ -140,6 +140,26 @@ p.shell_cmd = lambda i: ["sh", "-c", f"echo root@demo-{i}; exec sh"]
 p.console_cmd = lambda s, auth: ["sh", "-c", f"echo {s['user']}@{s['host']}; exec sh"]
 
 
+def fake_pct(v, *cmd, timeout=20):
+    """Stopping takes a second and shows on the card; the machine goes off at the end."""
+    if cmd[:2] in (("docker", "stop"), ("docker", "start")):
+        time.sleep(1)
+        for i in p.inner[v]["items"]:
+            if i["name"] == cmd[2]:
+                on = cmd[1] == "start"
+                i.update(on=on, st="up" if on else "exited")
+    return p.subprocess.CompletedProcess(cmd, 0, "", "")
+
+
+def fake_power(v, action):
+    kind, name, _, *rest = CONF[v]
+    CONF[v] = (kind, name, action != "shutdown", *rest)
+    fill()
+
+
+p.pct, p.guest_action, p.inspect = fake_pct, fake_power, lambda v: None
+
+
 class Demo(p.H):
     allowed = lambda self: True
     session = lambda self: ("x", "demo@pve")

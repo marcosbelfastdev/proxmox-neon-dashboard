@@ -93,7 +93,7 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .bar2 h2{margin:0;flex:1 1 auto}
 .snt{flex:1;min-width:0}.sn{font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #vset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;align-items:start}#vset .card{padding:20px 22px}#vset h3{font-size:17px;margin:0 0 8px}#vset .note{margin:0 0 12px}#vset .f{display:block;margin-top:14px}#vset .f span{display:block;margin-bottom:6px}
-#ord select{width:100%;min-height:42px;font-size:14px}#ord .ck{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px;font-size:14px;cursor:pointer}#ord input{width:20px;height:20px;accent-color:var(--cyan)}
+:is(#ord,#pset) select{width:100%;min-height:42px;font-size:14px}:is(#ord,#pset) .ck{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px;font-size:14px;cursor:pointer}:is(#ord,#pset) input{width:20px;height:20px;accent-color:var(--cyan)}
 #set .acts{display:flex;gap:10px;margin-top:16px}#set .acts .b{min-height:40px}
 .gh{grid-column:1/-1;margin:10px 0 -4px;font:var(--tw) 15px var(--tf);color:var(--ink)}
 .gh small{margin-left:9px;font:13px var(--bf);color:var(--dim)}
@@ -115,8 +115,8 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .lbl .hwb,.meta .hwb{all:unset;box-sizing:border-box;display:inline-grid;place-items:center;width:30px;height:30px;margin:-8px -4px -8px 1px;vertical-align:middle;border-radius:var(--rb);cursor:pointer;color:var(--dim)}.hwb:hover{color:var(--ink)}.hwb svg{display:inline-block!important;margin:0!important;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.g .lbl:has(.hwb) b{display:inline}
 p.nx{margin:14px 0 4px;padding:8px 11px;border:1px dashed var(--bline);border-radius:var(--rb);background:var(--sunk);overflow-wrap:anywhere}.nx b{color:var(--ink)}
 #sched{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 16px;padding:9px 14px;border:1px solid var(--bline);border-radius:var(--rb);background:var(--sunk)}#sched span{flex:1 1 240px}
-:is(#hwd,#rbd) .f{display:block;font-size:12.5px;margin-bottom:12px}:is(#hwd,#rbd) :is(input[type=number],input[type=datetime-local],select){display:block;width:100%;min-height:42px;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}:is(#hwd,#rbd) .acts{flex-wrap:wrap}#hwu{margin-right:auto}
-#hwd[open],#rbd[open]{width:min(520px,calc(100vw - 28px));max-width:none}#hwt{font-size:15px;color:var(--ink);margin:2px 0 8px}#rbd fieldset{border:0;margin:0 0 6px;padding:0}#rbd legend{padding:0;font-size:12.5px;color:var(--dim)}#rbd .ck{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}#rbd .ck input{width:18px;height:18px;margin:0;accent-color:var(--cyan)}#rbw{margin:0 0 12px;padding-left:15px}#rbw p{margin:0 0 6px}
+:is(#hwd,#rbd,#pcd) .f{display:block;font-size:12.5px;margin-bottom:12px}:is(#hwd,#rbd,#pcd) :is(input[type=number],input[type=text],input[type=datetime-local],select){display:block;width:100%;min-height:42px;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}:is(#hwd,#rbd,#pcd) .acts{flex-wrap:wrap}#hwu{margin-right:auto}
+#hwd[open],#rbd[open],#pcd[open]{width:min(520px,calc(100vw - 28px));max-width:none}#hwt{font-size:15px;color:var(--ink);margin:2px 0 8px}#rbd fieldset{border:0;margin:0 0 6px;padding:0}#rbd legend{padding:0;font-size:12.5px;color:var(--dim)}#rbd .ck{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}#rbd .ck input{width:18px;height:18px;margin:0;accent-color:var(--cyan)}#rbw{margin:0 0 12px;padding-left:15px}#rbw p{margin:0 0 6px}
 /* what each machine has, line by line, with the pencil that changes it */
 .cfg{margin:12px 0 0;border-top:1px solid var(--rule)}.cfg>div{display:flex;align-items:center;gap:10px;min-height:38px;padding:3px 0;border-bottom:1px solid var(--rule)}.cfg dt{flex:0 0 76px;color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}.cfg dd{flex:1;min-width:0;margin:0;font-size:13px;overflow-wrap:anywhere}.cfg dd span{color:var(--dim)}.cfg .nt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cfg .hwb{all:unset;box-sizing:border-box;flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:var(--rb);cursor:pointer;color:var(--dim)}.cfg .hwb:hover{color:var(--ink)}
@@ -137,7 +137,7 @@ table.dk{width:100%;border-collapse:collapse;margin:2px 0 12px;font-size:12.5px;
 #lg{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:8px 10px;border:1px solid var(--rule);border-radius:var(--rb);background:var(--sunk);font:400 12.5px/1.5 JB,monospace;white-space:pre-wrap;overflow-wrap:anywhere}#lg time{color:var(--dim);margin-right:10px}#lg p{margin:0;color:var(--dim)}#lg:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 #ct{flex:1;min-height:0;overflow:hidden;padding:8px 4px 8px 10px;border:1px solid var(--rule);border-radius:var(--rb);background:var(--sunk)}#ct:focus-within{border-color:var(--ring)}#ct .xterm{height:100%}
 #ck{display:none;gap:6px;margin-top:8px}@media(pointer:coarse){#ck{display:flex}#ck button{flex:1;padding:0 4px;min-height:44px}}
-.pwr button.unset svg{opacity:.45}.pwr button.unset:hover svg{opacity:1}.hh{display:flex;align-items:center;gap:8px;margin:-4px 0 10px}.hh h3{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cl{margin-top:8px}#cck{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}#cck[hidden]{display:none}#cck input{width:20px;height:20px;margin:0;accent-color:var(--cyan)}#cwl.off{opacity:.5}#cwl button.b{display:grid;place-items:center;width:40px;min-height:40px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}#cwl button.b:hover{color:var(--ink)}#cwl svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}#cwl{margin:10px 0}:is(#cl,#cwl) .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}:is(#cl,#cwl) .it .t{flex:1;min-width:0;overflow-wrap:anywhere}#cl .ic{flex:none;width:18px;height:18px;color:var(--dim)}#cform .f{display:block;font-size:12.5px;margin-bottom:12px}#cform>.note{margin:0 0 12px}#con .acts{margin-top:10px}
+.pwr button.unset svg{opacity:.45}.pwr button.unset:hover svg{opacity:1}.hh{display:flex;align-items:center;gap:8px;margin:-4px 0 10px}.hh h3{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cl{margin-top:8px}#pl h4{margin:16px 0 4px;font-size:13px;color:var(--dim);font-weight:600}#pl.off{opacity:.5}#pl .it input{flex:none;margin:0}#pset .acts{margin-top:16px}#dopt{border:0;margin:14px 0 0;padding:0}#dopt label{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}#dopt input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--cyan)}#dopt b{font-weight:600}#dopt small{display:block;color:var(--dim);font-size:12.5px}#cck{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}#cck[hidden]{display:none}#cck input{width:20px;height:20px;margin:0;accent-color:var(--cyan)}#cwl.off{opacity:.5}:is(#cwl,#pl) button.b{display:grid;place-items:center;width:40px;min-height:40px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}#cwl button.b:hover{color:var(--ink)}:is(#cwl,#pl) svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}#cwl{margin:10px 0}:is(#cl,#cwl) .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}:is(#cl,#cwl) .it .t{flex:1;min-width:0;overflow-wrap:anywhere}#cl .ic{flex:none;width:18px;height:18px;color:var(--dim)}#cform .f{display:block;font-size:12.5px;margin-bottom:12px}#cform>.note{margin:0 0 12px}#con .acts{margin-top:10px}
 #lg.y{white-space:pre;overflow-wrap:normal;tab-size:2;padding-left:0}.y .f{position:sticky;left:0;width:fit-content;padding:0 10px 6px;color:var(--ydim);white-space:normal;overflow-wrap:anywhere}.yf{counter-reset:l;width:max-content;min-width:100%}.yf+.yf{margin-top:16px}.y p{padding:0 10px}
 .y .l{counter-increment:l}.y .l::before{content:counter(l);display:inline-block;width:3.2em;margin-right:12px;padding-right:8px;text-align:right;color:var(--ydim);opacity:.65;border-right:1px solid var(--rule);user-select:none;-webkit-user-select:none}
 .yk{color:var(--ykey)}.ys{color:var(--ystr)}.yn{color:var(--ynum)}.yv{color:var(--yvar)}.yc{color:var(--ydim);font-style:italic}.yp{color:var(--ydim)}
@@ -246,12 +246,16 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
       <label class="f"><span data-t="order.stacks"></span><select id="ost"><option value="manual" data-t="order.s.manual"></option><option value="name" data-t="order.s.name"></option></select></label>
       <label class="ck"><input type="checkbox" id="or"><span data-t="order.running"></span></label></div>
     <div class="card" id="cset"><h3 data-t="con.access"></h3><p class="note" data-t="con.access.text"></p><div id="cl"></div></div>
+    <div class="card" id="pset"><h3 data-t="pace.title"></h3><p class="note" data-t="pace.text"></p>
+      <label class="ck"><input type="checkbox" id="pon"><span data-t="pace.on"></span></label><div id="pl"></div>
+      <label class="f" id="poffl"><span data-t="pace.off"></span><select id="poff"></select></label>
+      <div class="acts"><button class="b" id="padd" data-t="pace.add"></button></div></div>
     <div class="card" id="set"><h3 data-t="set.backup"></h3><p class="note" data-t="set.text"></p>
-      <ul><li data-t="set.i.themes"></li><li data-t="set.i.stacks"></li><li data-t="set.i.servers"></li><li data-t="set.i.consoles"></li><li data-t="set.i.services"></li><li data-t="set.i.cards"></li><li data-t="set.i.prefs"></li></ul>
+      <ul><li data-t="set.i.themes"></li><li data-t="set.i.stacks"></li><li data-t="set.i.servers"></li><li data-t="set.i.consoles"></li><li data-t="set.i.pace"></li><li data-t="set.i.services"></li><li data-t="set.i.cards"></li><li data-t="set.i.prefs"></li></ul>
       <div class="acts"><button class="b" id="tdown" data-t="set.download"></button><button class="b" id="tup" data-t="set.restore"></button><input type="file" id="tfile" accept=".json,application/json" hidden></div></div>
   </section>
 </main>
-<dialog class="card" id="dlg"><h3 id="dt"></h3><p id="dp"></p><p class="w" id="dw"></p>
+<dialog class="card" id="dlg"><h3 id="dt"></h3><p id="dp"></p><fieldset id="dopt" hidden></fieldset><p class="w" id="dw"></p>
   <div class="acts"><button class="b" id="dn" data-t="action.cancel"></button><button class="b danger" id="dy"></button></div></dialog>
 <dialog class="card" id="hwd" aria-labelledby="hwh"><h3 id="hwh"></h3>
   <form id="hwf"><div class="half"><label class="f" id="hwsl"><span data-t="hw.sockets"></span><input type="number" id="hws" min="1" step="1" required inputmode="numeric"></label>
@@ -270,6 +274,8 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <label class="ck"><input type="radio" name="rb" value="now"><span data-t="node.now"></span></label><label class="ck"><input type="radio" name="rb" value="in"><span data-t="node.in"></span></label><label class="ck"><input type="radio" name="rb" value="at"><span data-t="node.at"></span></label></fieldset>
     <div class="half" id="rbi"><label class="f"><span data-t="node.amount"></span><input type="number" id="rbn" min="1" max="999" step="1" inputmode="numeric"></label><label class="f"><span data-t="node.unit"></span><select id="rbu"><option value="60" data-t="node.min"></option><option value="3600" data-t="node.hours"></option></select></label></div>
     <label class="f" id="rba"><span data-t="node.date"></span><input type="datetime-local" id="rbt"></label>
+    <fieldset id="rbp"><legend data-t="node.how"></legend>
+    <label class="ck"><input type="radio" name="rp" value="slow"><span id="rbps"></span></label><label class="ck"><input type="radio" name="rp" value="direct"><span data-t="node.direct"></span></label></fieldset>
     <p class="note" id="rbs" role="status"></p><p class="note err" id="rbe" role="alert"></p></form>
   <div class="acts"><button class="b" id="rbx" data-t="action.cancel"></button><button class="b danger" form="rbf" id="rby"></button></div></dialog>
 <dialog class="card" id="themes"><h3 data-t="theme.title"></h3>
@@ -292,6 +298,13 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 <dialog class="card" id="con" closedby="none" aria-labelledby="cnt"><div class="lgh"><div class="t"><h3 id="cnt"></h3><div class="sub" id="cns" role="status"></div></div>
   <button class="b" id="cnr"></button><button class="b" id="cne"></button><button class="b" id="cny"></button><button class="b" id="cnx"></button><button class="b" id="cnc"></button></div>
   <div id="ct"></div><div id="ck"><button class="b" data-k="esc">Esc</button><button class="b" data-k="tab">Tab</button><button class="b" data-k="c">Ctrl C</button><button class="b" data-k="A" aria-label="↑">↑</button><button class="b" data-k="B" aria-label="↓">↓</button><button class="b" data-k="D" aria-label="←">←</button><button class="b" data-k="C" aria-label="→">→</button></div></dialog>
+<dialog class="card" id="pcd" aria-labelledby="pch"><h3 id="pch"></h3>
+  <form id="pcf"><label class="f"><span data-t="pace.where"></span><select id="pcw"></select></label>
+    <label class="f"><span data-t="theme.name"></span><input type="text" id="pcn" maxlength="40" required autocomplete="off"></label>
+    <div class="half"><label class="f"><span data-t="pace.down"></span><input type="number" id="pcd1" min="0" max="600" step="1" required inputmode="numeric"></label>
+    <label class="f"><span data-t="pace.up"></span><input type="number" id="pcu" min="0" max="600" step="1" required inputmode="numeric"></label></div>
+    <p class="note" data-t="pace.how"></p><p class="note err" id="pce" role="alert"></p></form>
+  <div class="acts"><button class="b" id="pcx" data-t="action.cancel"></button><button class="b" form="pcf" data-t="theme.save"></button></div></dialog>
 <dialog class="card" id="cax"><h3 id="cat"></h3>
   <div id="cways"><label class="ck" id="cck"><input type="checkbox" id="cssh"><span data-t="con.ssh"></span></label><p class="note" id="chow"></p><div id="cwl"></div><button class="b" id="cadd" data-t="con.add"></button>
     <div class="acts"><button class="b" id="cdone" data-t="theme.close"></button><button class="b" id="cgo" data-t="con.go"></button></div></div>
@@ -431,7 +444,14 @@ const ptip=(g,a)=>a=='resume'&&g.status!='running'?t('tip.wake'):['start','resum
 /* the Proxmox host itself has id 0 */
 const machine=id=>+id?S.guests.find(g=>g.id==id):{id:0,name:S.node.name,type:'host',status:'running',ip:'127.0.0.1',console:S.node.console};
 const conBtn=g=>{const on=g.console?.ready,x=t(on?'con.open':'con.first');return g.status=='running'&&!g.paused&&(on||g.type!='docker')?`<button class="b${on?'':' unset'}" data-con="${g.id}" data-tip="${esc(x)}" aria-haspopup="dialog" aria-label="${esc(x+' '+g.name)}">${ic('console')}</button>`:''};
+/* closing one container at a time, before the machine itself goes off */
+const slowText=x=>t(x.back?'pace.back':'pace.closing',{n:nf(Math.min(x.done+1,x.total),0),total:nf(x.total,0)});
+const paces=id=>{const p=S.pace;if(!p?.on||p.off.includes(id))return[];const own=p.profiles.filter(x=>x.vmid==id),l=own.length?own:p.profiles.filter(x=>!x.vmid);return l.toSorted((a,b)=>(p.default[b.vmid]==b.id)-(p.default[a.vmid]==a.id))};
+const span=s=>s<90?t('pace.sec',{n:nf(s,0)}):t('pace.min',{n:nf(Math.round(s/60),0)});
+function paceOpts(g){const n=(g.inner?.items||[]).filter(i=>i.kind=='docker'&&i.on).length,l=g.type=='lxc'&&n>1?paces(g.id):[];
+  return l.length?[...l.map(x=>[x.id,x.name,t('pace.opt',{gap:span(x.down),n:nf(n,0),time:span(x.down*(n-1))})]),['-',t('pace.direct'),t('pace.direct.text')]]:null}
 function power(g){
+  if(g.slow&&!g.slow.error)return`<span class="sub wait">${esc(slowText(g.slow))}</span>`+conBtn(g)+(g.slow.back?'':`<button class="b" data-p="cancel" data-id="${g.id}" data-tip="${esc(t('pace.cancel'))}" aria-label="${esc(t('pace.cancel')+' '+g.name)}">${ic('close')}</button>`);
   const d=doing.get(g.id),lk=g.lock&&g.lock!='suspended';
   /* a VM may ignore a shutdown request, so forcing it stays available while waiting */
   const l=d?g.type=='qemu'&&['shutdown','reboot'].includes(d)&&g.status=='running'?['stop']:[]:powers(g);
@@ -584,16 +604,16 @@ async function openCopy(g,b){const name=where(g.id,g.name),title=t(b?'cf.cp.rest
 const until=s=>{const m=Math.max(1,Math.round((s-Date.now()/1000)/60)),[n,u]=m<60?[m,'minute']:m<2880?[Math.round(m/60),'hour']:[Math.round(m/1440),'day'];return new Intl.RelativeTimeFormat(I.lang).format(n,u)};
 const moment=s=>new Date(s*1000).toLocaleString(I.lang,{weekday:'long',day:'numeric',month:'long',hour:new Intl.DateTimeFormat(I.lang,{hour:'numeric'}).resolvedOptions().hour12?'numeric':'2-digit',minute:'2-digit'});
 const localISO=s=>new Date(s*1000-new Date(s*1000).getTimezoneOffset()*6e4).toISOString().slice(0,16);
-function sched(){const r=S.restart;$('#sched').hidden=!r;if(r){const x=t('node.scheduled',{time:moment(r.at),in:until(r.at),user:r.user}),e=$('#sched span');if(e.textContent!=x)e.textContent=x;$('#scx').hidden=!S.can?.restart}}
+function sched(){const r=S.restart;$('#sched').hidden=!r;if(r){const x=r.closing?t('node.closing'):t('node.scheduled',{time:moment(r.at),in:until(r.at),user:r.user}),e=$('#sched span');if(e.textContent!=x)e.textContent=x;$('#scx').hidden=!S.can?.restart}}
 function openRestart(){hideTip();const on=S.guests.filter(g=>g.type!='docker'&&g.status=='running'),say=(k,l)=>l.length?`<p>${esc(t(k,{names:names(l.map(g=>g.name)),n:nf(l.length)}))}</p>`:'';
   $('#rbh').textContent=t('node.title',{name:S.node.name});$('#rbw').innerHTML=say('node.stops',on)+say('node.manual',on.filter(g=>!g.boot?.onboot))+say('node.paused',on.filter(g=>g.paused))+say('node.busy',S.guests.filter(g=>g.lock&&g.lock!='suspended'));$('#rbw').hidden=!$('#rbw').innerHTML;
-  $('#rbf').reset();$('#rbf').rb.value='now';$('#rbn').value=30;const n=Date.now()/1000,d=new Date;d.setDate(d.getDate()+(d.getHours()>=4?1:0));d.setHours(4,30,0,0);$('#rbt').min=localISO(n+60);$('#rbt').value=localISO(d/1000);$('#rbe').textContent='';rbShow();$('#rbd').showModal();$('#rbx').focus()}
+  $('#rbf').reset();$('#rbf').rb.value='now';const pw=on.map(g=>[paces(g.id)[0],(g.inner?.items||[]).filter(i=>i.kind=='docker'&&i.on).length]).filter(([p,n])=>p&&n>1);$('#rbp').hidden=!pw.length;$('#rbf').rp.value=pw.length?'slow':'direct';$('#rbps').textContent=t('node.slow',{time:span(Math.max(0,...pw.map(([p,n])=>p.down*(n-1))))});$('#rbn').value=30;const n=Date.now()/1000,d=new Date;d.setDate(d.getDate()+(d.getHours()>=4?1:0));d.setHours(4,30,0,0);$('#rbt').min=localISO(n+60);$('#rbt').value=localISO(d/1000);$('#rbe').textContent='';rbShow();$('#rbd').showModal();$('#rbx').focus()}
 const rbAt=()=>{const k=$('#rbf').rb.value;return k=='now'?null:k=='in'?Math.round(Date.now()/1000+$('#rbn').value*$('#rbu').value):Math.round(new Date($('#rbt').value)/1000)};
 function rbShow(){const k=$('#rbf').rb.value,at=rbAt(),ok=k=='now'||at>Date.now()/1000+30;$('#rbi').hidden=k!='in';$('#rba').hidden=k!='at';$('#rby').textContent=t(k=='now'?'node.do':'node.schedule');$('#rby').disabled=!ok;
   $('#rbs').textContent=[k!='now'&&ok?t('node.will',{time:moment(at),in:until(at)}):k!='now'?t('err.when'):'',S.restart&&k!='now'?t('node.replace',{time:moment(S.restart.at)}):''].filter(Boolean).join(' ')}
 $('#rbf').oninput=rbShow;$('#rbx').onclick=()=>$('#rbd').close();
 $('#rbf').onsubmit=async e=>{e.preventDefault();const at=rbAt(),b=$('#rby');b.disabled=true;$('#rbe').textContent='';
-  try{await post('api/host/reiniciar',{at});$('#rbd').close();toast(at?t('node.set',{time:moment(at)}):t('node.going'));if(at)await load()}catch(x){$('#rbe').textContent=x.message}finally{b.disabled=false}};
+  try{await post('api/host/reiniciar',{at,slow:$('#rbf').rp.value=='slow'});$('#rbd').close();toast(at?t('node.set',{time:moment(at)}):$('#rbf').rp.value=='slow'?t('node.closing'):t('node.going'));if(at||$('#rbf').rp.value=='slow')await load()}catch(x){$('#rbe').textContent=x.message}finally{b.disabled=false}};
 $('#scx').onclick=async()=>{const b=$('#scx');b.disabled=true;try{await post('api/host/cancelar',{});await load();toast(t('node.cancelled'))}catch(x){toast(x.message,1)}finally{b.disabled=false}};
 /* drag cards into another order: with the mouse, from anywhere on `area`; by touch, from the handle; with the keyboard, arrows on the handle */
 let moving=false;
@@ -681,7 +701,7 @@ async function load(){let got=false;
     if(S.error||age>30){live(false,t('top.stale'));alertBox(t('alert.stale')+(S.error?` (${S.error})`:''))}
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
   }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
-function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(v=='stacks')stacksView();else if(v=='boot'){bootView();layout()}else if(v){accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
+function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=v!='stacks';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';sched();if(v=='stacks')stacksView();else if(v=='boot'){bootView();layout()}else if(v){paceList();accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
 langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 // só a CPU do host, uma vez por segundo; se falhar, o load() é quem avisa
 (async function tick(){const at=Date.now();
@@ -701,8 +721,8 @@ document.addEventListener('focusin',e=>{const b=e.target.closest('[data-tip]');b
 for(const n of['focusout','pointerdown','scroll'])document.addEventListener(n,hideTip,true);
 document.addEventListener('keydown',e=>{if(e.key=='Escape')hideTip()});document.documentElement.addEventListener('pointerleave',hideTip);
 let tt;function toast(m,e){const x=$('#toast');x.textContent=m;x.className=e?'e':'';x.hidden=false;x.hidePopover();x.showPopover();clearTimeout(tt);tt=setTimeout(()=>{x.hidden=true;x.hidePopover()},e?9000:4500)}
-function ask(title,text,warn,yes){return new Promise(res=>{const d=$('#dlg');$('#dt').textContent=title;$('#dp').textContent=text;$('#dw').textContent=warn||'';$('#dw').hidden=!warn;$('#dy').textContent=yes;
-  let ok=false;$('#dy').onclick=()=>{ok=true;d.close()};$('#dn').onclick=()=>d.close();d.onclose=()=>res(ok);d.showModal();$('#dn').focus()})}
+function ask(title,text,warn,yes,opts){return new Promise(res=>{const d=$('#dlg'),o=$('#dopt');o.hidden=!opts;o.innerHTML=(opts||[]).map(([v,n,x],i)=>`<label><input type="radio" name="dopt" value="${v}"${i?'':' checked'}><span><b>${esc(n)}</b><small>${esc(x)}</small></span></label>`).join('');$('#dt').textContent=title;$('#dp').textContent=text;$('#dw').textContent=warn||'';$('#dw').hidden=!warn;$('#dy').textContent=yes;
+  let ok=false;$('#dy').onclick=()=>{ok=true;d.close()};$('#dn').onclick=()=>d.close();d.onclose=()=>res(ok&&opts?$('#dopt input:checked').value:ok);d.showModal();$('#dn').focus()})}
 async function post(url,body){
   const r=await fetch(url,{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json','X-Painel':'1'},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(errText(j));return j}
@@ -729,13 +749,17 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
     busy.add(k);guests();
     try{await post(sv?'api/service':'api/container',{vmid:id,container:c,action:a});toast(t(`toast.c${a}`,{name:c}))}catch(x){toast(`${c}: ${x.message}`,1)}
     busy.delete(k);return load()}
-  const a=b.dataset.p;
-  if(!['start','resume'].includes(a)&&!await ask(t('ask.'+(a=='shutdown'&&g.type=='lxc'?'stop':a=='reboot'?'restart':a=='stop'?'poweroff':a),{guest:who,name:who}),t(a=='stop'?'ask.poweroff.text':`ask.${a}.text`+(a=='shutdown'&&g.type=='lxc'?'.ct':'')),I.d['warn.'+id]||'',pname(g,a)))return;
+  const a=b.dataset.p;let how;
+  if(a=='cancel'){if(!await ask(t('pace.cancel.ask',{guest:who}),t('pace.cancel.text'),'',t('pace.cancel')))return;try{await post('api/guest',{vmid:id,action:a})}catch(x){toast(x.message,1)}return load()}
+  if(!['start','resume'].includes(a)&&!(how=await ask(t('ask.'+(a=='shutdown'&&g.type=='lxc'?'stop':a=='reboot'?'restart':a=='stop'?'poweroff':a),{guest:who,name:who}),t(a=='stop'?'ask.poweroff.text':`ask.${a}.text`+(a=='shutdown'&&g.type=='lxc'?'.ct':'')),I.d['warn.'+id]||'',pname(g,a),['shutdown','reboot'].includes(a)?paceOpts(g):null)))return;
+  const slowly=how&&how!==true&&how!='-'?how:null;
   const now=()=>S.guests.find(g=>g.id==id)||{},boot=()=>S.now-(now().uptime||0),b0=boot(),job=a,ct=g.type=='lxc';
   const done={start:()=>now().status=='running'&&!now().paused,resume:()=>now().status=='running'&&!now().paused,shutdown:()=>now().status=='stopped',stop:()=>now().status=='stopped',
     suspend:()=>now().paused,hibernate:()=>now().status=='stopped'&&now().lock=='suspended',reboot:()=>now().status=='running'&&now().uptime&&boot()>b0+5}[a];
   doing.set(id,job);guests();
-  try{await post('api/guest',{vmid:id,action:a=='resume'&&g.status!='running'?'start':a});toast(t('toast.p.'+a,{guest:who}));
+  try{await post('api/guest',{vmid:id,action:a=='resume'&&g.status!='running'?'start':a,...(slowly?{profile:slowly}:{})});toast(slowly?t('pace.toast',{guest:who}):t('toast.p.'+a,{guest:who}));
+    if(slowly){await load();while(now().slow&&!now().slow.error)await new Promise(r=>setTimeout(r,2000)),await load();
+      if(now().slow?.error)throw Error(errText(now().slow.error));if(now().status=='running'&&!now().lock&&a=='shutdown'){await new Promise(r=>setTimeout(r,4000));await load()}}
     const tries=a=='hibernate'?450:ct||a=='reboot'?100:45;let idle=0;
     for(let i=0;i<tries&&!done()&&doing.get(id)==job;i++){await new Promise(r=>setTimeout(r,2000));await load();
       if(a=='hibernate'&&now().status=='running'&&!now().lock&&++idle>15)break}   // the save ended without hibernating
@@ -940,6 +964,29 @@ $('#ck').onpointerdown=e=>e.preventDefault();
 $('#ck').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(!k||!cn?.term)return;conSend(new TextEncoder().encode({esc:'\x1b',tab:'\t',c:'\x03'}[k]||(cn.term.modes.applicationCursorKeysMode?'\x1bO':'\x1b[')+k));cn.term.focus()};
 $('#con').oncancel=e=>e.preventDefault();   /* Esc belongs to the terminal */
 $('#con').onclose=()=>{const me=cn;cn=null;me?.eye?.disconnect();me?.ws?.close();me?.term?.dispose();$('#ct').textContent='';hideTip()};
+/* pauses between containers: profiles of one machine or global */
+let pe=null;
+const cts=()=>S.guests.filter(g=>g.type=='lxc').sort((a,b)=>a.id-b.id),pwho=v=>v?where(v,S.guests.find(g=>g.id==v)?.name):t('pace.global');
+function paceList(){const p=S.pace;if(!p)return;const vs=[...new Set([0,...p.profiles.map(x=>x.vmid),...p.off])].sort((a,b)=>a-b);
+  const h=vs.map(v=>{const l=p.profiles.filter(x=>x.vmid==v),off=v&&p.off.includes(v),btn=(k,id,l,i,n)=>`<button class="b" data-${k}="${id}" data-tip="${esc(t(l))}" aria-label="${esc(t(l)+' '+n)}">${ic(i)}</button>`;
+    return`<h4>${esc(pwho(v))}</h4>`+(off?`<div class="it"><div class="t"><div>${esc(t('pace.isoff'))}</div><div class="sub">${esc(t('pace.isoff.text'))}</div></div>${btn('on',v,'pace.turnon','close',pwho(v))}</div>`:'')+
+      (l.length?l.map(x=>{const d=p.default[v]==x.id;return`<div class="it">${l.length>1?`<input type="radio" name="pd${v}" data-def="${x.id}" ${d?'checked':''} aria-label="${esc(t('pace.default')+': '+x.name)}">`:''}<div class="t"><div>${esc(x.name)}</div><div class="sub">${esc(t('pace.row',{down:span(x.down),up:span(x.up)})+(d&&l.length>1?' · '+t('pace.default'):''))}</div></div>${btn('ed',x.id,'theme.edit','edit',x.name)}${btn('rm',x.id,'pace.remove','close',x.name)}</div>`}).join(''):off?'':`<p class="note">${esc(t('pace.none'))}</p>`)}).join('');
+  $('#pon').checked=p.on;$('#pl').classList.toggle('off',!p.on);
+  const o=`<option value="">${esc(t('pace.pick'))}</option>`+cts().filter(g=>!p.off.includes(g.id)).map(g=>`<option value="${g.id}">${esc(where(g.id,g.name))}</option>`).join('');
+  if(sig.pace!=h+o){sig.pace=h+o;$('#pl').innerHTML=h;$('#poff').innerHTML=o}}
+async function savePace(x){try{S.pace=await post('api/ritmos',{...S.pace,...x});paceList();return 1}catch(e){sig.pace='';paceList();if($('#pcd').open)$('#pce').textContent=e.message;else toast(e.message,1)}}
+$('#pon').onchange=()=>savePace({on:$('#pon').checked});
+$('#poff').onchange=()=>{const v=+$('#poff').value;if(v)savePace({off:[...S.pace.off,v]})};
+$('#pl').onchange=e=>{const id=e.target.dataset.def,x=S.pace.profiles.find(x=>x.id==id);if(x)savePace({default:{...S.pace.default,[x.vmid]:id}})};
+$('#pl').onclick=async e=>{const b=e.target.closest('button');if(!b)return;hideTip();const p=S.pace,x=p.profiles.find(x=>x.id==(b.dataset.ed||b.dataset.rm));
+  if(b.dataset.on)return savePace({off:p.off.filter(v=>v!=b.dataset.on)});if(!x)return;if(b.dataset.ed)return editPace(x);
+  if(await ask(t('theme.ask',{name:x.name}),t('pace.ask.remove'),'',t('pace.remove')))savePace({profiles:S.pace.profiles.filter(y=>y.id!=x.id)})};
+function editPace(x){pe=x?.id||null;$('#pch').textContent=t(x?'pace.edit':'pace.add');$('#pce').textContent='';
+  $('#pcw').innerHTML=`<option value="0">${esc(t('pace.global.long'))}</option>`+cts().map(g=>`<option value="${g.id}">${esc(where(g.id,g.name))}</option>`).join('');$('#pcw').value=x?.vmid||0;
+  $('#pcn').value=x?.name||'';$('#pcd1').value=x?.down??15;$('#pcu').value=x?.up??15;$('#pcd').showModal();$('#pcn').focus()}
+$('#padd').onclick=()=>editPace();$('#pcx').onclick=()=>$('#pcd').close();
+$('#pcf').onsubmit=async e=>{e.preventDefault();const x={...(pe?{id:pe}:{}),vmid:+$('#pcw').value,name:$('#pcn').value.trim(),down:+$('#pcd1').value,up:+$('#pcu').value},l=S.pace.profiles;
+  if(await savePace({profiles:pe?l.map(y=>y.id==pe?x:y):[...l,x]}))$('#pcd').close()};
 /* how to get in: a container opens straight from the host or over SSH; VMs and the host, only over SSH. Each can have several SSH connections */
 let ca=null,cid=null,caOpen=false;   // machine, connection being edited (null: a new one), and whether to go straight to the console after saving
 const conWay=g=>{const c=g.console,n=c?.ssh?.length;return!c?.ready?t('con.none'):!c.on?t('con.direct'):n>1?t('con.ssh.n',{n:nf(n)}):`${conName(g,c.ssh[0])} · ${t(c.ssh[0].auth=='key'?'con.by.key':'con.by.password')}`};
@@ -1018,7 +1065,7 @@ const PACK='painel-proxmox',PACK1='painel-proxmox-temas',same=(a,b)=>['name','gl
 const names=l=>new Intl.ListFormat(I.lang).format(l);
 async function settings(){const r=await fetch('api/ajustes',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));return j}
 $('#tdown').onclick=async()=>{try{const s=await settings(),d=new Date(),day=[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:PACK,version:2,date:d.toISOString(),current:prefs(),themes:s.themes,services:s.services,stacks:s.stacks,servers:s.servers,consoles:s.consoles},null,1)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:PACK,version:2,date:d.toISOString(),current:prefs(),themes:s.themes,services:s.services,stacks:s.stacks,servers:s.servers,consoles:s.consoles,pace:s.pace},null,1)],{type:'application/json'}));
   a.download=`dashboard-settings-${day}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}catch(x){toast(x.message,1)}};
 $('#tup').onclick=()=>$('#tfile').click();
 $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -1030,7 +1077,7 @@ $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
     const cs=(v2&&p.stacks||[]).filter(x=>now.stacks.some(m=>m.id==x?.id&&JSON.stringify(m)!=JSON.stringify(x))).map(x=>x.name);if(cs.length)w.push(t('set.warn.stacks',{names:names(cs)}));
     if(sv){const df=[...new Set([...Object.keys(sv),...Object.keys(now.services)])].filter(k=>JSON.stringify(sv[k])!=JSON.stringify(now.services[k]));if(df.length)w.push(t('set.warn.services',{names:names(df.map(k=>{const g=S.guests.find(g=>g.id==k);return where(+k,g?.name)}))}))}
     if(!await ask(t('set.ask'),t(v2?'set.ask.text':'set.ask.old',{n:nf(p.themes.length,0)}),w.join(' '),t('set.restore')))return;
-    await post('api/ajustes',{themes:p.themes,...(sv?{services:sv,stacks:p.stacks||[],servers:p.servers||[],consoles:p.consoles||[]}:{})});
+    await post('api/ajustes',{themes:p.themes,...(sv?{services:sv,stacks:p.stacks||[],servers:p.servers||[],consoles:p.consoles||[],pace:p.pace??null}:{})});
     await loadThemes();
     if(typeof cur.login=='string'&&cur.login)localStorage.setItem('login',cur.login);
     await usePrefs(cur);
