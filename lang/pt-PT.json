@@ -368,5 +368,9 @@
  "bkp.ex.daily": "todos os dias às 21h",
  "bkp.ex.weekly": "todos os domingos",
  "err.jobworking": "Uma cópia iniciada aqui ainda está em curso. Espere que termine.",
- "err.jobfield": "Verifique este campo: {field}."
+ "err.jobfield": "Verifique este campo: {field}.",
+ "port.reading": "A ler as portas e a testar cada uma…",
+ "port.off": "O container está parado, por isso não foi possível testar as portas. Ligue-o para colocar alguma na App View.",
+ "port.unknown": "não foi possível testar",
+ "apps.saved": "“{name}” guardado."
 }

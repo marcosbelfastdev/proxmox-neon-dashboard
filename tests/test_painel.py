@@ -1408,5 +1408,121 @@ class BackupTab(unittest.TestCase):
         self.refused("notask", p.find_run, "nope")
 
 
+class AppView(unittest.TestCase):
+    def setUp(self):
+        for n, v in {"apps": p.NO_APPS, "write_private": lambda *a: None}.items():
+            m = mock.patch.object(p, n, v)
+            m.start()
+            self.addCleanup(m.stop)
+        self.one = {"name": " Films ", "url": "https://films.example.com/x?a=1#b", "vmid": 1, "container": "films", "port": 80}
+
+    def refused(self, code, f, *a):
+        with self.assertRaises(p.Refuse) as e:
+            f(*a)
+        self.assertEqual(e.exception.out["error"], code)
+
+    def add(self, **k):
+        return p.app_action("/api/apps", {**self.one, **k})["id"]
+
+    def test_addresses(self):
+        for x, y in (("films.lan:8080", "http://films.lan:8080"), (" https://a ", "https://a"), ("http://[fd00::1]:80/", "http://[fd00::1]:80/")):
+            self.assertEqual(p.clean_url(x), y)
+        for x in (None, "", "javascript:alert(1)", "javascript://a", "ftp://a", "http://", "http://me:secret@a", "http://a:99999", "http://a b", 'http://a"onclick=', "http://a/<b>", "http://" + "a" * 500):
+            self.refused("appurl", p.clean_url, x)
+
+    def test_add_edit_remove(self):
+        i = self.add()
+        self.assertEqual(p.apps["apps"][0]["name"], "Films")
+        self.refused("appdup", p.app_action, "/api/apps", self.one)
+        p.app_action("/api/apps", {"id": i, "name": "Movies"})
+        self.assertEqual((p.apps["apps"][0]["name"], p.apps["apps"][0]["url"]), ("Movies", self.one["url"]))
+        p.app_action("/api/apps/apagar", {"id": i})
+        self.assertEqual(p.apps["apps"], [])
+        self.refused("noapp", p.app_action, "/api/apps/apagar", {})
+
+    def test_bad_values(self):
+        for k in ({"name": " "}, {"name": 1}, {"port": 0}, {"port": True}, {"port": "80"}, {"vmid": None}, {"container": "a;b"}, {"group": "g-nothing"}, {"group": []}):
+            with self.assertRaises((p.Refuse, TypeError)):
+                self.add(**k)
+
+    def test_groups_and_order(self):
+        g, h = (p.app_action("/api/apps/grupo", {"name": n})["id"] for n in "gh")
+        a, b, c = self.add(), self.add(port=81), self.add(port=82, group=g)
+        p.app_action("/api/apps/ordem", {"layout": [[h, [b]], [g, []], ["g-other", [a]], [None, [c, "a-x"]]]})
+        self.assertEqual([x["id"] for x in p.apps["groups"]], [h, g])
+        self.assertEqual([(x["id"], x["group"]) for x in p.apps["apps"]], [(b, h), (c, None), (a, None)])
+        p.app_action("/api/apps/grupo/apagar", {"id": h})
+        self.assertEqual([x["group"] for x in p.apps["apps"]], [None] * 3)
+        for bad in (None, [[g]], [[1, []]], [[None, [1]]]):
+            self.refused("invalid", p.app_action, "/api/apps/ordem", {"layout": bad})
+
+    def test_settings_file(self):
+        self.add(group=p.app_action("/api/apps/grupo", {"name": "g"})["id"])
+        self.assertEqual(p.clean_apps(json.loads(json.dumps(p.apps))), p.apps)
+        for bad in ({}, {"groups": [], "apps": [{}]}, {"groups": [], "apps": p.apps["apps"]}, {"groups": [{"id": "x", "name": "a"}], "apps": []}):
+            self.refused("setfile", p.clean_apps, bad)
+
+
+class Ports(unittest.TestCase):
+    def line(self, k="C", on="true", mode="web_default", exposed="null", bound="{}", own="{}", ip="172.18.0.2 "):
+        return f"{k}|{on}|{mode}|{exposed}|{bound}|{own}|{ip}|proj|svc\n"
+
+    def rows(self, text):
+        return [(r["port"], r["proto"], r["host"], r["ip"], r["scope"]) for r in p.port_rows(text)[1]]
+
+    def test_where_each_port_opens(self):
+        own = json.dumps({"80/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8080"}, {"HostIp": "::", "HostPort": "8080"}], "81/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8081"}],
+                          "82/udp": [{"HostIp": "10.0.0.5", "HostPort": "82"}], "5432/tcp": None})
+        self.assertEqual(self.rows(self.line(exposed='{"5432/tcp":{}}', own=own)),
+                         [(82, "udp", 82, "10.0.0.5", "lan"), (80, "tcp", 8080, None, "lan"), (81, "tcp", 8081, "127.0.0.1", "local"), (5432, "tcp", None, "172.18.0.2", "inside")])
+
+    def test_stopped_container_shows_what_is_set(self):
+        on, rows, addr, names = p.port_rows(self.line(on="false", bound='{"80/tcp":[{"HostIp":"","HostPort":"8080"}]}', ip="invalid IP ") + "A|10.0.0.5\n")
+        self.assertEqual((on, rows[0]["host"], addr, names), (False, 8080, "10.0.0.5", ["proj", "svc"]))
+
+    def test_host_network(self):
+        t = self.line(mode="host", exposed='{"80/tcp":{}}', ip="") + "P|77\n" + 'S|tcp LISTEN 0 128 *:8123 *:* users:(("py",pid=77,fd=3))\nS|tcp LISTEN 0 1 127.0.0.1:9000 0.0.0.0:* users:(("py",pid=77,fd=4))\nS|tcp LISTEN 0 1 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=7,fd=4))\n'
+        self.assertEqual(self.rows(t), [(8123, "tcp", 8123, None, "lan"), (9000, "tcp", 9000, "127.0.0.1", "local")])
+
+    def test_shared_network(self):
+        t = self.line(mode="container:abc", ip="") + self.line("N", own='{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8080"}]}')
+        self.assertEqual(self.rows(t), [(80, "tcp", 8080, None, "lan")])
+
+    def test_http_is_told_apart(self):
+        import http.server, socketserver
+        class Quiet(http.server.BaseHTTPRequestHandler):
+            log_message = lambda *a: None
+            def do_GET(self):
+                self.send_response(204)
+                self.end_headers()
+        class Banner(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.request.sendall(b"SSH-2.0-x\r\n")
+        for h, want in ((Quiet, "http"), (Banner, "other")):
+            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), h) as s:
+                REAL_THREAD(target=s.serve_forever, daemon=True).start()
+                self.assertEqual(p.web_kind("127.0.0.1", s.server_address[1]), want)
+                s.shutdown()
+        self.assertEqual(p.web_kind("127.0.0.1", s.server_address[1]), "closed")
+        with tempfile.TemporaryDirectory() as d:
+            if subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=x", "-keyout", d + "/k", "-out", d + "/c"], capture_output=True).returncode:
+                self.skipTest("openssl")
+            c = p.ssl.SSLContext(p.ssl.PROTOCOL_TLS_SERVER)
+            c.load_cert_chain(d + "/c", d + "/k")
+            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet) as s:
+                s.socket = c.wrap_socket(s.socket, server_side=True)
+                REAL_THREAD(target=s.serve_forever, daemon=True).start()
+                self.assertEqual(p.web_kind("127.0.0.1", s.server_address[1]), "https")
+                s.shutdown()
+
+    def test_names_come_from_the_machine(self):
+        dns = {"10.0.0.5": {"box.home.example"}, "box.home.example": {"10.0.0.5"}, "films.home.example": {"10.0.0.5"}, "proj.home.example": {"10.0.0.5"}}
+        def kind(ip, port, name, seen):
+            seen[:] = ["films" if name.startswith("films") else "default"]
+            return "https" if port == 443 else "other"
+        with mock.patch.object(p, "ask_dns", lambda v, l: {n: dns.get(n, set()) for n in l}), mock.patch.object(p, "web_kind", kind):
+            self.assertEqual(p.web_names(1, ["films", "proj", "none"], ["10.0.0.5"]), ("box.home.example", ["films.home.example", "proj.home.example"], ["https://films.home.example"]))
+
+
 if __name__ == "__main__":
     unittest.main()

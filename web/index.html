@@ -74,7 +74,7 @@ h2 small{font:400 12.5px var(--bf);letter-spacing:0;color:var(--dim);margin-left
 .wide .body.run{grid-template-columns:320px minmax(0,1fr);gap:26px}
 .mini{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;margin-top:6px}.mini .bar{margin:0}.mini .track{height:6px}.mini .row span:last-child{color:var(--ink)}.soft .fill{background:var(--dim)}.soft .track{filter:none!important}@media(max-width:640px){.mini{grid-template-columns:minmax(0,1fr) minmax(0,3fr);gap:14px}}
 .sec h4:has(.st){flex:1;min-width:0}.st{gap:8px;min-height:44px}.st:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}.st>span:last-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.st .dot{width:9px;height:9px}.sec.det{margin-top:12px}.sec.warn .st>span:last-child{color:var(--errink)}
-.head button.fold{display:grid;place-items:center;flex:none;width:34px;min-height:40px;padding:0;margin:0 -8px 0 -8px;border-color:transparent;background:none;box-shadow:none}
+:is(.head,.agh) button.fold{display:grid;place-items:center;flex:none;width:34px;min-height:40px;padding:0;margin:0 -8px 0 -8px;border-color:transparent;background:none;box-shadow:none}
 .meta{color:var(--dim);font-size:12.5px;display:flex;flex-wrap:wrap;gap:2px 16px}
 
 button.danger{border-color:var(--dline);background:var(--dface)}
@@ -89,7 +89,17 @@ button.danger:hover:not(:disabled){border-color:var(--dline);box-shadow:var(--dh
 .tabs{display:flex;gap:5px;margin-bottom:18px;padding:0 8px;border-bottom:1px solid var(--bline)}
 .tb{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:42px;padding:6px 22px;font:700 13.5px var(--bf);color:var(--dim);white-space:nowrap;border:1px solid var(--soft);border-bottom:0;border-radius:var(--rb) var(--rb) 0 0;background:var(--sunk)}
 .tb:hover{color:var(--ink)}.tb:focus-visible{outline:2px solid var(--ring);outline-offset:-4px}.tb[aria-pressed=true]{color:var(--ink);background:var(--bg);border-color:var(--bline);box-shadow:inset 0 3px 0 var(--ring);margin-bottom:-1px}
-@media(max-width:640px){.tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:0}.tb{min-height:44px;padding:6px 4px;grid-column:span 2;white-space:normal;text-align:center;line-height:1.2;overflow-wrap:anywhere}.tb:nth-child(-n+3){border-bottom:1px solid var(--soft);border-radius:var(--rb);margin-bottom:0!important}}
+@media(max-width:1000px){.tb{padding:6px 14px}}
+@media(max-width:800px){.tabs{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;padding:0}.tb{min-height:44px;padding:6px 4px;grid-column:span 4;white-space:normal;text-align:center;line-height:1.2;overflow-wrap:anywhere}.tb:is([data-view=""],[data-view=apps],[data-view=stacks],[data-view=backup]){grid-column:span 3;order:-1;border-bottom:1px solid var(--soft);border-radius:var(--rb);margin-bottom:0!important}}
+/* app view: one tile for each address, in the user's own groups; the whole tile is the link */
+.agrp{margin:0 0 22px}.agh{display:flex;align-items:center;gap:8px;min-height:44px;margin-bottom:8px;border-bottom:1px solid var(--rule)}.agh h3{margin:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.agh .t{flex:1;min-width:0;display:flex;align-items:baseline;gap:9px}
+.agl{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));min-height:58px}.agl:empty,.agl:has(>.note){border:1px dashed var(--bline);border-radius:var(--rb);place-items:center;padding:8px 14px}.agl>.note{grid-column:1/-1;margin:0}
+.card.app{position:relative;padding:14px 10px 6px 16px}.app .head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 11px;margin:0;align-items:center}.app h3{margin:0;font-size:16.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.app h3 a{color:var(--ink);text-decoration:none}.app h3 a::after{content:"";position:absolute;inset:0;border-radius:inherit}.app:hover h3 a{text-decoration:underline;text-underline-offset:4px}.app h3 a:focus-visible{outline:0}.app h3 a:focus-visible::after{outline:2px solid var(--ring);outline-offset:2px}
+.app .snt .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.app .pwr{grid-column:1/-1;justify-content:flex-end;gap:2px}.app .pwr button.b{position:relative;z-index:1}.app .url{color:var(--cyan)}
+/* the name of a container opens its ports */
+.it button.ptb{all:unset;box-sizing:border-box;flex:1;min-width:0;min-height:40px;display:flex;flex-direction:column;justify-content:center;cursor:pointer;border-radius:var(--rb)}.it button.ptb:hover div:first-child{text-decoration:underline;text-underline-offset:3px}.it button.ptb:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
+#ptd[open]{width:min(620px,calc(100vw - 28px));max-width:none}#apd[open],#agd[open]{width:min(520px,calc(100vw - 28px));max-width:none}#ptl .it{min-height:54px}#ptl .kd{flex:none;min-width:58px;padding:3px 7px;font-size:12px;text-align:center;color:var(--dim);border:1px solid var(--rule);border-radius:var(--rb)}#ptl .kd.web{color:var(--ink);border-color:var(--ring)}#ptl .it b{font-variant-numeric:tabular-nums}#ptl .it>button.b{flex:none;min-height:40px}@media(max-width:560px){#ptl .it{flex-wrap:wrap}#ptl .it .t{flex:1 1 calc(100% - 80px)}#ptl .it>button.b{margin:0 0 6px auto}}#apn{margin-bottom:14px}
+:is(#apd,#agd) .f{display:block;font-size:12.5px;margin-bottom:12px}:is(#apd,#agd) :is(input,select){display:block;width:100%;min-height:42px;margin-top:5px;padding:9px 11px;font:16px var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb)}#aps{display:grid;gap:6px;margin:-4px 0 14px}#aps .b{min-height:40px;font-weight:400;text-align:left;overflow-wrap:anywhere}#aps .b[aria-pressed=true]{border-color:var(--ring)}#aps:empty{display:none}#apdel,#agdel{margin-right:auto}:is(#apd,#agd) .acts{flex-wrap:wrap}
 .bar2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:30px 0 12px}
 .bar2 h2{margin:0;flex:1 1 auto}
 .snt{flex:1;min-width:0}.rl{display:grid;gap:4px;margin:2px 0 10px;font-size:13.5px;font-variant-numeric:tabular-nums}.rl div{display:flex;gap:10px;align-items:baseline}.rl b{min-width:72px}.rl span{color:var(--dim);overflow-wrap:anywhere}
@@ -136,7 +146,7 @@ table.dk{width:100%;border-collapse:collapse;margin:2px 0 12px;font-size:12.5px;
 #bkd[open]{width:min(640px,calc(100vw - 28px));max-width:none}#bkt{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 16px;border-bottom:1px solid var(--bline)}#bkt .b{min-height:40px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;box-shadow:none;color:var(--dim);font-weight:400;padding:5px 10px}#bkt .b[aria-selected=true]{color:var(--ink);font-weight:700;border-bottom-color:var(--ring)}#bkf{min-height:min(400px,46dvh)}#bkf textarea{display:block;width:100%;min-height:96px;margin-top:5px;padding:9px 11px;font:16px/1.4 var(--bf);color:var(--ink);background:var(--sunk);border:1px solid var(--soft);border-radius:var(--rb);resize:vertical}#bkf .f small{display:block;margin-top:4px;color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}#bkf .half{align-items:start}#bkf .ck{display:flex;align-items:center;gap:10px;min-height:42px;cursor:pointer}#bkf .ck input{width:18px;height:18px;margin:0;accent-color:var(--cyan);flex:none}#bkg{max-height:min(250px,34dvh);overflow:auto;margin:0 0 12px;padding:2px 11px;border:1px solid var(--soft);border-radius:var(--rb);background:var(--sunk)}#bkf :is(input,select,textarea):disabled{opacity:.55}#bkf .miss{border-color:var(--errink)!important}
 #brg{display:grid;gap:4px 22px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));max-height:30%;overflow:auto;flex:none;margin:12px 0}#brg .bar{margin:4px 0}#brg .track{height:6px;margin-top:4px}#brh{display:flex;justify-content:space-between;gap:12px;align-items:baseline}#brh b{font-size:24px;font-variant-numeric:tabular-nums}#brd .track,#bka .track{flex:none}#brg .bad{color:var(--errink)}
 /* cards that can be dragged into another order */
-.pwr button.grip,.bo button.grip{touch-action:none;cursor:grab}[data-key] .head,.bo{user-select:none;-webkit-user-select:none}.canmove .head,.canmove .bo{cursor:grab}.moving,.moving *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}.held{opacity:.45;outline:2px dashed var(--ring);outline-offset:3px}
+.pwr button.grip,.agh button.grip,.bo button.grip{touch-action:none;cursor:grab}[data-key] .head,.agh,.bo{user-select:none;-webkit-user-select:none}.canmove .head,.canmove .agh,.canmove .bo{cursor:grab}.moving,.moving *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}.held{opacity:.45;outline:2px dashed var(--ring);outline-offset:3px}
 #ghost{position:fixed;z-index:9;left:0;top:0;pointer-events:none;max-width:260px;padding:9px 14px;border:1px solid var(--ring);border-radius:var(--rb);background:var(--pop);color:var(--ink);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:var(--halo)}
 #bgrid{display:grid;gap:12px 14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}#bnote{margin:-4px 0 14px}
 #bgrid .card{padding:0;scroll-margin:110px 0 40px}.bo{display:flex;align-items:center;gap:11px;padding:11px 8px 11px 14px}.bo .num{flex:none;min-width:1.7em;font-size:19px;text-align:right;color:var(--cyan)}.bo .t{flex:1;min-width:0}.bo h3{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bo button.grip{display:grid;place-items:center;width:36px;min-height:40px;padding:0;border-color:transparent;background:none;box-shadow:none;color:var(--dim)}.bo button.grip:hover{color:var(--ink);box-shadow:none}.grip svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
@@ -249,7 +259,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   </header>
   <p id="alert" role="alert" hidden></p>
   <div id="sched" role="status" hidden><span></span><button class="b" id="scx" data-t="node.cancel"></button></div>
-  <nav class="tabs" id="tabs"><button class="tb" data-view="" data-t="view.machines"></button><button class="tb" data-view="stacks" data-t="view.stacks"></button><button class="tb" data-view="agenda" data-t="view.agenda"></button><button class="tb" data-view="backup" data-t="view.backup"></button><button class="tb" data-view="boot" data-t="view.boot"></button><button class="tb" data-view="settings" data-t="set.button"></button></nav>
+  <nav class="tabs" id="tabs"><button class="tb" data-view="" data-t="view.machines"></button><button class="tb" data-view="apps" data-t="view.apps"></button><button class="tb" data-view="stacks" data-t="view.stacks"></button><button class="tb" data-view="agenda" data-t="view.agenda"></button><button class="tb" data-view="backup" data-t="view.backup"></button><button class="tb" data-view="boot" data-t="view.boot"></button><button class="tb" data-view="settings" data-t="set.button"></button></nav>
   <section class="host" aria-label="Host">
     <div class="card"><div class="hh"><h3 id="hn"></h3><div class="pwr" id="hc"></div></div><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
       <div class="lbl rs" data-t="host.reserved"></div><div id="rs"></div><p class="note" id="rn"></p></div>
@@ -260,9 +270,10 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <div class="card"><div class="lbl" data-t="host.storage"></div><div id="st"></div></div>
   </section>
   <div class="bar2"><h2><span data-t="guests.title" id="vt"></span><small id="count"></small></h2>
-    <button class="b" id="hnew" data-t="srv.new"></button><button class="b" id="snew" data-t="stack.new"></button><button class="b" id="bknew" data-t="bkp.new" hidden></button><button class="b" id="bundo" data-t="boot.undo"></button><button class="b" id="bsave" data-t="boot.save"></button></div>
+    <button class="b" id="hnew" data-t="srv.new"></button><button class="b" id="agnew" data-t="apps.newgroup" hidden></button><button class="b" id="snew" data-t="stack.new"></button><button class="b" id="bknew" data-t="bkp.new" hidden></button><button class="b" id="bundo" data-t="boot.undo"></button><button class="b" id="bsave" data-t="boot.save"></button></div>
   <section class="grid" id="grid"></section>
   <section class="grid" id="sgrid" hidden></section>
+  <section class="canmove" id="agrid" hidden></section>
   <section id="vboot" hidden><p class="note" id="bnote"><span data-t="boot.text"></span> <span id="bhow" data-t="boot.how"></span></p><div id="bgrid"></div></section>
   <section id="vbackup" hidden><div id="bka"></div><h3 class="gh" data-t="bkp.jobs"></h3><div class="grid" id="bkj"></div>
     <h3 class="gh" data-t="bkp.path"></h3><p class="note" data-t="bkp.path.text"></p><div id="bkp"></div>
@@ -283,7 +294,7 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
       <div class="acts"><button class="b" id="htadd" data-t="pace.add"></button></div>
       <form id="htf"><label class="f"><span data-t="heat.every"></span><input type="number" id="hte" min="2" max="60" required inputmode="numeric"></label></form></div>
     <div class="card" id="set"><h3 data-t="set.backup"></h3><p class="note" data-t="set.text"></p>
-      <ul><li data-t="set.i.themes"></li><li data-t="set.i.stacks"></li><li data-t="set.i.servers"></li><li data-t="set.i.consoles"></li><li data-t="set.i.pace"></li><li data-t="set.i.heat"></li><li data-t="set.i.watch"></li><li data-t="set.i.services"></li><li data-t="set.i.cards"></li><li data-t="set.i.prefs"></li></ul>
+      <ul><li data-t="set.i.themes"></li><li data-t="set.i.stacks"></li><li data-t="set.i.apps"></li><li data-t="set.i.servers"></li><li data-t="set.i.consoles"></li><li data-t="set.i.pace"></li><li data-t="set.i.heat"></li><li data-t="set.i.watch"></li><li data-t="set.i.services"></li><li data-t="set.i.cards"></li><li data-t="set.i.prefs"></li></ul>
       <div class="acts"><button class="b" id="tdown" data-t="set.download"></button><button class="b" id="tup" data-t="set.restore"></button><input type="file" id="tfile" accept=".json,application/json" hidden></div></div>
   </section>
 </main>
@@ -362,6 +373,16 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
     <div id="ckb"><p class="note" data-t="srv.key.text"></p><pre id="ckey" tabindex="0"></pre><button class="b" type="button" id="ccopy" data-t="srv.copy"></button></div>
     <p class="note err" id="cerr" role="alert"></p>
     <div class="acts"><button class="b" type="button" id="ccan" data-t="action.cancel"></button><button class="b" id="csave" data-t="srv.connect"></button></div></form></dialog>
+<dialog class="card" id="ptd" aria-labelledby="pth"><h3 id="pth"></h3><p class="note" id="ptn" role="status"></p><div id="ptl"></div><p class="note err" id="pte" role="alert"></p>
+  <div class="acts"><button class="b" id="ptx" data-t="theme.close"></button></div></dialog>
+<dialog class="card" id="apd" aria-labelledby="aph"><h3 id="aph"></h3><p class="note" id="apn"></p>
+  <form id="apf"><label class="f"><span data-t="theme.name"></span><input type="text" id="apname" maxlength="60" required autocomplete="off"></label>
+    <label class="f"><span data-t="apps.url"></span><input type="text" inputmode="url" id="apurl" maxlength="500" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><div id="aps" role="group"></div>
+    <label class="f"><span data-t="apps.group"></span><select id="apg"></select></label><p class="note err" id="ape" role="alert"></p></form>
+  <div class="acts"><button class="b danger" id="apdel" data-t="apps.remove"></button><button class="b" id="apx" data-t="action.cancel"></button><button class="b" form="apf" data-t="theme.save"></button></div></dialog>
+<dialog class="card" id="agd" aria-labelledby="agt"><h3 id="agt"></h3>
+  <form id="agf"><label class="f"><span data-t="theme.name"></span><input type="text" id="agname" maxlength="60" required autocomplete="off"></label><p class="note err" id="age" role="alert"></p></form>
+  <div class="acts"><button class="b danger" id="agdel" data-t="apps.delgroup"></button><button class="b" id="agx" data-t="action.cancel"></button><button class="b" form="agf" data-t="theme.save"></button></div></dialog>
 <dialog class="card" id="sed"><h3 id="set1"></h3>
   <form id="sform"><label class="f"><span data-t="theme.name"></span><input type="text" id="sname" maxlength="60" required autocomplete="off"></label>
     <div id="srs"><h4 data-t="sch.times"></h4><p class="note" data-t="sch.times.text"></p><label class="ck"><input type="checkbox" id="son"><span data-t="sch.on"></span></label><div id="srl"></div>
@@ -549,7 +570,7 @@ function ctl(id,name,can,b,key='c'){
 const ymlBtn=(id,p)=>`<button class="b more" data-yml="${esc(p)}" data-id="${id}" data-tip="${esc(t('yaml.open'))}" aria-haspopup="dialog" aria-label="${esc(t('yaml.title',{name:p}))}">${ic('yaml')}</button>`;
 const bkey=(id,k,n)=>id+(k=='service'?'/%':'/')+n;
 function itemRow(id,i,where,inGroup){const c=!['gone','guestoff','reading','missing'].includes(i.st),b=busy.has(bkey(id,i.kind,i.name))||!!i.group&&busy.has(id+'/~'+i.group);
-  return`<div class="it" data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}">${icon(i.kind)}<i class="dot ${i.bad?'bad':i.on?'on':''}"></i><div class="t"><div title="${esc(i.image||i.name)}">${esc(i.name)}</div><div class="sub">${esc([where,b?t('action.wait'):svcStatus(i)].filter(Boolean).join(' · '))}</div></div>${c?ctl(id,i.name,[!isLive(i),isLive(i)],b)+`<button class="b more" data-log="${i.kind}" data-id="${id}" data-n="${esc(i.name)}" data-tip="${esc(t('log.open'))}" aria-haspopup="dialog" aria-label="${esc(t('log.title',{name:i.name}))}">${ic('log')}</button>`+(i.group&&!inGroup?ymlBtn(id,i.group):''):''}${menuBtn(id,i)}</div>`}
+  return`<div class="it" data-id="${id}" data-k="${i.kind}" data-n="${esc(i.name)}">${icon(i.kind)}<i class="dot ${i.bad?'bad':i.on?'on':''}"></i>${c&&i.kind=='docker'?`<button class="t ptb" data-pt="${esc(i.name)}" data-id="${id}" data-tip="${esc(t('port.open'))}" aria-haspopup="dialog" aria-label="${esc(t('port.title',{name:i.name}))}">`:'<div class="t">'}<div title="${esc(i.image||i.name)}">${esc(i.name)}</div><div class="sub">${esc([where,b?t('action.wait'):svcStatus(i)].filter(Boolean).join(' · '))}</div></${c&&i.kind=='docker'?'button':'div'}>${c?ctl(id,i.name,[!isLive(i),isLive(i)],b)+`<button class="b more" data-log="${i.kind}" data-id="${id}" data-n="${esc(i.name)}" data-tip="${esc(t('log.open'))}" aria-haspopup="dialog" aria-label="${esc(t('log.title',{name:i.name}))}">${ic('log')}</button>`+(i.group&&!inGroup?ymlBtn(id,i.group):''):''}${menuBtn(id,i)}</div>`}
 /* containers of the same Compose project stay together, with the same buttons for the whole project */
 const members=(g,p)=>g.inner.items.filter(i=>i.kind=='docker'&&i.group==p);
 function dockers(g,l){
@@ -709,24 +730,26 @@ $('#scx').onclick=async()=>{const b=$('#scx');b.disabled=true;try{await post('ap
 /* drag cards into another order: with the mouse, from anywhere on `area`; by touch, from the handle; with the keyboard, arrows on the handle */
 let moving=false;
 const grip=(name,tip)=>`<button class="b grip" data-tip="${esc(t(tip))}" aria-label="${esc(t('drag.handle',{name}))}">${ic('grip')}</button>`;
-function sortable(grid,area,done){let d=null;const keys=()=>[...grid.children].map(c=>c.dataset.key).filter(Boolean);
+/* `lists`: the cards sit in several lists (`.agl` inside `.agrp`) and can move from one to another; `key` is the attribute that names a card */
+function sortable(grid,area,done,{lists,key='key'}={}){let d=null;const at=`[data-${key}]`,boxes=()=>lists?[...grid.querySelectorAll(lists)]:[grid],snap=()=>boxes().map(l=>[l,[...l.children]]),
+    names=l=>[...l.children].map(c=>c.dataset[key]).filter(Boolean),keys=()=>lists?boxes().map(l=>[l.dataset.group||null,names(l)]):names(grid),mine=h=>h?.closest('[data-key],[data-gid]')?.matches(at);
   const end=ok=>{if(!d)return;const{c,on,was,ghost,timer}=d;d=null;if(!on)return;clearInterval(timer);ghost.remove();moving=false;c.classList.remove('held');document.documentElement.classList.remove('moving');
-    if(!ok)was.forEach(x=>grid.append(x));else if(was.some((x,i)=>grid.children[i]!=x))return done(keys());draw()};
-  const step=()=>{const o=document.elementFromPoint(d.x,d.y)?.closest('[data-key]');if(!o||o.parentElement!=grid||o==d.c){d.over=null;return}if(o==d.over)return;d.over=o;
+    if(!ok)was.forEach(([l,k])=>l.append(...k));else if(was.some(([l,k])=>k.length!=l.children.length||k.some((x,i)=>l.children[i]!=x)))return done(keys());stackSig=appSig='';draw()};
+  const step=()=>{const p=document.elementFromPoint(d.x,d.y),o=p?.closest(at),l=lists&&p?.closest('.agrp')?.querySelector(lists);if(!o||!boxes().includes(o.parentElement)||o==d.c){d.over=null;if(!o&&l&&l!=d.c.parentElement){l.querySelector('.note')?.remove();l.append(d.c)}return}if(o==d.over)return;d.over=o;
     d.c.compareDocumentPosition(o)&4?o.after(d.c):o.before(d.c)};
-  grid.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-key]'),h=e.target.closest('.grip');if(d||e.button||!c||!grid.classList.contains('canmove'))return;
+  grid.addEventListener('pointerdown',e=>{const c=e.target.closest(at),h=e.target.closest('.grip');if(h&&!mine(h))return;if(d||e.button||!c||!grid.classList.contains('canmove'))return;
     if(!h&&(e.pointerType!='mouse'||e.target.closest('button')||!e.target.closest(area)))return;d={c,id:e.pointerId,x0:e.clientX,y0:e.clientY}});
   addEventListener('pointermove',e=>{if(!d||e.pointerId!=d.id)return;d.x=e.clientX;d.y=e.clientY;
-    if(!d.on){if(Math.hypot(d.x-d.x0,d.y-d.y0)<6)return;hideTip();getSelection().removeAllRanges();d.on=moving=true;d.was=[...grid.children];d.c.classList.add('held');document.documentElement.classList.add('moving');
+    if(!d.on){if(Math.hypot(d.x-d.x0,d.y-d.y0)<6)return;hideTip();getSelection().removeAllRanges();d.on=moving=true;d.was=snap();d.c.classList.add('held');document.documentElement.classList.add('moving');
       try{document.documentElement.setPointerCapture(d.id)}catch{}   /* the card itself changes place, and would lose the pointer */
       d.ghost=document.createElement('div');d.ghost.id='ghost';d.ghost.textContent=d.c.querySelector('h3').textContent;document.body.append(d.ghost);
       d.timer=setInterval(()=>{const top=$('header.top').getBoundingClientRect().bottom+50,v=d.y<top?d.y-top:d.y>innerHeight-60?d.y-innerHeight+60:0;if(v){scrollBy(0,Math.max(-22,Math.min(22,v/3)));step()}},16)}
     d.ghost.style.transform=`translate(${Math.min(d.x+14,innerWidth-d.ghost.offsetWidth-8)}px,${Math.min(d.y+14,innerHeight-50)}px)`;step()});
   addEventListener('pointerup',e=>{if(d&&e.pointerId==d.id)end(true)});addEventListener('pointercancel',e=>{if(d&&e.pointerId==d.id)end(false)});
   addEventListener('keydown',e=>{if(e.key=='Escape'&&d?.on){e.preventDefault();end(false)}});
-  grid.addEventListener('keydown',e=>{const h=e.target.closest('.grip'),n={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key];if(!h||!n||d)return;e.preventDefault();
-    const c=h.closest('[data-key]'),k=c.dataset.key,o=n<0?c.previousElementSibling:c.nextElementSibling;if(!o)return;n<0?o.before(c):o.after(c);done(keys());
-    const b=grid.querySelector(`[data-key="${CSS.escape(k)}"] .grip`);b?.focus();b?.scrollIntoView({block:'nearest'})})}
+  grid.addEventListener('keydown',e=>{const h=e.target.closest('.grip'),n={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key];if(!h||!mine(h)||!n||d)return;e.preventDefault();
+    const c=h.closest(at),k=c.dataset[key],o=n<0?c.previousElementSibling:c.nextElementSibling,ls=boxes(),l=ls[ls.indexOf(c.parentElement)+n];if(o?.dataset[key])n<0?o.before(c):o.after(c);else if(lists&&l){l.querySelector('.note')?.remove();n<0?l.append(c):l.prepend(c)}else return;done(keys());
+    const b=grid.querySelector(`[data-${key}="${CSS.escape(k)}"] .grip`);b?.focus();b?.scrollIntoView({block:'nearest'})})}
 /* boot order: the list as Proxmox follows it, changed here and saved at once */
 let bootNew=null;
 const bootNow=()=>S.guests.filter(g=>g.boot).sort((a,b)=>(a.boot.order??1/0)-(b.boot.order??1/0)||a.id-b.id||0).map(g=>g.id);
@@ -765,7 +788,7 @@ function guests(){
     el.className=`card ${sig[id]?'calm':''} ${on?hot?'hot':'':'off'} ${on&&open&&cnt>12?'wide':''}`;
     const k=JSON.stringify([on,open,!!g.console?.ready,doing.get(g.id),g.hw,S.can,g.conf,g.maxswap,running(g).map(w=>w.id),Array.isArray(g.backups)?[g.backups[0],since(g.backups[1]||0)]:g.backups,g.paused,g.canResume,g.canHibernate,g.volumes?.map(v=>v.name),g.name,g.lock,g.cpu==null,on&&g.inner,[...busy,'|',...shutP,'|',...flip].filter(x=>x=='|'||x.startsWith(g.id+'/'))]);
     if(sig[id]!=k){el.classList.toggle('calm',!!sig[id]);sig[id]=k;
-      const f=document.activeElement,fk=el.contains(f)?(f.dataset.sec?`[data-sec=${f.dataset.sec}]`:f.dataset.cf?`[data-cf=${f.dataset.cf}]`:f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.yml?`[data-yml="${CSS.escape(f.dataset.yml)}"]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.con?'[data-con]':f.dataset.pr?'[data-pr]':f.dataset.hw?'[data-hw]':f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
+      const f=document.activeElement,fk=el.contains(f)?(f.dataset.sec?`[data-sec=${f.dataset.sec}]`:f.dataset.cf?`[data-cf=${f.dataset.cf}]`:f.dataset.gt?`[data-gt="${CSS.escape(f.dataset.gt)}"]`:f.dataset.g?`[data-g="${CSS.escape(f.dataset.g)}"][data-a=${f.dataset.a}]`:f.dataset.c?`.it[data-k=${f.closest('.it').dataset.k}] [data-c="${CSS.escape(f.dataset.c)}"][data-a=${f.dataset.a}]`:f.dataset.yml?`[data-yml="${CSS.escape(f.dataset.yml)}"]`:f.dataset.log?`[data-log=${f.dataset.log}][data-n="${CSS.escape(f.dataset.n)}"]`:f.dataset.pt?`[data-pt="${CSS.escape(f.dataset.pt)}"]`:f.dataset.con?'[data-con]':f.dataset.pr?'[data-pr]':f.dataset.hw?'[data-hw]':f.dataset.svc?'[data-svc]':f.dataset.srv?'[data-srv]':f.dataset.n?`button[data-n="${CSS.escape(f.dataset.n)}"]`:f.className=='tog'?'.tog':f.dataset.p?`[data-p=${f.dataset.p}]`:'[data-p]'):null;
       el.innerHTML=`<div class="head"><button class="tog" aria-expanded="${open}" data-tog="${g.id}"><i class="chev"></i><i class="dot ${g.paused?'hold':on?'on':''}"></i><h3>${esc(g.name)}</h3><span class="sub">${ext?esc(t('srv.tag')):`${T} ${g.id}`}</span></button>
         ${ext?`<div class="pwr">${procBtn(g)+conBtn(g)}</div><button class="b" data-srv="${g.id}">${esc(t('theme.edit'))}</button>`:`<div class="pwr">${power(g)}</div>`}</div>`+
       (!open?on&&g.cpu!=null?`<div class="mini">${barH('mc',t('host.cpu'))}${barH('mr',t('host.ram'))}</div>`:'':on?`<div class="body run"><div>${g.cpu==null?'':`<div class="gauges">${ring('CPU',0,t('host.cpu'),'',104,hwBtn(g))}${ring('RAM',0,t('host.ram'),'',104,ramBtn(g))}</div>`}${workNote(g)}${hwNext(g)}${ramNext(g)}${metaOut?'<div class="meta" style="margin-top:12px"></div>':''}${moreSec(g,more)}${more?`${g.maxswap?barH('s',t('cf.swap')):''}${barH('d',t('guest.disk'))}${g.volumes?.length?`<div class="vols"><h4>${esc(t('guest.volumes'))} <span>${nf(g.volumes.length,0)}</span></h4>${g.volumes.map(v=>barH('v:'+v.name,v.name)).join('')}</div>`:''}${cfg(g)}${metaOut?'':'<div class="meta" style="margin-top:12px"></div>'}`:''}</div><div>${items(g)}</div></div>`
@@ -792,8 +815,8 @@ async function load(){let got=false;
     if(S.error||age>30){live(false,t('top.stale'));alertBox(t('alert.stale')+(S.error?` (${S.error})`:''))}
     else{live(true,t('top.live',{time:clock(S.updated)}));alertBox()}
   }catch(e){if(got){console.error(e);live(true,t('top.live',{time:clock(S.updated)}));alertBox(t('alert.page',{detail:e.message}))}else{live(false,t('top.offline'));alertBox(t('alert.offline'))}}}
-function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=!inStacks();$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';$('#vbackup').hidden=v!='backup';sched();if(inStacks())stacksView();else if(v=='backup')loadBk();else if(v=='boot'){bootView();layout()}else if(v){paceList();heatList();accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
-langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);spanList();S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
+function draw(){const v=view();$('.host').hidden=$('#grid').hidden=!!v;$('#sgrid').hidden=!inStacks();$('#agrid').hidden=v!='apps';$('#vset').hidden=v!='settings';$('#vboot').hidden=v!='boot';$('#vbackup').hidden=v!='backup';sched();if(inStacks())stacksView();else if(v=='apps')appsView();else if(v=='backup')loadBk();else if(v=='boot'){bootView();layout()}else if(v){paceList();heatList();accessList();layout()}else{host();chart();guests()}head();jobsDone();workDone();if(tipOf&&!tipOf.isConnected)hideTip()}
+langMenu($('#lang'),()=>{document.title=t('app.title')+' · %NODE%';sig={};stackSig=appSig='';$('#hg').innerHTML='';list();if(draft)edit(draft);spanList();S?draw():live(false,t('top.connecting'))}).catch(()=>{}).then(async function loop(){if(!document.hidden){await load();await syncPrefs()}setTimeout(loop,4000)});
 // só a CPU do host, uma vez por segundo; se falhar, o load() é quem avisa
 (async function tick(){const at=Date.now();
   if(!document.hidden&&S?.node?.name&&(!view()||view()=='settings'))try{const r=await fetch('api/host/cpu',{redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(5000)});
@@ -817,11 +840,14 @@ function ask(title,text,warn,yes,opts){return new Promise(res=>{const d=$('#dlg'
 async function post(url,body){
   const r=await fetch(url,{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json','X-Painel':'1'},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(errText(j));return j}
-for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
+for(const el of[$('#grid'),$('#sgrid'),$('#agrid')])el.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   if('menu'in b.dataset){const r=b.getBoundingClientRect();return openMenu(b.dataset,r.right,r.bottom+4)}
   if(b.dataset.yml)return openYaml(+b.dataset.id,b.dataset.yml);
   if(b.dataset.log)return openLog(+b.dataset.id,b.dataset.log,b.dataset.n);
+  if(b.dataset.pt)return openPorts(+b.dataset.id,b.dataset.pt);
+  if(b.dataset.ap)return editApp(S.apps.find(a=>a.id==b.dataset.ap));
+  if(b.dataset.ag)return editGroup(S.appGroups.find(g=>g.id==b.dataset.ag));
   if(b.dataset.s)return stackDo(b.dataset.s,b.dataset.sid,b);
   if(b.dataset.con)return useConsole(b.dataset.con,b)
   if(b.dataset.pr)return openProcs(b.dataset.pr);
@@ -831,13 +857,13 @@ for(const el of[$('#grid'),$('#sgrid')])el.addEventListener('click',async e=>{
   if(b.classList.contains('grip'))return;
   if(b.dataset.srv)return editServer(S.guests.find(g=>g.id==b.dataset.srv));
   if(b.dataset.svc)return pickServices(+b.dataset.svc);
-  if(b.dataset.sec){flipSec(b.dataset.id+'/'+b.dataset.sec);return b.dataset.sec=='stack'?stacksView():guests()}
+  if(b.dataset.sec){flipSec(b.dataset.id+'/'+b.dataset.sec);return b.dataset.sec=='stack'?stacksView():b.dataset.sec=='apps'?appsView():guests()}
   if(b.dataset.gt){const k=b.dataset.id+'/'+b.dataset.gt;shutP.has(k)?shutP.delete(k):shutP.add(k);localStorage.setItem('projetos',JSON.stringify([...shutP]));return guests()}
   if(b.dataset.tog){const id=+b.dataset.tog;shut.has(id)?shut.delete(id):shut.add(id);localStorage.setItem('fechados',JSON.stringify([...shut]));return guests()}
   const id=+b.dataset.id,g=S.guests.find(g=>g.id==id);if(!g)return load();   // the machine was removed in the meantime
   const who=where(id,g.name),c=b.dataset.c;
   if(b.dataset.g)return projectDo(g,b.dataset.g,b.dataset.a);
-  if(c){const a=b.dataset.a,sv=b.closest('.it').dataset.k=='service',k=bkey(id,sv?'service':'docker',c),guests=draw;
+  if(c){const a=b.dataset.a,sv=b.closest('.it')?.dataset.k=='service',k=bkey(id,sv?'service':'docker',c),guests=draw;
     if(a!='start'&&!await ask(t(`ask.${a}`,{name:c}),t(sv?`ask.s${a}.text`:`ask.${a}.text`,{guest:who}),ownWarn([{vmid:id,name:c}]),t(`action.c${a}`)))return;
     busy.add(k);guests();
     try{await post(sv?'api/service':'api/container',{vmid:id,container:c,action:a});toast(t(`toast.c${a}`,{name:c}))}catch(x){toast(`${c}: ${x.message}`,1)}
@@ -945,12 +971,12 @@ async function saveServices(show){$('#ssave').disabled=$('#sauto').disabled=true
 $('#ssave').onclick=()=>saveServices([...pick.on]);$('#sauto').onclick=()=>saveServices(null);$('#scancel').onclick=()=>$('#svc').close();
 
 /* stacks: grupos de containers e serviços criados pelo usuário */
-const view=()=>['stacks','agenda','backup','boot','settings'].find(v=>location.hash=='#'+v)||'',inStacks=()=>['stacks','agenda'].includes(view()),group=()=>S.stacks.filter(s=>!s.sched==(view()!='agenda')),byKind=k=>S.stacks.filter(s=>!!s.sched==k).sort(byName),sameItem=(a,b)=>a.vmid==b.vmid&&a.kind==b.kind&&a.name==b.name,bare=i=>({vmid:i.vmid,kind:i.kind,name:i.name});
+const view=()=>['apps','stacks','agenda','backup','boot','settings'].find(v=>location.hash=='#'+v)||'',inStacks=()=>['stacks','agenda'].includes(view()),group=()=>S.stacks.filter(s=>!s.sched==(view()!='agenda')),byKind=k=>S.stacks.filter(s=>!!s.sched==k).sort(byName),sameItem=(a,b)=>a.vmid==b.vmid&&a.kind==b.kind&&a.name==b.name,bare=i=>({vmid:i.vmid,kind:i.kind,name:i.name});
 const where=(id,name)=>id>=1e9?S.guests.find(g=>g.id==id)?.name||'':`${S.guests.find(g=>g.id==id)?.type=='qemu'?'VM':'CT'} ${id}${name?` (${name})`:''}`;
-let watching=new Set,stackSig='';
+let watching=new Set,stackSig='',appSig='';
 function head(){const v=view(),n=S.node;
   if(n?.name){$('#nname').textContent=n.name;$('#who').textContent=S.user; $('#nsub').textContent=`Proxmox VE ${n.version} · kernel ${n.kernel} · ${n.model.replace(/\(R\)|\(TM\)| CPU/g,'')}`;}
-  $('#vt').textContent=t({stacks:'stack.title',agenda:'view.agenda',backup:'view.backup',boot:'view.boot',settings:'set.button'}[v]||'guests.title');$('#hnew').hidden=!!v;$('#snew').hidden=!inStacks();$('#bknew').hidden=v!='backup'||!bk?.can?.jobs;$('#snew').textContent=t(v=='agenda'?'sch.new':'stack.new');if(v!='boot')$('#bundo').hidden=$('#bsave').hidden=true;$('#bm').setAttribute('aria-label',t('top.menu'));for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.dataset.view==v);if(v&&v!='boot')$('#count').textContent=''}
+  $('#vt').textContent=t({stacks:'stack.title',apps:'view.apps',agenda:'view.agenda',backup:'view.backup',boot:'view.boot',settings:'set.button'}[v]||'guests.title');$('#hnew').hidden=!!v;$('#snew').hidden=!inStacks();$('#agnew').hidden=v!='apps';$('#bknew').hidden=v!='backup'||!bk?.can?.jobs;$('#snew').textContent=t(v=='agenda'?'sch.new':'stack.new');if(v!='boot')$('#bundo').hidden=$('#bsave').hidden=true;$('#bm').setAttribute('aria-label',t('top.menu'));for(const b of $('#tabs').children)b.setAttribute('aria-pressed',b.dataset.view==v);if(v&&v!='boot')$('#count').textContent=''}
 onhashchange=()=>{if(S){draw();scrollTo(0,0)}};
 $('#tabs').onclick=e=>{const b=e.target.closest('.tb');if(b)location.hash=b.dataset.view};
 /* schedules: stacks that start and stop on their own; a container or service is in one of them at most */
@@ -967,12 +993,12 @@ async function putIn(items,id,name){const s=S.stacks.find(x=>x.id==id),bad=items
   try{await post('api/stacks',{id,name:s.name,items:[...s.items,...ok].map(bare)});await load();toast(t('stack.added.all',{item:name,name:s.name,n:nf(ok.length,0)}))}catch(x){toast(x.message,1)}}
 function stacksView(){if(moving)return;$('#sgrid').classList.add('canmove');const ag=view()=='agenda',all=group();
   const sg=JSON.stringify([ag,all,all.map(stackProcs),byKind(true).length,[...busy],I.lang,order.stacks,[...flip].filter(x=>x.endsWith('/stack'))]);if(sg==stackSig)return;stackSig=sg;
-  const f=document.activeElement,fg=f?.matches?.('#sgrid .grip')&&f.closest('[data-key]').dataset.key,fk=$('#sgrid').contains(f)&&!fg?[f.dataset.s,f.dataset.sid,f.dataset.c,f.dataset.n,f.dataset.id,f.dataset.log,f.dataset.yml,f.dataset.sec,f.dataset.prs].join():null;
+  const f=document.activeElement,fg=f?.matches?.('#sgrid .grip')&&f.closest('[data-key]').dataset.key,fk=$('#sgrid').contains(f)&&!fg?[f.dataset.s,f.dataset.sid,f.dataset.c,f.dataset.n,f.dataset.id,f.dataset.log,f.dataset.yml,f.dataset.sec,f.dataset.prs,f.dataset.pt].join():null;
   $('#sgrid').innerHTML=(order.stacks=='name'?[...all].sort(byName):all).map(s=>{const on=s.items.filter(i=>i.on).length,n=s.items.length,j=s.job,r=j?.running,open=shown(s.id,'stack');
     return`<article class="card ${on?'':'off'}" data-key="${s.id}"><div class="head"><button class="b fold" aria-expanded="${open}" data-sec="stack" data-id="${s.id}" aria-label="${esc(s.name)}"><i class="chev"></i></button><i class="dot ${!n||!on?'':on==n?'on':'bad'}"></i><div class="snt"><h3 class="sn" title="${esc(s.name)}">${esc(s.name)}</h3><div class="sub">${esc(t('stack.count',{on:nf(on,0),n:nf(n,0)}))}</div></div><div class="pwr">${stackProcs(s)?`<button class="b" data-prs="${s.id}" data-tip="${esc(t('proc.open'))}" aria-haspopup="dialog" aria-label="${esc(t('proc.open')+': '+s.name)}">${ic('procs')}</button>`:''}${[['start',n&&on<n,'stack.start'],['stop',on,'stack.stop'],['sched',!ag&&n,'sch.put'],['edit',1,ag?'sch.edit':'stack.edit']].filter(x=>x[1]).map(([a,,k])=>`<button class="b" data-s="${a}" data-sid="${s.id}" data-tip="${esc(t('tip.'+k))}" aria-label="${esc(t(k)+': '+s.name)}" ${r?'disabled':''}>${ic(a)}</button>`).join('')}${all.length>1?grip(s.name,'tip.drag.stack'):''}</div></div>
     ${r?`<p class="note" role="status">${esc(t(j.action=='start'?'stack.starting':'stack.stopping',{done:nf(j.done,0),n:nf(j.total,0)}))}</p>`:''}${j&&!r?j.errors.map(x=>`<p class="note err">${esc(x.name+': '+errText(x))}</p>`).join(''):''}
     ${ag?times(s):''}${!open?'':n?`<div class="items">${s.items.map(i=>itemRow(i.vmid,i,where(i.vmid,i.guest))).join('')}</div>`:`<p class="note">${esc(t(ag?'sch.none':'stack.none'))}</p>`}</article>`}).join('')||`<p class="note">${esc(t(ag?'sch.empty':'stack.empty'))}</p>`;
-  if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log,b.dataset.yml,b.dataset.sec,b.dataset.prs].join()==fk)?.focus({preventScroll:true});
+  if(fk)[...$('#sgrid').querySelectorAll('button')].find(b=>[b.dataset.s,b.dataset.sid,b.dataset.c,b.dataset.n,b.dataset.id,b.dataset.log,b.dataset.yml,b.dataset.sec,b.dataset.prs,b.dataset.pt].join()==fk)?.focus({preventScroll:true});
   if(fg)$(`#sgrid [data-key="${fg}"] .grip`)?.focus({preventScroll:true});layout()}
 /* dragging starts from what is on screen, so an alphabetical view turns into the user's own order */
 sortable($('#sgrid'),'.head',async k=>{setOrder({...order,stacks:'manual'});S.stacks.sort((a,b)=>k.indexOf(a.id)-k.indexOf(b.id));stackSig='';stacksView();try{await post('api/stacks/ordem',{ids:k})}catch(x){toast(x.message,1);load()}});
@@ -982,6 +1008,49 @@ async function stackDo(a,id,b){const s=S.stacks.find(s=>s.id==id);if(!s)return;i
   if(a=='sched'){const r=b.getBoundingClientRect(),l=byKind(true);return popMenu(`<p>${esc(t('sch.putall',{name:s.name}))}</p>`+l.map(x=>`<button role="menuitem" data-sid="${x.id}"><i></i>${esc(x.name)}</button>`).join('')+(l.length?'<hr>':'')+`<button role="menuitem"><i>+</i>${esc(t('sch.new'))}</button>`,r.right,r.bottom+4,c=>{$('#menu').hidePopover();putIn(s.items.map(bare),c.dataset.sid,s.name)})}
   if(a=='stop'){if(!await ask(t('stack.ask.stop',{name:s.name}),t('stack.ask.stop.text',{names:names(s.items.map(i=>`${i.name} (${where(i.vmid)})`))}),ownWarn(s.items),t('stack.stop')))return}
   try{await post('api/stacks/acao',{id,action:a});watching.add(id);await load()}catch(x){toast(`${s.name}: ${x.message}`,1)}}
+/* app view: the web addresses the user picked from the ports of the containers */
+const APP_OFF=['gone','guestoff','reading'],hostOf=u=>u.replace(/^https?:\/\//,'').replace(/\/$/,'');
+function appTile(a){const i=a.item,b=busy.has(bkey(a.vmid,'docker',a.container))||!!i.group&&busy.has(a.vmid+'/~'+i.group),c=!APP_OFF.includes(i.st);
+  return`<article class="card app ${i.on?'':'off'}" data-key="${a.id}"><div class="head"><i class="dot ${i.bad?'bad':i.on?'on':''}"></i><div class="snt"><h3 title="${esc(a.name)}"><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" draggable="false">${esc(a.name)}</a></h3></div>
+    <span></span><div class="snt"><div class="sub url" title="${esc(a.url)}">${esc(hostOf(a.url))}</div><div class="sub" title="${esc(a.container+' · '+where(a.vmid,i.guest))}">${esc(a.container+' · '+where(a.vmid,i.guest))}</div><div class="sub">${esc(b?t('action.wait'):svcStatus(i))}</div></div>
+    <div class="pwr">${c?ctl(a.vmid,a.container,[!isLive(i),isLive(i)],b)+`<button class="b" data-log="docker" data-id="${a.vmid}" data-n="${esc(a.container)}" data-tip="${esc(t('log.open'))}" aria-haspopup="dialog" aria-label="${esc(t('log.title',{name:a.container}))}">${ic('log')}</button>`:''}<button class="b" data-ap="${a.id}" data-tip="${esc(t('apps.edit'))}" aria-haspopup="dialog" aria-label="${esc(t('apps.edit')+': '+a.name)}">${ic('edit')}</button>${grip(a.name,'tip.drag.app')}</div></div></article>`}
+function appsView(){if(moving)return;const sg=JSON.stringify([S.apps,S.appGroups,[...busy],I.lang,[...flip].filter(x=>x.endsWith('/apps'))]);if(sg==appSig)return;appSig=sg;
+  const f=document.activeElement,id=b=>[b.closest('[data-key]')?.dataset.key,b.dataset.a,b.dataset.log,b.dataset.ap,b.dataset.ag,b.dataset.sec,b.dataset.id,b.classList.contains('grip'),b.closest('[data-gid]')?.dataset.gid].join(),fk=$('#agrid').contains(f)?f.tagName+id(f):null,gs=S.appGroups;
+  const part=(g,l)=>{const open=!g||shown(g.id,'apps');return`<section class="agrp" ${g?`data-gid="${g.id}"`:''}>${gs.length?`<div class="agh">${g?`<button class="b fold" aria-expanded="${open}" data-sec="apps" data-id="${g.id}" aria-label="${esc(g.name)}"><i class="chev"></i></button>`:''}<div class="t"><h3 title="${esc(g?.name||'')}">${esc(g?g.name:t('apps.nogroup'))}</h3><span class="sub">${nf(l.length,0)}</span></div>${g?`<div class="pwr"><button class="b" data-ag="${g.id}" data-tip="${esc(t('apps.editgroup'))}" aria-haspopup="dialog" aria-label="${esc(t('apps.editgroup')+': '+g.name)}">${ic('edit')}</button>${gs.length>1?grip(g.name,'tip.drag.group'):''}</div>`:''}</div>`:''}<div class="agl" data-group="${g?.id||''}" ${open?'':'hidden'}>${l.map(appTile).join('')||`<p class="note">${esc(t('apps.drop'))}</p>`}</div></section>`};
+  const loose=S.apps.filter(a=>!a.group);
+  $('#agrid').innerHTML=!S.apps.length&&!gs.length?`<p class="note">${esc(t('apps.empty'))}</p>`:gs.map(g=>part(g,S.apps.filter(a=>a.group==g.id))).join('')+(loose.length||gs.length?part(null,loose):'');
+  if(fk)[...$('#agrid').querySelectorAll('button,a')].find(b=>b.tagName+id(b)==fk)?.focus({preventScroll:true});layout()}
+async function appOrder(l){const by=new Map(S.apps.map(a=>[a.id,a]));S.apps=l.flatMap(([g,ids])=>ids.map(i=>({...by.get(i),group:g})));S.appGroups=l.filter(x=>x[0]).map(x=>S.appGroups.find(g=>g.id==x[0]));appSig='';appsView();
+  try{await post('api/apps/ordem',{layout:l})}catch(x){toast(x.message,1);load()}}
+sortable($('#agrid'),'.head',appOrder,{lists:'.agl'});
+sortable($('#agrid'),'.agh',k=>appOrder([...k,null].map(g=>[g,S.apps.filter(a=>(a.group||null)==g).map(a=>a.id)])),{key:'gid'});
+/* a group: only the name; what is in it comes by dragging, or from the edit window of each address */
+let ag=null;
+function editGroup(g){ag=g;$('#agt').textContent=t(g?'apps.editgroup':'apps.newgroup');$('#agname').value=g?.name||'';$('#age').textContent='';$('#agdel').hidden=!g;$('#agd').showModal();$('#agname').focus()}
+$('#agnew').onclick=()=>editGroup();$('#agx').onclick=()=>$('#agd').close();
+$('#agf').onsubmit=async e=>{e.preventDefault();try{await post('api/apps/grupo',{...(ag?{id:ag.id}:{}),name:$('#agname').value.trim()});$('#agd').close();await load()}catch(x){$('#age').textContent=x.message}};
+$('#agdel').onclick=async()=>{if(!await ask(t('theme.ask',{name:ag.name}),t('apps.delgroup.text'),'',t('apps.delgroup')))return;try{await post('api/apps/grupo/apagar',{id:ag.id});$('#agd').close();await load()}catch(x){$('#age').textContent=x.message}};
+/* an address: new, from a port, or an existing one */
+let ap=null;
+function editApp(a,urls=[],guess){if(!a)return;ap=a;$('#aph').textContent=t(a.id?'apps.edit':'apps.add');$('#apn').textContent=t('apps.from',{name:a.container,port:a.port,guest:where(a.vmid,S.guests.find(g=>g.id==a.vmid)?.name)})+(a.id||urls.length?'':' '+t(guess?'apps.guess':'apps.noaddress'));
+  $('#apname').value=a.name;$('#apurl').value=a.url||urls[0]||guess||'http://';$('#ape').textContent='';$('#apdel').hidden=!a.id;
+  $('#apg').replaceChildren(new Option(t('apps.nogroup'),''),...S.appGroups.map(g=>new Option(g.name,g.id)));$('#apg').value=a.group||'';$('#apg').parentElement.hidden=!S.appGroups.length;
+  $('#aps').innerHTML=urls.length>1?urls.map(u=>`<button type="button" class="b" data-u="${esc(u)}">${esc(u)}</button>`).join(''):'';$('#aps').setAttribute('aria-label',t('apps.suggested'));urlMark();$('#apd').showModal();$('#apname').focus();$('#apname').select()}
+const urlMark=()=>{for(const b of $('#aps').children)b.setAttribute('aria-pressed',b.dataset.u==$('#apurl').value)};
+$('#apurl').oninput=urlMark;$('#aps').onclick=e=>{const b=e.target.closest('button');if(b){$('#apurl').value=b.dataset.u;urlMark()}};$('#apx').onclick=()=>$('#apd').close();
+$('#apf').onsubmit=async e=>{e.preventDefault();const name=$('#apname').value.trim();
+  try{await post('api/apps',{...(ap.id?{id:ap.id}:{vmid:ap.vmid,container:ap.container,port:ap.port}),name,url:$('#apurl').value.trim(),group:$('#apg').value||null});$('#apd').close();await load();drawPorts();toast(t(ap.id?'apps.saved':'apps.added',{name}))}catch(x){$('#ape').textContent=x.message}};
+$('#apdel').onclick=async()=>{if(!await ask(t('apps.ask.remove',{name:ap.name}),t('apps.ask.remove.text'),'',t('apps.remove')))return;try{await post('api/apps/apagar',{id:ap.id});$('#apd').close();await load();drawPorts()}catch(x){$('#ape').textContent=x.message}};
+/* the ports of a container: every one of them; only the ones that speak HTTP or HTTPS can go to the app view */
+let pt=null;
+async function openPorts(id,name){const me=pt={id,name,d:null};$('#pth').textContent=t('port.title',{name});$('#ptn').textContent=t('port.reading');$('#ptl').innerHTML='';$('#pte').textContent='';$('#ptd').showModal();
+  try{const r=await fetch(`api/portas?vmid=${id}&name=${encodeURIComponent(name)}`,{cache:'no-store'}),j=await r.json();if(pt!=me)return;if(!r.ok)throw Error(errText(j));me.d=j;drawPorts()}catch(x){if(pt==me){$('#ptn').textContent='';$('#pte').textContent=x.message}}}
+function drawPorts(){if(!pt?.d)return;const{id,name,d}=pt,l=d.ports;$('#ptn').textContent=!l.length?t(d.on?'port.none':'port.none.off'):d.on?'':t('port.off');
+  $('#ptl').innerHTML=l.map((x,n)=>{const web=['http','https'].includes(x.kind),num=x.host||x.port,a=x.proto=='tcp'&&S.apps.find(a=>a.vmid==id&&a.container==name&&a.port==num),ad=x.scope=='inside'?'':x.ip||d.addr,ip=ad?(ad.includes(':')?`[${ad}]`:ad)+':':'';
+    const sub=[t('port.'+x.scope,{address:ip+num}),x.host&&x.host!=x.port&&t('port.to',{port:x.port}),x.proto=='tcp'&&d.on&&(x.kind=='closed'?t('port.closed'):!x.kind&&t('port.unknown'))].filter(Boolean).join(' · ');
+    return`<div class="it"><span class="kd ${web?'web':''}">${esc(web?x.kind.toUpperCase():x.proto.toUpperCase())}</span><div class="t"><b>${num}</b><div class="sub wr">${esc(sub)}</div></div>${web||a?`<button class="b" data-po="${n}" aria-haspopup="dialog" aria-label="${esc(t(a?'apps.edit':'apps.add')+': '+num)}">${esc(t(a?'port.edit':'port.add'))}</button>`:''}</div>`}).join('')}
+$('#ptl').onclick=e=>{const b=e.target.closest('[data-po]');if(!b)return;const x=pt.d.ports[b.dataset.po],port=x.host||x.port,a=S.apps.find(a=>a.vmid==pt.id&&a.container==pt.name&&a.port==port);editApp(a||{vmid:pt.id,container:pt.name,port,name:pt.name},x.urls||[],x.guess)};
+$('#ptx').onclick=()=>$('#ptd').close();$('#ptd').onclose=()=>{pt=null};
 /* menu do item: botão direito ou ⋯. In Machine View, a container of a Compose project brings the whole project along, unless the user unticks it */
 const depOrder=l=>{const out=[],seen=new Set,go=i=>{if(seen.has(i))return;seen.add(i);for(const d of i.deps||[])l.filter(x=>x.svc==d).forEach(go);out.push(i)};[...l].sort(byName).forEach(go);return out};   // what others depend on starts first
 function openMenu(d,x,y){const it={vmid:+d.id,kind:d.k,name:d.n},m=$('#menu'),g=S.guests.find(g=>g.id==it.vmid),pj=!view()&&it.kind=='docker'&&g?.inner?.items.find(i=>i.kind=='docker'&&i.name==it.name)?.group,mates=pj?depOrder(members(g,pj)).map(i=>({vmid:it.vmid,kind:'docker',name:i.name})):[];
@@ -1387,7 +1456,7 @@ $('#bkf').onsubmit=async e=>{e.preventDefault();const j=je.j||{},d={new:!je.j,id
 
 async function settings(){const r=await fetch('api/ajustes',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(errText(j));return j}
 $('#tdown').onclick=async()=>{try{const s=await settings(),d=new Date(),day=[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:PACK,version:2,date:d.toISOString(),current:prefs(),themes:s.themes,services:s.services,stacks:s.stacks,servers:s.servers,consoles:s.consoles,pace:s.pace,watch:s.watch,heat:s.heat},null,1)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:PACK,version:2,date:d.toISOString(),current:prefs(),themes:s.themes,services:s.services,stacks:s.stacks,apps:s.apps,servers:s.servers,consoles:s.consoles,pace:s.pace,watch:s.watch,heat:s.heat},null,1)],{type:'application/json'}));
   a.download=`dashboard-settings-${day}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}catch(x){toast(x.message,1)}};
 $('#tup').onclick=()=>$('#tfile').click();
 $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -1399,7 +1468,7 @@ $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
     const cs=(v2&&p.stacks||[]).filter(x=>now.stacks.some(m=>m.id==x?.id&&JSON.stringify(m)!=JSON.stringify(x))).map(x=>x.name);if(cs.length)w.push(t('set.warn.stacks',{names:names(cs)}));
     if(sv){const df=[...new Set([...Object.keys(sv),...Object.keys(now.services)])].filter(k=>JSON.stringify(sv[k])!=JSON.stringify(now.services[k]));if(df.length)w.push(t('set.warn.services',{names:names(df.map(k=>{const g=S.guests.find(g=>g.id==k);return where(+k,g?.name)}))}))}
     if(!await ask(t('set.ask'),t(v2?'set.ask.text':'set.ask.old',{n:nf(p.themes.length,0)}),w.join(' '),t('set.restore')))return;
-    await post('api/ajustes',{themes:p.themes,...(sv?{services:sv,stacks:p.stacks||[],servers:p.servers||[],consoles:p.consoles||[],pace:p.pace??null,watch:p.watch??null,heat:p.heat??null}:{})});
+    await post('api/ajustes',{themes:p.themes,...(sv?{services:sv,stacks:p.stacks||[],apps:p.apps??null,servers:p.servers||[],consoles:p.consoles||[],pace:p.pace??null,watch:p.watch??null,heat:p.heat??null}:{})});
     await loadThemes();
     if(typeof cur.login=='string'&&cur.login)localStorage.setItem('login',cur.login);
     await usePrefs(cur);
@@ -1409,7 +1478,7 @@ $('#tfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
 const cv=$('#net-bg'),cx=cv.getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;let W,H,P=[],links=[];
 function resize(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;cx.setTransform(d,0,0,d,0,0);
   P=Array.from({length:Math.min(70,W*H/20000|0)},()=>({x:Math.random()*W,y:Math.random()*H,a:(Math.random()-.5)*.22,b:(Math.random()-.5)*.22,s:2+Math.random()*3}));if(S)chart();layout()}
-function layout(){links=[];for(const q of view()?[inStacks()?'#sgrid>.card':view()=='boot'?'#bgrid>.none':view()=='backup'?'#vbackup>.none':'#vset>.card']:['.host>.card','#grid>.card'])link([...document.querySelectorAll(q)])}
+function layout(){links=[];for(const q of view()?[inStacks()?'#sgrid>.card':view()=='apps'?'#agrid>.none':view()=='boot'?'#bgrid>.none':view()=='backup'?'#vbackup>.none':'#vset>.card']:['.host>.card','#grid>.card'])link([...document.querySelectorAll(q)])}
 function link(els){const r=els.map(e=>{const b=e.getBoundingClientRect();return{l:b.left,r:b.right,t:b.top+scrollY,b:b.bottom+scrollY,x:b.left+b.width/2}});
   r.forEach(a=>{const R=r.filter(b=>b.l>=a.r&&b.t<a.b&&b.b>a.t).sort((p,q)=>p.l-q.l)[0];if(R){const y=(Math.max(a.t,R.t)+Math.min(a.b,R.b))/2;links.push([a.r-14,y,R.l+14,y])}
     const D=r.filter(b=>b.t>=a.b&&b.l<a.r&&b.r>a.l).sort((p,q)=>p.t-q.t)[0];if(D){const x=(Math.max(a.l,D.l)+Math.min(a.r,D.r))/2;links.push([x,a.b-14,x,D.t+14])}})}

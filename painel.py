@@ -1330,6 +1330,331 @@ def item_status(i, guests):
     return {**out, **service_item(i["name"], *units_now.get(i["vmid"], {}).get(i["name"], ("", "inactive", "dead")))}
 
 
+# App View: endereços que o usuário escolheu entre as portas web dos containers, em grupos dele. O nome e o endereço são dele; o container só diz o estado.
+APPS_FILE = SETTINGS / "apps.json"   # {"groups": [{"id","name"}], "apps": [{"id","name","url","vmid","container","port","group"}]}, na ordem da tela
+MAX_APPS, MAX_GROUPS = 200, 50
+NO_APPS = {"groups": [], "apps": []}
+try:
+    apps = json.loads(APPS_FILE.read_text())
+except FileNotFoundError:
+    apps = NO_APPS
+
+
+def clean_url(x, code="appurl"):
+    """Só http e https, com um endereço de verdade e sem senha dentro. Sem o começo, vale http://."""
+    x = x.strip() if isinstance(x, str) else ""
+    if x and "://" not in x:
+        x = "http://" + x
+    try:
+        u = urlsplit(x)
+        ok = u.scheme in ("http", "https") and u.hostname and "@" not in u.netloc and (u.port is None or u.port > 0)
+    except ValueError:
+        ok = False
+    if not ok or len(x) > 500 or re.search(r"[\s<>\"'`\\\x00-\x1f\x7f]", x):
+        raise Refuse(code)
+    return x
+
+
+def app_name(d, code):
+    name = d.get("name") if isinstance(d, dict) else None
+    if not isinstance(name, str) or not 0 < len(name.strip()) <= 60:
+        raise Refuse(code)
+    return name.strip()
+
+
+def clean_app(d, aid, groups, code="app"):
+    name = app_name(d, code)
+    if not (type(d.get("vmid")) is int and 0 < d["vmid"] < 2 * EXT and isinstance(d.get("container"), str) and NAME_RE.fullmatch(d["container"])
+            and type(d.get("port")) is int and 0 < d["port"] < 65536 and (d.get("group") is None or d["group"] in groups)):
+        raise Refuse(code)
+    return {"id": aid, "name": name, "url": clean_url(d.get("url"), "appurl" if code == "app" else code), **{k: d.get(k) for k in ("vmid", "container", "port", "group")}}
+
+
+def spot(a):
+    return a["vmid"], a["container"], a["port"]
+
+
+def clean_apps(d, code="setfile"):
+    """O conteúdo inteiro, como vem de um arquivo de ajustes."""
+    if not isinstance(d, dict) or not all(isinstance(l, list) and all(isinstance(x, dict) and isinstance(x.get("id"), str) and re.fullmatch(k + "-[0-9a-f]{12}", x["id"]) for x in l)
+                                          for k, l in (("g", d.get("groups")), ("a", d.get("apps")))):
+        raise Refuse(code)
+    groups = {x["id"]: {"id": x["id"], "name": app_name(x, code)} for x in d["groups"]}
+    return {"groups": list(groups.values()), "apps": list({x["id"]: clean_app(x, x["id"], groups, code) for x in d["apps"]}.values())}
+
+
+def fits(d):
+    """Cada porta de um container entra uma vez só."""
+    if len({*map(spot, d["apps"])}) < len(d["apps"]):
+        raise Refuse("appdup")
+    if len(d["apps"]) > MAX_APPS or len(d["groups"]) > MAX_GROUPS:
+        raise Refuse("applimit", max=MAX_APPS, groups=MAX_GROUPS)
+    return d
+
+
+def app_action(path, d):
+    """Cria, altera, apaga ou ordena os itens e grupos da App View. Nunca mexe nos containers."""
+    global apps
+    with lock:
+        groups, cur, i = {g["id"]: g for g in apps["groups"]}, {a["id"]: a for a in apps["apps"]}, d.get("id")
+        group = "/grupo" in path
+        if i is not None and (not isinstance(i, str) or i not in (groups if group else cur)):
+            raise Refuse("noapp")
+        if path.endswith("/apagar") and i is None:
+            raise Refuse("noapp")
+        if path.endswith("/ordem"):   # {"layout": [[id do grupo ou null, [ids dos itens]], ...]}: o que faltar fica no fim, onde estava
+            l = d.get("layout")
+            if not isinstance(l, list) or not all(isinstance(x, list) and len(x) == 2 and (x[0] is None or isinstance(x[0], str)) and isinstance(x[1], list) and all(isinstance(a, str) for a in x[1]) for x in l):
+                raise Refuse("invalid")
+            l = [x for x in l if x[0] is None or x[0] in groups]
+            groups = {g: groups[g] for g in dict.fromkeys([*(x[0] for x in l if x[0]), *groups])}
+            put = {a: {**cur[a], "group": g} for g, ids in l for a in ids if a in cur}
+            cur = {**put, **{a: x for a, x in cur.items() if a not in put}}
+        elif group and path.endswith("/apagar"):   # os itens ficam, fora de grupo
+            del groups[i]
+            cur = {a: {**x, "group": None} if x["group"] == i else x for a, x in cur.items()}
+        elif group:
+            i = i or "g-" + secrets.token_hex(6)
+            groups[i] = {"id": i, "name": app_name(d, "app")}
+        elif path.endswith("/apagar"):
+            del cur[i]
+        else:
+            i = i or "a-" + secrets.token_hex(6)
+            cur[i] = clean_app({**cur.get(i, {}), **d}, i, groups)
+        new = fits({"groups": list(groups.values()), "apps": list(cur.values())})
+        write_private(APPS_FILE, new)
+        apps = new
+    return {"ok": True, "id": i}
+
+
+# Portas de um container. $1 = nome. Só o que é de rede sai do `docker inspect`: as variáveis de ambiente dele podem ter senhas.
+READ_PORTS = r"""
+f='{{json .State.Running}}|{{.HostConfig.NetworkMode}}|{{json .Config.ExposedPorts}}|{{json .HostConfig.PortBindings}}|{{json .NetworkSettings.Ports}}|{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}'
+x=$(docker inspect --type container --format "$f" "$1") || exit 1
+echo "C|$x"
+m=$(docker inspect --type container --format '{{.HostConfig.NetworkMode}}' "$1")
+case $m in container:*) x=$(docker inspect --type container --format "$f" "${m#container:}") && echo "N|$x"; m=$(docker inspect --type container --format '{{.HostConfig.NetworkMode}}' "${m#container:}");; esac
+if [ "$m" = host ]; then
+  docker top "$1" -eo pid 2>/dev/null | sed -n 's/^ *\([0-9][0-9]*\) *$/P|\1/p'
+  ss -Hlntup 2>/dev/null | sed 's/^/S|/'
+fi
+a=$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -z "$a" ] || echo "A|$a"
+"""
+# Diz se quem atende numa porta fala HTTP ou HTTPS, sem saber que programa é: primeiro tenta o aperto de mão do TLS, depois um GET
+# simples. O mesmo código roda aqui e, para as portas que só abrem dentro de um CT, na rede dele.
+LOOK_WEB = r"""
+import json, socket, ssl, sys, warnings
+from concurrent.futures import ThreadPoolExecutor
+warnings.simplefilter("ignore")
+def web_kind(host, port, name=None, wait=2.5, seen=None):
+    def ask(s):
+        s.sendall(f"GET / HTTP/1.1\r\nHost: {name or host}\r\nUser-Agent: port-check\r\nAccept: */*\r\nConnection: close\r\n\r\n".encode())
+        got = b""
+        while len(got) < 5 or seen is not None and b"\r\n\r\n" not in got and len(got) < 16384:
+            x = s.recv(2048)
+            if not x:
+                break
+            got += x
+        if seen is not None:   # status and where it sends to, to tell one site from another
+            head = got.split(b"\r\n\r\n")[0].decode("latin-1").replace(name or host, "*").split("\r\n")
+            seen[:] = [head[0].split(" ")[1:2], [l.split(":", 1)[1].strip() for l in head if l.lower().startswith("location:")]]
+        return got.startswith(b"HTTP/")
+    try:
+        s = socket.create_connection((host, port), wait)
+    except OSError:
+        return "closed"
+    tls = False
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    c.check_hostname, c.verify_mode = False, ssl.CERT_NONE   # nothing private is sent, and self-signed certificates are common
+    with s:
+        try:
+            with c.wrap_socket(s, server_hostname=name) as t:
+                tls = True
+                if ask(t):
+                    return "https"
+        except ssl.SSLError as e:
+            tls = tls or "ALERT" in (e.reason or "")   # it speaks TLS, but refused this greeting
+        except OSError:
+            pass
+    try:
+        with socket.create_connection((host, port), wait) as s:
+            if ask(s):
+                return "https" if tls else "http"
+    except OSError:
+        pass
+    return "other"
+def web_kinds(l):
+    with ThreadPoolExecutor(16) as ex:
+        return list(ex.map(lambda x: web_kind(*x), l))
+"""
+_web = {}
+exec(LOOK_WEB, _web)
+web_kind = _web["web_kind"]
+# O mesmo exame por curl, dentro de uma VM ou máquina remota. $@ = endereço:porta
+CURL_WEB = r"""
+command -v curl >/dev/null 2>&1 || { echo NOCURL; exit; }
+for a in "$@"; do (
+  try() { [ "$(curl -gsk --noproxy '*' --connect-timeout 2 -m 4 -o /dev/null -w '%{http_code}' "$1://$a/" 2>/dev/null)" != 000 ]; }
+  if try https; then echo "$a|https"; elif try http; then echo "$a|http"; else echo "$a|other"; fi ) & done; wait
+"""
+WILD = ("", "0.0.0.0", "::", "*")
+
+
+def port_rows(text):
+    """Saída da READ_PORTS -> (ligado, portas, IP da máquina, nomes do Compose). Uma linha por porta: {"port","proto","host","ip","scope"}"""
+    info, net, pids, socks, addr = None, None, set(), [], None
+    for l in text.splitlines():
+        k, _, v = l.partition("|")
+        if k in ("C", "N"):
+            f = v.split("|")
+            if len(f) == 8:
+                net = f
+                info = info or f
+        elif k == "P":
+            pids.add(v)
+        elif k == "S":
+            socks.append(v)
+        elif k == "A":
+            addr = v
+    if not info:
+        raise Refuse("inner", detail="docker inspect")
+    on, rows = info[0] == "true", {}
+    bound, own = json.loads(net[3]) or {}, json.loads(net[4]) or {}
+    inside = next((x for x in net[5].split() if re.fullmatch(r"[\d.]+|[0-9a-f:]*:[0-9a-f:]+", x)), None)
+
+    def add(port, proto, host, ip, scope):
+        old = rows.get((port, proto, host))
+        rank = ("inside", "local", "lan")
+        if not old or rank.index(scope) > rank.index(old["scope"]):   # 0.0.0.0 e :: são a mesma porta
+            rows[port, proto, host] = {"port": port, "proto": proto, "host": host, "ip": ip, "scope": scope}
+    for key in {**(json.loads(net[2]) or {}), **bound, **own}:
+        port, _, proto = key.partition("/")
+        if net[1] == "host" or not port.isdigit():
+            continue
+        at = [x for x in own.get(key) or bound.get(key) or [] if str(x.get("HostPort", "")).isdigit()]
+        for x in at:
+            ip = x.get("HostIp") or ""
+            add(int(port), proto, int(x["HostPort"]), None if ip in WILD else ip, "local" if ip.startswith("127.") or ip == "::1" else "lan")
+        if not at:
+            add(int(port), proto, None, inside, "inside")
+    for l in socks:
+        f = l.split()
+        if len(f) < 6 or not pids & set(re.findall(r"pid=(\d+)", l)):
+            continue
+        ip, _, port = f[4].rpartition(":")
+        ip = ip.strip("[]").split("%")[0]
+        if port.isdigit():
+            add(int(port), "udp" if f[0] == "udp" else "tcp", int(port), None if ip in WILD else ip, "local" if ip.startswith("127.") or ip == "::1" else "lan")
+    return on, sorted(rows.values(), key=lambda r: (r["scope"] == "inside", r["host"] or r["port"], r["proto"])), addr, [x for x in info[6:] if x and x != "<no value>"]
+
+
+def check_ports(vmid, rows):
+    """Põe em cada porta TCP o que atende nela: http, https, other ou closed. None = não deu para testar."""
+    todo = [r for r in rows if r["proto"] == "tcp" and (r["scope"] != "inside" or r["ip"])]
+    at = [(r["ip"] or "127.0.0.1", r["port"] if r["scope"] == "inside" else r["host"]) for r in todo]
+    if not todo:
+        return
+    if vmid < EXT and not is_vm(vmid):
+        pid = subprocess.run(["lxc-info", "-n", str(vmid), "-pH"], capture_output=True, text=True, timeout=10).stdout.strip()
+        if not pid.isdigit():
+            return
+        r = subprocess.run(["nsenter", "-t", pid, "-n", sys.executable, "-I", "-c", LOOK_WEB + "print(json.dumps(web_kinds(json.loads(sys.argv[1]))))", json.dumps(at)],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            print("portas:", r.stderr.strip()[-300:], file=sys.stderr, flush=True)
+            return
+        kinds = json.loads(r.stdout)
+    else:
+        name = lambda x: f"[{x[0]}]:{x[1]}" if ":" in x[0] else "%s:%s" % x
+        got = dict(l.rsplit("|", 1) for l in run(vmid, "sh", "-c", CURL_WEB, "sh", *map(name, at), timeout=40).stdout.splitlines() if "|" in l)
+        kinds = [got.get(name(x)) for x in at]
+    for r, k in zip(todo, kinds):
+        r["kind"] = k
+
+
+# Pergunta ao DNS que a própria máquina usa, sem o /etc/hosts dela: o navegador não o conhece. $@ = nomes ou IPs
+ASK_DNS = r"""
+command -v getent >/dev/null 2>&1 || { echo NOGETENT; exit; }
+o="-s dns"; getent $o hosts 127.0.0.1 >/dev/null 2>&1; [ $? -le 2 ] || o=
+for n in "$@"; do ( case $n in *[!0-9.]*) q=ahostsv4;; *) q=hosts;; esac
+  getent $o $q "$n" 2>/dev/null | awk -v n="$n" -v q=$q '{print n "|" (q == "hosts" ? $2 : $1)}' | sort -u ) & done; wait
+"""
+
+
+def ask_dns(vmid, names):
+    """{nome ou IP: {respostas}} pelo DNS da máquina `vmid`; se ela não tem como perguntar, pelo do host do painel."""
+    out = {n: set() for n in names}
+    lines = run(vmid, "sh", "-c", ASK_DNS, "sh", *names, timeout=25).stdout.splitlines() if names else []
+    if "NOGETENT" in lines:
+        for n in names:
+            try:
+                out[n] = {socket.gethostbyaddr(n)[0]} if re.fullmatch(r"[\d.]+", n) else addresses(n) - {n}
+            except (OSError, UnicodeError):
+                pass
+        return out
+    for l in lines:
+        n, _, v = l.partition("|")
+        if n in out and v:
+            out[n].add(v.rstrip(".").lower())
+    return out
+
+
+def web_names(vmid, words, ips):
+    """Endereços com nome para um container: o DNS da máquina diz o nome do IP dela, e `nome-do-container.domínio` costuma ser o do
+    proxy reverso. Só entram os que respondem. Devolve (nome da máquina ou None,
+    [nomes que levam à máquina], [endereços que respondem])."""
+    ptr = [n for v in ask_dns(vmid, ips).values() for n in sorted(v) if re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)+", n) and not re.fullmatch(r"[\d.]+", n)]
+    domains = dict.fromkeys(h.split(".", 1)[1] for h in (HOST, *ptr) if h.count(".") > 1 and not re.fullmatch(r"[\d.]+", h))
+    probe = {d: f"{secrets.token_hex(6)}.{d}" for d in domains}
+    names = [f"{w}.{d}" for d in domains for w in words if f"{w}.{d}" != HOST]
+    got = ask_dns(vmid, [*dict.fromkeys([*ptr, *probe.values(), *names])])
+    own = next((n for n in ptr if got[n] & set(ips)), None)   # um nome que não leva de volta à máquina não serve
+    # domínio que responde igual a qualquer nome: a resposta não prova nada
+    tries = [n for n in names if got[n] and got[n] != got[probe[n.split(".", 1)[1]]]]
+
+    def look(n):
+        """Só vale o nome que o proxy conhece: se um nome inventado recebe a mesma resposta, é o site padrão dele."""
+        ip, bogus = sorted(got[n])[0], probe[n.split(".", 1)[1]]
+        for k, port in (("https", 443), ("http", 80)):
+            a, b = [], []
+            if web_kind(ip, port, n, seen=a) == k and (web_kind(ip, port, bogus, seen=b) != k or a != b):
+                return f"{k}://{n}"
+    known = [n for n in tries if got[n] & set(ips)]
+    if not tries:
+        return own, known, []
+    with ThreadPoolExecutor(8) as ex:
+        return own, known, [u for u in ex.map(look, tries) if u]
+
+
+def container_ports(vmid, name):
+    """Todas as portas de um container, com o que atende em cada uma e os endereços sugeridos para as que são web."""
+    if vmid not in inner or not NAME_RE.fullmatch(name) or name not in {i["name"] for i in inner[vmid]["items"] if i["kind"] == "docker"}:
+        raise Refuse("nocontainer")
+    r = run(vmid, "sh", "-c", READ_PORTS, "sh", name, timeout=25)
+    if r.returncode and not r.stdout:
+        raise Refuse("vanished" if GONE_RE.search(r.stderr) else "docker", **({"name": name} if GONE_RE.search(r.stderr) else {"detail": (r.stderr.strip() or "?")[:300]}))
+    on, rows, addr, project = port_rows(r.stdout)
+    for x in rows:
+        x["kind"] = None
+    if on:
+        check_ports(vmid, rows)
+    g = next((g for g in state["guests"] if g["id"] == vmid), {})
+    addr = servers[vmid]["host"] if vmid in servers else g.get("ip") or addr
+    web = [x for x in rows if x["kind"] in ("http", "https")]
+    if web:
+        base = name.lower()
+        others = {i["name"].lower() for i in inner[vmid]["items"] if i["kind"] == "docker"} - {base}   # o nome de um vizinho leva ao vizinho
+        words = [w for w in dict.fromkeys([base, *(x.lower() for x in project), re.split(r"[-_.]", base)[0]]) if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", w) and w not in others]
+        ips = list(dict.fromkeys(x for x in (addr, *(x["ip"] for x in web if x["scope"] == "lan")) if x and re.fullmatch(r"[\d.]+", x)))
+        own, known, named = web_names(vmid, words, ips)
+        for x in web:
+            port = "" if x["host"] == {"http": 80, "https": 443}[x["kind"]] else f":{x['host']}"
+            here = [h for h in (*known, None if known else own, x["ip"] or addr) if h] if x["scope"] == "lan" else []
+            x["urls"] = [*named, *(f"{x['kind']}://{'[%s]' % h if ':' in h else h}{port}" for h in here)]
+            x["guess"] = f"https://{known[0]}" if known and not x["urls"] else None   # o nome existe, mas o endereço não foi confirmado
+    return {"on": on, "addr": addr, "ports": rows}
+
+
 # Perfis de pausa: quantos segundos esperar entre um container e o próximo, ao desligar e ao ligar. Um perfil é de uma máquina
 # ou global (vmid 0). Vale o da máquina; sem nenhum dela, o global; sem global, ou com os perfis desligados, tudo vai direto.
 # Tudo o que é automático (stacks, projetos, ligar a máquina) usa o padrão; ao desligar uma máquina, a página pergunta qual usar.
@@ -2363,7 +2688,7 @@ def notes(code):
 def restore_settings(d):
     """Restaura temas e escolhas de serviços de um arquivo. Tudo ou nada: um item inválido recusa o arquivo inteiro.
     Temas, stacks e servidores que não estão no arquivo ficam; as escolhas de serviços passam a ser exatamente as do arquivo (se ele as tiver)."""
-    global chosen, stacks, servers, consoles
+    global chosen, stacks, servers, consoles, apps
     new, services, groups = d.get("themes"), d.get("services"), d.get("stacks", [])
     if not isinstance(new, list) or len(new) > MAX_THEMES or not (services is None or isinstance(services, dict) and len(services) <= 500):
         raise Refuse("setfile")
@@ -2388,6 +2713,7 @@ def restore_settings(d):
         raise Refuse("setfile")
     access = {c["id"]: c for c in map(clean_access, access)}
     rhythm = clean_pace(d["pace"], "setfile") if d.get("pace") is not None else None
+    shown = clean_apps(d["apps"]) if d.get("apps") is not None else NO_APPS
     seen = clean_watch(d["watch"], "setfile") if d.get("watch") is not None else None
     warm = clean_heat(d["heat"], "setfile") if d.get("heat") is not None else None
     with lock:
@@ -2397,6 +2723,8 @@ def restore_settings(d):
         one_schedule([*(x for x in merged.values() if x["id"] not in groups), *groups.values()])
         if len({*servers, *hosts}) > MAX_SERVERS:
             raise Refuse("serverlimit", max=MAX_SERVERS)
+        spots, ids = {*map(spot, shown["apps"])}, {x["id"] for l in shown.values() for x in l}   # a mesma porta: vale o do arquivo
+        shown = fits({"groups": shown["groups"] + [g for g in apps["groups"] if g["id"] not in ids], "apps": shown["apps"] + [x for x in apps["apps"] if x["id"] not in ids and spot(x) not in spots]})
         themes = {**{x["id"]: x for x in read_themes()}, **new}
         if len(themes) > MAX_THEMES:
             raise Refuse("themelimit", max=MAX_THEMES)
@@ -2416,6 +2744,9 @@ def restore_settings(d):
         if groups:
             write_private(STACKS_FILE, list(merged.values()))
             stacks = list(merged.values())
+        if shown != apps:
+            write_private(APPS_FILE, shown)
+            apps = shown
     if rhythm:
         save_pace(rhythm)
     if seen:
@@ -4765,6 +5096,8 @@ class H(BaseHTTPRequestHandler):
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"]), **({"next": next_rule(s, time.time())} if s.get("sched") else {})} for s in stacks]
+            out["apps"] = [{**a, "item": item_status({"vmid": a["vmid"], "kind": "docker", "name": a["container"]}, by_id)} for a in apps["apps"]]
+            out["appGroups"] = apps["groups"]
             return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "cpu": list(cpu_log), "now": time.time()})
         if path in ("/api/backup", "/api/backup/opcoes", "/api/backup/datas", "/api/backup/andamento"):
             if not logged:
@@ -4806,7 +5139,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/preferencias":
             return self.send(200, read_prefs().get(logged) or {}) if logged else self.send(401, {"error": "session"})
         if path == "/api/ajustes":
-            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace, "watch": watch, "heat": heat}) if logged else self.send(401, {"error": "session"})
+            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "apps": apps, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace, "watch": watch, "heat": heat}) if logged else self.send(401, {"error": "session"})
         if re.fullmatch(r"/api/services/\d{1,10}", path):
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -4873,6 +5206,20 @@ class H(BaseHTTPRequestHandler):
                 return self.send(502, {"error": "proxmox", "detail": str(e) or type(e).__name__})
         if path == "/api/console":
             return self.console(logged)
+        if path == "/api/portas":
+            if not logged:
+                return self.send(401, {"error": "session"})
+            q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            if not re.fullmatch(r"\d{1,10}", q.get("vmid", "")):
+                return self.send(400, {"error": "invalid"})
+            try:
+                return self.send(200, container_ports(int(q["vmid"]), q.get("name", "")))
+            except Refuse as e:
+                return self.send(409, e.out)
+            except subprocess.TimeoutExpired:
+                return self.send(504, {"error": "timeout"})
+            except (OSError, ValueError) as e:
+                return self.send(502, {"error": "inner", "detail": str(e)[:160]})
         if path == "/api/log":
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -4911,7 +5258,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "denied"})
         key, user = self.session()
         try:
-            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas", "/api/backup/agendamento") else 4096
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/apps/ordem", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas", "/api/backup/agendamento") else 4096
             d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
             if not isinstance(d, dict):
                 raise ValueError
@@ -4983,6 +5330,11 @@ class H(BaseHTTPRequestHandler):
                     print(f"acao usuario={user!r} stack={d['id']} acao={d['action']!r} resultado=200", flush=True)
                     return self.send(200, {"ok": True})
                 return self.send(200, stack_action(self.path, d))
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path in ("/api/apps", "/api/apps/apagar", "/api/apps/ordem", "/api/apps/grupo", "/api/apps/grupo/apagar"):
+            try:
+                return self.send(200, app_action(self.path, d))
             except Refuse as e:
                 return self.send(409, e.out)
         if self.path == "/api/preferencias":

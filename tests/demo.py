@@ -335,6 +335,23 @@ p.stack_action("/api/stacks", {"name": "Media", "items": MEDIA})
 p.stack_action("/api/stacks", {"name": "Everything at home", "items": [*MEDIA, {"vmid": 108, "kind": "docker", "name": "updater"}, {"vmid": 108, "kind": "service", "name": "cron"}]})
 p.stack_action("/api/stacks", {"name": "Off at night", "items": MEDIA[1:], "sched": True, "on": True, "rules": [
     {"action": "stop", "at": "23:00", "days": [6, 0, 1, 2, 3]}, {"action": "start", "at": "07:00", "days": [0, 1, 2, 3, 4]}, {"action": "start", "at": "09:30", "days": [5, 6]}]})
+PORTS = {"photos": [(8096, 8096, None, "lan", "http", ["https://photos.example.com", "http://10.0.0.33:8096"]), (8443, 8920, None, "lan", "https", ["https://10.0.0.33:8443"]), (None, 5432, "172.18.0.2", "inside", "other", [])],
+         "music": [(13004, 4533, "127.0.0.1", "local", "http", ["https://music.example.com"]), (4000, 4000, None, "lan", "closed", [])], "films": [(None, 80, "172.18.0.4", "inside", "http", []), (22, 2222, None, "lan", "other", [])]}
+
+
+def container_ports(vmid, name):
+    time.sleep(.6)
+    i = next(i for i in p.inner[vmid]["items"] if i["name"] == name)
+    l = [{"port": c, "proto": "tcp", "host": h, "ip": ip, "scope": sc, "kind": k if i["on"] else None, "urls": u} for h, c, ip, sc, k, u in PORTS.get(name, [])]
+    return {"on": i["on"], "addr": "10.0.0.33", "ports": [*l, *([{"port": 51413, "proto": "udp", "host": 51413, "ip": None, "scope": "lan", "kind": None}] if l else [])]}
+
+
+p.container_ports = container_ports
+if not os.environ.get("NOAPPS"):
+    GR = [p.app_action("/api/apps/grupo", {"name": n})["id"] for n in ("Media", "Work", "A group with quite a long name to see how it fits")]
+    for n, u, c, port, g in (("Photos", "https://photos.example.com", "photos", 8096, GR[0]), ("Music", "https://music.example.com", "music", 13004, GR[0]), ("Films and series, the whole collection", "https://films.a-really-long-address.example.com:8443/library/home", "films", 80, GR[1]),
+                             ("Updater", "http://10.0.0.33:9000", "updater", 9000, None), ("Old wiki", "http://10.0.0.33:9100", "wiki", 9100, None)):
+        p.app_action("/api/apps", {"name": n, "url": u, "vmid": 108, "container": c, "port": port, "group": g})
 p.HEAT_PCT = p.DATA / "max_perf_pct"
 p.DATA.mkdir(parents=True, exist_ok=True)
 p.HEAT_PCT.write_text("60")
