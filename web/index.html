@@ -41,7 +41,7 @@ h2 small{font:400 12.5px var(--bf);letter-spacing:0;color:var(--dim);margin-left
 .bar .row span:last-child{white-space:nowrap}
 .rs{margin-top:22px}
 .host>.card:nth-child(2){display:flex;flex-direction:column}
-.host .chart{flex:1 0 148px}.two2{margin-top:14px;flex-wrap:wrap}.two2 .lbl{flex:none;white-space:nowrap}
+.host .chart{flex:1 0 148px}.host .nh .lbl{flex:none;white-space:nowrap}.nh.net{margin-top:14px;flex-wrap:wrap}
 #rn{margin-top:12px}
 .over .row span:last-child{color:var(--errink);font-weight:700}
 .track{height:10px;border-radius:6px;background:var(--track);margin-top:5px;box-shadow:inset 0 1px 3px #0006}
@@ -253,9 +253,9 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   <section class="host" aria-label="Host">
     <div class="card"><div class="hh"><h3 id="hn"></h3><div class="pwr" id="hc"></div></div><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
       <div class="lbl rs" data-t="host.reserved"></div><div id="rs"></div><p class="note" id="rn"></p></div>
-    <div class="card"><div class="nh"><div class="key" id="cpukey"></div><select id="nspan"></select></div>
+    <div class="card"><div class="nh"><div class="lbl"><span data-t="host.cpuuse"></span><button class="hwb" id="cwatch"></button></div><div class="key" id="cpukey"></div><select id="nspan"></select></div>
       <div class="chart" id="cpuchart"></div>
-      <div class="nh two2"><div class="lbl"><span data-t="host.network"></span><button class="hwb" id="nwatch"></button></div><div class="key" id="key"></div></div>
+      <div class="nh net"><div class="lbl"><span data-t="host.network"></span><button class="hwb" id="nwatch"></button></div><div class="key" id="key"></div></div>
       <div class="chart" id="chart"></div></div>
     <div class="card"><div class="lbl" data-t="host.storage"></div><div id="st"></div></div>
   </section>
@@ -474,13 +474,16 @@ function curve(P){const n=P.length,f=v=>v.toFixed(1),s=P.slice(1).map((p,k)=>(p[
   return d}
 /* two charts, one period: the host's CPU and its network. Passing over one marks the same moment on both */
 function chart(){
-  const nb=$('#nwatch'),on=S.watch?.net!==false,nk=on+I.lang;if(nb.was!=nk){nb.was=nk;nb.innerHTML=ic(on?'eye':'eyeoff');nb.dataset.tip=watchTip(on);nb.setAttribute('aria-label',watchTip(on)+': '+t('host.network'));nb.setAttribute('aria-pressed',on)}
-  const live=netSpan<=LIVE,secs=netSpan*60;if(!live&&Date.now()-asked>3e4)loadPast();
+  const on=S.watch?.net!==false,con=S.watch?.cpu!==false;
+  for(const[b,o,n,el]of[[$('#nwatch'),on,'host.network',$('#chart')],[$('#cwatch'),con,'host.cpuuse',$('#cpuchart')]]){const k=o+I.lang;
+    if(b.was!=k){b.was=k;b.innerHTML=ic(o?'eye':'eyeoff');b.dataset.tip=watchTip(o);b.setAttribute('aria-label',watchTip(o)+': '+t(n));b.setAttribute('aria-pressed',o)}
+    el.classList.toggle('no',!o);if(!o){el.innerHTML=`<p class="note">${esc(t('watch.isoff'))}</p>`;el.onpointermove=el.onpointerleave=null}}
+  $('#nspan').hidden=!on&&!con;
+  const live=netSpan<=LIVE,secs=netSpan*60;if(!live&&(on||con)&&Date.now()-asked>3e4)loadPast();
   const l=S.net.at(-1),u=S.cpu?.at(-1),key=(c,n,v)=>`<span><i style="background:${c}"></i>${esc(n)}${v==null?'':` <b>${v}</b>`}</span>`,p1=v=>pct(v*100,1,1);
-  $('#cpukey').innerHTML=key('var(--green)',t('host.cpuuse'),u&&p1(u[1]));
+  $('#cpukey').innerHTML=con&&u?key('var(--green)','',p1(u[1])):'';
   $('#key').innerHTML=on&&l?key('var(--cyan)',t('host.in'),size(l[1])+'/s')+key('var(--violet)',t('host.out'),size(l[2])+'/s'):'';
-  $('#chart').classList.toggle('no',!on);if(!on)$('#chart').innerHTML=`<p class="note">${esc(t('watch.isoff'))}</p>`;
-  const plots=[{el:$('#cpuchart'),d:live?S.cpu||[]:past?.cpu||[],id:'c',title:t('host.cpuuse'),floor:.02,cap:1,steps:[.005,.01,.02,.05,.1,.2,.25],axis:(v,s)=>pct(v*100,s<.01?1:0,s<.01?1:0),val:p1,lines:[['var(--green)',t('host.cpu')]]},
+  const plots=[...con?[{el:$('#cpuchart'),d:live?S.cpu||[]:past?.cpu||[],id:'c',title:t('host.cpuuse'),floor:.02,cap:1,steps:[.005,.01,.02,.05,.1,.2,.25],axis:(v,s)=>pct(v*100,s<.01?1:0,s<.01?1:0),val:p1,lines:[['var(--green)',t('host.cpu')]]}]:[],
     ...on?[{el:$('#chart'),d:live?S.net:past?.points||[],id:'n',title:t('host.traffic'),floor:1024,cap:1/0,steps:[0,1,2,3,4].flatMap(e=>[1,2,5,10,20,50,100,200,500].map(m=>m*1024**e)),axis:v=>v?size(v)+'/s':'0',val:v=>size(v)+'/s',lines:[['var(--cyan)',t('host.in')],['var(--violet)',t('host.out')]]}]:[]];
   const end=Math.max(...plots.map(o=>o.d.at(-1)?.[0]||0)),t1=live?end:Math.max(S.now,end),t0=t1-secs,step=live?4:past?.step||60,far=live?90:step*2.5,ok=[];
   for(const o of plots){
@@ -568,7 +571,7 @@ function items(g){
 /* one click: follow the host network or not */
 const watchTip=on=>t(on?'watch.off':'watch.on');
 async function setWatch(x){hideTip();try{S.watch=await post('api/monitoramento',x);past=null;asked=0;if(!view())chart()}catch(e){toast(e.message,1)}}
-$('#nwatch').onclick=()=>setWatch({net:!S?.watch?.net});
+$('#nwatch').onclick=()=>setWatch({net:S?.watch?.net===false});$('#cwatch').onclick=()=>setWatch({cpu:S?.watch?.cpu===false});
 const hwBtn=g=>S.can?.cpu&&g.hw&&!g.lock?`<button class="hwb" data-hw="${g.id}" data-tip="${esc(t(g.type=='qemu'?'hw.edit.vm':'hw.edit'))}" aria-haspopup="dialog" aria-label="${esc(t(g.type=='qemu'?'hw.edit.vm':'hw.edit')+': '+g.name)}">${ic('edit')}</button>`:'';
 const hwNext=g=>{const x=g.hw?.next;return x?`<p class="note nx"><b>${esc(t('hw.next',{sockets:nf(x.sockets),cores:nf(x.cores),n:nf(x.sockets*x.cores)}))}</b><br>${esc(t('hw.next.text',{sockets:nf(g.hw.sockets),cores:nf(g.hw.cores)}))}</p>`:''};
 let hw=null;

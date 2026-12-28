@@ -303,7 +303,10 @@ class Demo(p.H):
             now = int(time.time())
             for t in range(max(now - 600, p.history[-1][0] + 5 if p.history else 0), now + 1, 5):   # invented live readings
                 p.history.append([t, 9e5 * (1.3 + math.sin(t / 60)) + t * 7919 % 400000, 5e5 * (1.2 + math.cos(t / 90)) + t * 104729 % 300000])
-            for t in range(max(now - 600, p.cpu_log[-1][0] + 4 if p.cpu_log else 0), now + 1, 4):
+            for l, k in ((p.history, 'net'), (p.cpu_log, 'cpu')):
+                if not p.watch[k]:
+                    l.clear()
+            for t in range(max(now - 600, p.cpu_log[-1][0] + 4 if p.cpu_log else 0), now + 1, 4) if p.watch['cpu'] else ():
                 p.cpu_log.append([t, .06 + .035 * math.sin(t / 50) + t * 7919 % 400 / 1e4])
         if self.path == "/api/host/cpu":
             p.host_cpu["cpu"] = .1 + time.time() % 10 / 40

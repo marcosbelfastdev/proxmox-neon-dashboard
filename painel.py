@@ -339,26 +339,28 @@ def fan():
     return None
 
 
-# O monitoramento da rede do host pode ser desligado. Vale para todos os aparelhos.
+# Os gráficos da CPU e da rede do host podem ser desligados, cada um por si. Vale para todos os aparelhos.
 WATCH_FILE = SETTINGS / "monitoramento.json"
 
 
-def clean_watch(d, code="invalid"):
-    if not (isinstance(d, dict) and type(d.get("net")) is bool):
+def clean_watch(d, code="invalid", base=None):
+    """Só o que veio muda; o resto fica como em `base` (ligado, sem ela)."""
+    new = {k: d[k] for k in ("net", "cpu") if k in d and not isinstance(d[k], list)} if isinstance(d, dict) else {}   # lista: arquivo antigo, a CPU era por máquina
+    if not new or any(type(v) is not bool for v in new.values()):
         raise Refuse(code)
-    return {"net": d["net"]}
+    return {"net": True, "cpu": True, **(base or {}), **new}
 
 
 try:
     watch = clean_watch(json.loads(WATCH_FILE.read_text()))
 except FileNotFoundError:
-    watch = {"net": True}
+    watch = {"net": True, "cpu": True}
 
 
 def save_watch(d):
     global watch
-    new = clean_watch(d)
     with lock:
+        new = clean_watch(d, base=watch)
         write_private(WATCH_FILE, new)
         watch = new
     poke.set()
@@ -566,7 +568,9 @@ def poll_cpu():
             last, since = now, since or now
             if n % 4 == 0:   # para o gráfico: o uso dos 4 segundos inteiros
                 v, since = cpu_share(since, now), now
-                if v is not None:
+                if not watch["cpu"]:
+                    cpu_log.clear()
+                elif v is not None:
                     cpu_log.append([round(time.time()), round(v, 4)])
         except (OSError, ValueError, IndexError) as e:
             host_cpu["cpu"] = last = since = None

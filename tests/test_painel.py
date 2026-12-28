@@ -545,11 +545,13 @@ class Read(Base):
             e.assert_not_called()
 
     def test_network_monitoring_switch(self):
-        with mock.patch.object(p, "watch", {"net": True}), tempfile.TemporaryDirectory() as d, mock.patch.object(p, "WATCH_FILE", Path(d, "m.json")):
-            self.assertEqual(p.save_watch({"cpu": [108], "net": False}), {"net": False})   # file from the version that also had the CPU
-            self.assertEqual(json.loads(p.WATCH_FILE.read_text()), {"net": False})
-            self.assertEqual(p.save_watch({"net": True}), {"net": True})
-            for bad in ({}, {"net": 1}, {"cpu": 108, "on": True}):
+        with mock.patch.object(p, "watch", {"net": True, "cpu": True}), tempfile.TemporaryDirectory() as d, mock.patch.object(p, "WATCH_FILE", Path(d, "m.json")):
+            self.assertEqual(p.save_watch({"cpu": [108], "net": False}), {"net": False, "cpu": True})   # file from the version that had the CPU of each guest
+            self.assertEqual(json.loads(p.WATCH_FILE.read_text()), {"net": False, "cpu": True})
+            self.assertEqual(p.save_watch({"cpu": False}), {"net": False, "cpu": False})   # one at a time: the other stays as it was
+            self.assertEqual(p.save_watch({"net": True}), {"net": True, "cpu": False})
+            self.assertEqual(p.clean_watch({"net": False}), {"net": False, "cpu": True})   # a file from before the CPU chart
+            for bad in ({}, [], {"net": 1}, {"cpu": 108, "on": True}, {"net": True, "cpu": None}, {"cpu": [1]}):
                 self.refused("invalid", p.save_watch, bad)
 
     def test_default_memory(self):
@@ -1003,6 +1005,14 @@ class NetworkChart(unittest.TestCase):
              mock.patch.object(p.time, "sleep", side_effect=[None] * 7 + [SystemExit]), self.assertRaises(SystemExit):
             p.poll_cpu()
         self.assertEqual([v for _, v in log], [.1, .1])
+
+    def test_cpu_chart_off_keeps_no_readings(self):
+        ticks = iter([(100 * k, 100 * k - 10 * k) for k in range(1, 9)])
+        with mock.patch.object(p, "cpu_log", [[1, .5]]) as log, mock.patch.object(p, "cpu_ticks", lambda: next(ticks)), mock.patch.object(p, "watch", {"net": True, "cpu": False}), \
+             mock.patch.object(p.time, "sleep", side_effect=[None] * 7 + [SystemExit]), self.assertRaises(SystemExit):
+            p.poll_cpu()
+        self.assertEqual(log, [])
+        self.assertAlmostEqual(p.host_cpu["cpu"], .1)   # the live number of the host stays
 
     def test_same_periods_in_the_page(self):
         js = (Path(p.__file__).parent / "web/index.html").read_text()
