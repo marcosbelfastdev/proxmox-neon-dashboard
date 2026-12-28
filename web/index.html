@@ -480,7 +480,7 @@ function chart(){
   $('#cpukey').innerHTML=key('var(--green)',t('host.cpuuse'),u&&p1(u[1]));
   $('#key').innerHTML=on&&l?key('var(--cyan)',t('host.in'),size(l[1])+'/s')+key('var(--violet)',t('host.out'),size(l[2])+'/s'):'';
   $('#chart').classList.toggle('no',!on);if(!on)$('#chart').innerHTML=`<p class="note">${esc(t('watch.isoff'))}</p>`;
-  const plots=[{el:$('#cpuchart'),d:live?S.cpu||[]:past?.cpu||[],id:'c',title:t('host.cpuuse'),floor:.02,cap:1,steps:[.005,.01,.02,.05,.1,.2,.25],axis:v=>pct(v*100,0,v*1000%10?1:0),val:p1,lines:[['var(--green)',t('host.cpu')]]},
+  const plots=[{el:$('#cpuchart'),d:live?S.cpu||[]:past?.cpu||[],id:'c',title:t('host.cpuuse'),floor:.02,cap:1,steps:[.005,.01,.02,.05,.1,.2,.25],axis:(v,s)=>pct(v*100,s<.01?1:0,s<.01?1:0),val:p1,lines:[['var(--green)',t('host.cpu')]]},
     ...on?[{el:$('#chart'),d:live?S.net:past?.points||[],id:'n',title:t('host.traffic'),floor:1024,cap:1/0,steps:[0,1,2,3,4].flatMap(e=>[1,2,5,10,20,50,100,200,500].map(m=>m*1024**e)),axis:v=>v?size(v)+'/s':'0',val:v=>size(v)+'/s',lines:[['var(--cyan)',t('host.in')],['var(--violet)',t('host.out')]]}]:[]];
   const end=Math.max(...plots.map(o=>o.d.at(-1)?.[0]||0)),t1=live?end:Math.max(S.now,end),t0=t1-secs,step=live?4:past?.step||60,far=live?90:step*2.5,ok=[];
   for(const o of plots){
@@ -488,15 +488,15 @@ function chart(){
     o.runs=o.v.reduce((a,p,k)=>(k&&p[0]-o.v[k-1][0]<=far?a.at(-1).push(p):a.push([p]),a),[]);   /* a stretch without readings stays empty */
     const w=Math.max(secs/SOFT,step*.8);o.even=o.runs.map(r=>o.lines.map((_,i)=>soft(r,i+1,w)));
     /* the highest point on screen sets the scale on every reading, so it always reaches near the top; the lines stay on round values */
-    const raw=Math.max(o.floor,...o.even.flat(2));o.max=Math.min(o.cap,raw*1.05);const s=o.steps.find(s=>s*4>raw)||o.steps.at(-1);o.marks=[0,1,2,3,4].map(k=>s*k).filter(m=>m<=o.max);ok.push(o)}
-  const L=Math.max(62,...ok.flatMap(o=>o.marks.map(m=>o.axis(m).length*6.8+10)));   /* room for the longest label, the same on both so the hours line up */
+    const raw=Math.max(o.floor,...o.even.flat(2));o.max=Math.min(o.cap,raw*1.05);const s=o.steps.find(s=>s*4>raw)||o.steps.at(-1);o.step=s;o.marks=[0,1,2,3,4].map(k=>s*k).filter(m=>m<=o.max);ok.push(o)}
+  const L=Math.max(62,...ok.flatMap(o=>o.marks.map(m=>o.axis(m,o.step).length*6.8+10)));   /* room for the longest label, the same on both so the hours line up */
   const when=(s,o)=>new Intl.DateTimeFormat(I.lang,o).format(s*1000),hm={hour:'2-digit',minute:'2-digit'},dm={day:'numeric',month:'short'},mark=m=>!m?t('host.now'):netSpan>1440?when(t1-m*60,dm):netSpan>=360?when(t1-m*60,hm):m<1?ago(m*60,'second','short'):ago(m,'minute','short');
   const B=20,T=8;
   for(const o of ok){const{el,runs,even,marks,max,id}=o,W=el.clientWidth,H=el.clientHeight,x=s=>L+(s-t0)/secs*(W-L-6),y=b=>T+(1-b/max)*(H-T-B);o.x=x;o.W=W;
     const trace=(n,i)=>curve(runs[n].map((p,k)=>[x(p[0]),y(even[n][i][k])])),line=i=>runs.map((r,n)=>trace(n,i)).join('');
     const area=i=>runs.map((r,n)=>`${trace(n,i)}L${x(r.at(-1)[0]).toFixed(1)} ${y(0)}L${x(r[0][0]).toFixed(1)} ${y(0)}Z`).join('');
     el.innerHTML=`<svg role="img" aria-label="${esc(o.title)}"><defs>${o.lines.map(([c],i)=>`<linearGradient id="a${id}${i}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${c}" stop-opacity=".4"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`).join('')}</defs>
-    ${marks.map(m=>`<line x1="${L}" x2="${W-6}" y1="${y(m)}" y2="${y(m)}" stroke="var(--rule)"/><text x="${L-8}" y="${y(m)+4}" text-anchor="end" font-size="11" fill="var(--dim)">${o.axis(m)}</text>`).join('')}
+    ${marks.map(m=>`<line x1="${L}" x2="${W-6}" y1="${y(m)}" y2="${y(m)}" stroke="var(--rule)"/><text x="${L-8}" y="${y(m)+4}" text-anchor="end" font-size="11" fill="var(--dim)">${o.axis(m,o.step)}</text>`).join('')}
     ${[netSpan,netSpan/2,0].map(m=>`<text x="${x(t1-m*60)}" y="${H-3}" font-size="11" fill="var(--dim)" text-anchor="${m==netSpan?'start':m?'middle':'end'}">${esc(mark(m))}</text>`).join('')}
     ${o.lines.map(([c],i)=>`<path d="${area(i)}" fill="url(#a${id}${i})"/><path d="${line(i)}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" style="filter:drop-shadow(0 0 calc(5px*var(--glow)) ${c})"/>`).reverse().join('')}
     <line class="cx" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/></svg><div class="tip" hidden></div>`}
