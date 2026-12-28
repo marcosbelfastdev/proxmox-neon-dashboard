@@ -14,6 +14,7 @@
  "top.signout": "Sair",
  "alert.stale": "O Proxmox não respondeu à última leitura. Os números podem estar velhos.",
  "alert.offline": "Não consegui falar com o painel no servidor. Vou continuar tentando.",
+ "host.cpuuse": "Uso da CPU",
  "host.network": "Rede do host",
  "host.span": "Período",
  "host.nohistory": "O Proxmox não devolveu o histórico. Nova tentativa em instantes.",

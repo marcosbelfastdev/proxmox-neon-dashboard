@@ -988,6 +988,22 @@ class NetworkChart(unittest.TestCase):
         self.assertEqual(m.call_count, 1)
         self.assertIn("timeframe=week", m.call_args[0][1])
 
+    def test_cpu_comes_along(self):
+        p.net_cache.clear()
+        now = 1_000_000 * 60
+        rows = [{"time": now - 60 * k, "cpu": .05} for k in range(30)]   # no network reading: the CPU still has its line
+        with mock.patch.object(p, "pve", return_value=rows), mock.patch.object(p.time, "time", return_value=now):
+            r = p.net_history(30)
+        self.assertEqual((r["points"], len(r["cpu"]), r["cpu"][3][1]), ([], 30, .05))
+        p.net_cache.clear()
+
+    def test_live_cpu_is_the_mean_of_four_seconds(self):
+        ticks = iter([(100 * k, 100 * k - 10 * k) for k in range(1, 9)])
+        with mock.patch.object(p, "cpu_log", []) as log, mock.patch.object(p, "cpu_ticks", lambda: next(ticks)), \
+             mock.patch.object(p.time, "sleep", side_effect=[None] * 7 + [SystemExit]), self.assertRaises(SystemExit):
+            p.poll_cpu()
+        self.assertEqual([v for _, v in log], [.1, .1])
+
     def test_same_periods_in_the_page(self):
         js = (Path(p.__file__).parent / "web/index.html").read_text()
         self.assertEqual([*p.SPANS], json.loads(js.split("SPANS=")[1].split("]")[0] + "]"))

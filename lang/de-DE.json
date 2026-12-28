@@ -14,6 +14,7 @@
  "top.signout": "Abmelden",
  "alert.stale": "Proxmox hat auf die letzte Abfrage nicht geantwortet. Die Werte können veraltet sein.",
  "alert.offline": "Der Dashboard-Server ist nicht erreichbar. Neuer Versuch läuft …",
+ "host.cpuuse": "CPU-Auslastung",
  "host.network": "Netzwerk des Hosts",
  "host.span": "Zeitraum",
  "host.nohistory": "Proxmox hat den Verlauf nicht geliefert. Neuer Versuch in Kürze.",

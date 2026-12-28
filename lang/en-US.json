@@ -14,6 +14,7 @@
  "top.signout": "Sign out",
  "alert.stale": "Proxmox didn't respond to the last poll. These numbers may be out of date.",
  "alert.offline": "Can't reach the dashboard server. Retrying…",
+ "host.cpuuse": "CPU usage",
  "host.network": "Host network",
  "host.span": "Period",
  "host.nohistory": "Proxmox did not return the history. Trying again shortly.",

@@ -182,7 +182,7 @@ def pve(method, path, data=None, **k):
     if "/rrddata" in path:
         step, n = {"hour": (60, 60), "day": (60, 1440), "week": (1800, 336), "month": (1800, 1440)}[path.split("timeframe=")[1].split("&")[0]]
         t1 = int(time.time()) // step * step
-        return [{"time": t, "netin": 9e5 * (1.3 + math.sin(t / 9000)) + t * 7919 % 400000, "netout": 5e5 * (1.2 + math.cos(t / 14000)) + t * 104729 % 300000}
+        return [{"time": t, "netin": 9e5 * (1.3 + math.sin(t / 9000)) + t * 7919 % 400000, "netout": 5e5 * (1.2 + math.cos(t / 14000)) + t * 104729 % 300000, "cpu": .05 + .03 * math.sin(t / 7000) + t * 7919 % 400 / 1e4}
                 if not (step == 60 and 20000 < t1 - t < 26000) else {"time": t} for t in range(t1 - step * n, t1 + 1, step)]
     if path.endswith("/config"):
         return {"description": notes[int(path.split("/")[4])], "digest": "abc"}
@@ -303,6 +303,8 @@ class Demo(p.H):
             now = int(time.time())
             for t in range(max(now - 600, p.history[-1][0] + 5 if p.history else 0), now + 1, 5):   # invented live readings
                 p.history.append([t, 9e5 * (1.3 + math.sin(t / 60)) + t * 7919 % 400000, 5e5 * (1.2 + math.cos(t / 90)) + t * 104729 % 300000])
+            for t in range(max(now - 600, p.cpu_log[-1][0] + 4 if p.cpu_log else 0), now + 1, 4):
+                p.cpu_log.append([t, .06 + .035 * math.sin(t / 50) + t * 7919 % 400 / 1e4])
         if self.path == "/api/host/cpu":
             p.host_cpu["cpu"] = .1 + time.time() % 10 / 40
         super().do_GET()

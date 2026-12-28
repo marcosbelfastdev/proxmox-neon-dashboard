@@ -71,6 +71,7 @@ units_now = {}      # vmid -> {serviço: (load, active, sub)}, todos, para as st
 inner = {}          # vmid -> {"items","custom","error"}
 vm_disk = {}        # vmid -> (usado, total) pelo guest agent
 vm_swap = {}        # vmid -> (usado, total), só VM Linux com guest agent
+cpu_log = deque(maxlen=150)   # [hora, uso da CPU do host de 0 a 1], a média de cada 4 s: os 10 minutos ao vivo
 history = deque(maxlen=150)
 wake = threading.Event()
 poke = threading.Event()   # pede uma leitura do Proxmox agora, sem esperar os 4 s
@@ -378,21 +379,22 @@ SPANS = {1: None, 2: None, 5: None, 10: None, 30: "hour", 60: "hour", 360: "day"
 net_cache = {}   # minutos -> (quando, resposta)
 
 
-def net_points(rows, minutes, now, most=240):
-    """[hora, entrada, saída] em bytes por segundo, com a média de cada trecho; trechos sem medição ficam de fora."""
-    rows = [(r["time"], r["netin"], r["netout"]) for r in rows if r.get("netin") is not None and r.get("netout") is not None and now - minutes * 60 <= r["time"] <= now]
+def net_points(rows, minutes, now, most=240, keys=("netin", "netout"), digits=None):
+    """[hora, entrada, saída] em bytes por segundo, com a média de cada trecho; trechos sem medição ficam de fora. Com outras `keys`, o mesmo para elas."""
+    rows = [(r["time"], *(r[k] for k in keys)) for r in rows if all(r.get(k) is not None for k in keys) and now - minutes * 60 <= r["time"] <= now]
     gaps = [b[0] - a[0] for a, b in zip(rows, rows[1:])]
     step = max(min(gaps, default=60), -(-minutes * 60 // most))
     parts = {}
     for r in rows:
         parts.setdefault(int(r[0] // step), []).append(r)
-    return {"step": step, "points": [[round(sum(c) / len(c)) for c in zip(*p)] for _, p in sorted(parts.items())]}
+    return {"step": step, "points": [[round(sum(c) / len(c), digits if i else None) for i, c in enumerate(zip(*p))] for _, p in sorted(parts.items())]}
 
 
 def net_history(minutes):
     now, old = time.time(), net_cache.get(minutes)
     if not old or now - old[0] > 25:
-        old = net_cache[minutes] = (now, net_points(pve("GET", f"/nodes/{NODE}/rrddata?timeframe={SPANS[minutes]}&cf=AVERAGE"), minutes, now))
+        rows = pve("GET", f"/nodes/{NODE}/rrddata?timeframe={SPANS[minutes]}&cf=AVERAGE")
+        old = net_cache[minutes] = (now, {**net_points(rows, minutes, now), "cpu": net_points(rows, minutes, now, keys=("cpu",), digits=4)["points"]})
     return old[1]
 
 
@@ -554,15 +556,20 @@ host_cpu = {"cpu": None}   # uso da CPU do host no último segundo
 
 def poll_cpu():
     """O Proxmox só recalcula a CPU a cada poucos segundos; aqui a leitura é direto do kernel, uma vez por segundo."""
-    last = None
+    last = since = None
+    n = 0
     while True:
         try:
-            now = cpu_ticks()
+            now, n = cpu_ticks(), n + 1
             if last:
                 host_cpu["cpu"] = cpu_share(last, now)
-            last = now
+            last, since = now, since or now
+            if n % 4 == 0:   # para o gráfico: o uso dos 4 segundos inteiros
+                v, since = cpu_share(since, now), now
+                if v is not None:
+                    cpu_log.append([round(time.time()), round(v, 4)])
         except (OSError, ValueError, IndexError) as e:
-            host_cpu["cpu"] = last = None
+            host_cpu["cpu"] = last = since = None
             print("cpu:", repr(e), file=sys.stderr, flush=True)
         time.sleep(1)
 
@@ -4754,7 +4761,7 @@ class H(BaseHTTPRequestHandler):
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"]), **({"next": next_rule(s, time.time())} if s.get("sched") else {})} for s in stacks]
-            return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "now": time.time()})
+            return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "cpu": list(cpu_log), "now": time.time()})
         if path in ("/api/backup", "/api/backup/opcoes", "/api/backup/datas", "/api/backup/andamento"):
             if not logged:
                 return self.send(401, {"error": "session"})

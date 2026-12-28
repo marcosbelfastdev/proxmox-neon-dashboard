@@ -41,7 +41,7 @@ h2 small{font:400 12.5px var(--bf);letter-spacing:0;color:var(--dim);margin-left
 .bar .row span:last-child{white-space:nowrap}
 .rs{margin-top:22px}
 .host>.card:nth-child(2){display:flex;flex-direction:column}
-.host .chart{flex:1 0 178px}
+.host .chart{flex:1 0 148px}.two2{margin-top:14px;flex-wrap:wrap}.two2 .lbl{flex:none;white-space:nowrap}
 #rn{margin-top:12px}
 .over .row span:last-child{color:var(--errink);font-weight:700}
 .track{height:10px;border-radius:6px;background:var(--track);margin-top:5px;box-shadow:inset 0 1px 3px #0006}
@@ -253,8 +253,10 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
   <section class="host" aria-label="Host">
     <div class="card"><div class="hh"><h3 id="hn"></h3><div class="pwr" id="hc"></div></div><div class="gauges" id="hg"></div><div class="stats" id="hs"></div>
       <div class="lbl rs" data-t="host.reserved"></div><div id="rs"></div><p class="note" id="rn"></p></div>
-    <div class="card"><div class="nh"><div class="lbl"><span data-t="host.network"></span><button class="hwb" id="nwatch"></button></div><select id="nspan"></select></div>
-      <div class="chart" id="chart"></div><div class="key" id="key"></div></div>
+    <div class="card"><div class="nh"><div class="key" id="cpukey"></div><select id="nspan"></select></div>
+      <div class="chart" id="cpuchart"></div>
+      <div class="nh two2"><div class="lbl"><span data-t="host.network"></span><button class="hwb" id="nwatch"></button></div><div class="key" id="key"></div></div>
+      <div class="chart" id="chart"></div></div>
     <div class="card"><div class="lbl" data-t="host.storage"></div><div id="st"></div></div>
   </section>
   <div class="bar2"><h2><span data-t="guests.title" id="vt"></span><small id="count"></small></h2>
@@ -470,34 +472,40 @@ function curve(P){const n=P.length,f=v=>v.toFixed(1),s=P.slice(1).map((p,k)=>(p[
   if(m[0]*s[0]<=0)m[0]=0;if(m[n-1]*s[n-2]<=0)m[n-1]=0;
   for(let k=1;k<n;k++){const h=(P[k][0]-P[k-1][0])/3;d+=`C${f(P[k-1][0]+h)} ${f(P[k-1][1]+m[k-1]*h)} ${f(P[k][0]-h)} ${f(P[k][1]-m[k]*h)} ${f(P[k][0])} ${f(P[k][1])}`}
   return d}
+/* two charts, one period: the host's CPU and its network. Passing over one marks the same moment on both */
 function chart(){
   const nb=$('#nwatch'),on=S.watch?.net!==false,nk=on+I.lang;if(nb.was!=nk){nb.was=nk;nb.innerHTML=ic(on?'eye':'eyeoff');nb.dataset.tip=watchTip(on);nb.setAttribute('aria-label',watchTip(on)+': '+t('host.network'));nb.setAttribute('aria-pressed',on)}
-  $('#nspan').hidden=!on;$('#chart').classList.toggle('no',!on);if(!on){$('#key').innerHTML='';$('#chart').innerHTML=`<p class="note">${esc(t('watch.isoff'))}</p>`;return}
-  const el=$('#chart'),live=netSpan<=LIVE,W=el.clientWidth,H=el.clientHeight;if(!live&&Date.now()-asked>3e4)loadPast();
-  const l=S.net.at(-1),d=live?S.net:past?.points||[],secs=netSpan*60,far=live?90:(past?.step||60)*2.5;
-  $('#key').innerHTML=l?`<span><i style="background:var(--cyan)"></i>${esc(t('host.in'))} <b>${size(l[1])}/s</b></span><span><i style="background:var(--violet)"></i>${esc(t('host.out'))} <b>${size(l[2])}/s</b></span>`:'';
-  if(d.length<2){el.innerHTML=`<p class="note">${esc(t(live?'host.collecting':past?.err?'host.nohistory':past?'host.collecting':'top.connecting'))}</p>`;return}
-  const B=20,T=8,t1=live?d.at(-1)[0]:Math.max(S.now,d.at(-1)[0]),t0=t1-secs,v=d.filter(p=>p[0]>=t0);if(!v.length)return;
-  const runs=v.reduce((a,p,k)=>(k&&p[0]-v[k-1][0]<=far?a.at(-1).push(p):a.push([p]),a),[]);   /* a stretch without readings stays empty */
-  const w=Math.max(secs/SOFT,(live?4:past?.step||60)*.8),even=runs.map(r=>[1,2].map(i=>soft(r,i,w)));
-  /* the highest point on screen sets the scale on every reading, so it always reaches near the top; the lines stay on round values */
-  const raw=Math.max(1024,...even.flat(2)),max=raw*1.05,steps=[0,1,2,3,4].flatMap(e=>[1,2,5,10,20,50,100,200,500].map(m=>m*1024**e)),step=steps.find(s=>s*4>raw),marks=[0,1,2,3].filter(k=>step*k<=max),L=Math.max(62,...marks.map(k=>k?(size(step*k)+'/s').length*6.8+10:0));   /* room for the longest label */
-  const x=s=>L+(s-t0)/secs*(W-L-6),y=b=>T+(1-b/max)*(H-T-B);
-  const trace=(n,i)=>curve(runs[n].map((p,k)=>[x(p[0]),y(even[n][i-1][k])])),line=i=>runs.map((r,n)=>trace(n,i)).join('');
-  const area=i=>runs.map((r,n)=>`${trace(n,i)}L${x(r.at(-1)[0]).toFixed(1)} ${y(0)}L${x(r[0][0]).toFixed(1)} ${y(0)}Z`).join('');
+  const live=netSpan<=LIVE,secs=netSpan*60;if(!live&&Date.now()-asked>3e4)loadPast();
+  const l=S.net.at(-1),u=S.cpu?.at(-1),key=(c,n,v)=>`<span><i style="background:${c}"></i>${esc(n)}${v==null?'':` <b>${v}</b>`}</span>`,p1=v=>pct(v*100,1,1);
+  $('#cpukey').innerHTML=key('var(--green)',t('host.cpuuse'),u&&p1(u[1]));
+  $('#key').innerHTML=on&&l?key('var(--cyan)',t('host.in'),size(l[1])+'/s')+key('var(--violet)',t('host.out'),size(l[2])+'/s'):'';
+  $('#chart').classList.toggle('no',!on);if(!on)$('#chart').innerHTML=`<p class="note">${esc(t('watch.isoff'))}</p>`;
+  const plots=[{el:$('#cpuchart'),d:live?S.cpu||[]:past?.cpu||[],id:'c',title:t('host.cpuuse'),floor:.02,cap:1,steps:[.005,.01,.02,.05,.1,.2,.25],axis:v=>pct(v*100,0,v*1000%10?1:0),val:p1,lines:[['var(--green)',t('host.cpu')]]},
+    ...on?[{el:$('#chart'),d:live?S.net:past?.points||[],id:'n',title:t('host.traffic'),floor:1024,cap:1/0,steps:[0,1,2,3,4].flatMap(e=>[1,2,5,10,20,50,100,200,500].map(m=>m*1024**e)),axis:v=>v?size(v)+'/s':'0',val:v=>size(v)+'/s',lines:[['var(--cyan)',t('host.in')],['var(--violet)',t('host.out')]]}]:[]];
+  const end=Math.max(...plots.map(o=>o.d.at(-1)?.[0]||0)),t1=live?end:Math.max(S.now,end),t0=t1-secs,step=live?4:past?.step||60,far=live?90:step*2.5,ok=[];
+  for(const o of plots){
+    o.v=o.d.filter(p=>p[0]>=t0);if(o.v.length<2){o.el.innerHTML=`<p class="note">${esc(t(live?'host.collecting':past?.err?'host.nohistory':past?'host.collecting':'top.connecting'))}</p>`;o.el.onpointermove=o.el.onpointerleave=null;continue}
+    o.runs=o.v.reduce((a,p,k)=>(k&&p[0]-o.v[k-1][0]<=far?a.at(-1).push(p):a.push([p]),a),[]);   /* a stretch without readings stays empty */
+    const w=Math.max(secs/SOFT,step*.8);o.even=o.runs.map(r=>o.lines.map((_,i)=>soft(r,i+1,w)));
+    /* the highest point on screen sets the scale on every reading, so it always reaches near the top; the lines stay on round values */
+    const raw=Math.max(o.floor,...o.even.flat(2));o.max=Math.min(o.cap,raw*1.05);const s=o.steps.find(s=>s*4>raw)||o.steps.at(-1);o.marks=[0,1,2,3,4].map(k=>s*k).filter(m=>m<=o.max);ok.push(o)}
+  const L=Math.max(62,...ok.flatMap(o=>o.marks.map(m=>o.axis(m).length*6.8+10)));   /* room for the longest label, the same on both so the hours line up */
   const when=(s,o)=>new Intl.DateTimeFormat(I.lang,o).format(s*1000),hm={hour:'2-digit',minute:'2-digit'},dm={day:'numeric',month:'short'},mark=m=>!m?t('host.now'):netSpan>1440?when(t1-m*60,dm):netSpan>=360?when(t1-m*60,hm):m<1?ago(m*60,'second','short'):ago(m,'minute','short');
-  const c=['','var(--cyan)','var(--violet)'];
-  el.innerHTML=`<svg role="img" aria-label="${esc(t('host.traffic'))}"><defs>${[1,2].map(i=>`<linearGradient id="a${i}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${c[i]}" stop-opacity=".4"/><stop offset="1" stop-color="${c[i]}" stop-opacity="0"/></linearGradient>`).join('')}</defs>
-  ${marks.map(k=>`<line x1="${L}" x2="${W-6}" y1="${y(step*k)}" y2="${y(step*k)}" stroke="var(--rule)"/><text x="${L-8}" y="${y(step*k)+4}" text-anchor="end" font-size="11" fill="var(--dim)">${k?size(step*k)+'/s':'0'}</text>`).join('')}
-  ${[netSpan,netSpan/2,0].map(m=>`<text x="${x(t1-m*60)}" y="${H-3}" font-size="11" fill="var(--dim)" text-anchor="${m==netSpan?'start':m?'middle':'end'}">${esc(mark(m))}</text>`).join('')}
-  ${[2,1].map(i=>`<path d="${area(i)}" fill="url(#a${i})"/><path d="${line(i)}" fill="none" stroke="${c[i]}" stroke-width="2" stroke-linejoin="round" style="filter:drop-shadow(0 0 calc(5px*var(--glow)) ${c[i]})"/>`).join('')}
-  <line id="cx" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
-  const show=()=>{const tip=el.querySelector('.tip'),cx=el.querySelector('#cx');if(hover==null){tip.hidden=true;cx.setAttribute('visibility','hidden');return}
-    const p=v.reduce((a,b)=>Math.abs(x(b[0])-hover)<Math.abs(x(a[0])-hover)?b:a),X=x(p[0]);
+  const B=20,T=8;
+  for(const o of ok){const{el,runs,even,marks,max,id}=o,W=el.clientWidth,H=el.clientHeight,x=s=>L+(s-t0)/secs*(W-L-6),y=b=>T+(1-b/max)*(H-T-B);o.x=x;o.W=W;
+    const trace=(n,i)=>curve(runs[n].map((p,k)=>[x(p[0]),y(even[n][i][k])])),line=i=>runs.map((r,n)=>trace(n,i)).join('');
+    const area=i=>runs.map((r,n)=>`${trace(n,i)}L${x(r.at(-1)[0]).toFixed(1)} ${y(0)}L${x(r[0][0]).toFixed(1)} ${y(0)}Z`).join('');
+    el.innerHTML=`<svg role="img" aria-label="${esc(o.title)}"><defs>${o.lines.map(([c],i)=>`<linearGradient id="a${id}${i}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${c}" stop-opacity=".4"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`).join('')}</defs>
+    ${marks.map(m=>`<line x1="${L}" x2="${W-6}" y1="${y(m)}" y2="${y(m)}" stroke="var(--rule)"/><text x="${L-8}" y="${y(m)+4}" text-anchor="end" font-size="11" fill="var(--dim)">${o.axis(m)}</text>`).join('')}
+    ${[netSpan,netSpan/2,0].map(m=>`<text x="${x(t1-m*60)}" y="${H-3}" font-size="11" fill="var(--dim)" text-anchor="${m==netSpan?'start':m?'middle':'end'}">${esc(mark(m))}</text>`).join('')}
+    ${o.lines.map(([c],i)=>`<path d="${area(i)}" fill="url(#a${id}${i})"/><path d="${line(i)}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" style="filter:drop-shadow(0 0 calc(5px*var(--glow)) ${c})"/>`).reverse().join('')}
+    <line class="cx" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/></svg><div class="tip" hidden></div>`}
+  const show=()=>{for(const o of ok){const tip=o.el.querySelector('.tip'),cx=o.el.querySelector('.cx');if(hover==null){tip.hidden=true;cx.setAttribute('visibility','hidden');continue}
+    const p=o.v.reduce((a,b)=>Math.abs(o.x(b[0])-hover)<Math.abs(o.x(a[0])-hover)?b:a),X=o.x(p[0]);
     cx.setAttribute('x1',X);cx.setAttribute('x2',X);cx.setAttribute('visibility','visible');tip.hidden=false;
-    tip.innerHTML=`${esc(live?clock(p[0]):when(p[0],netSpan>720?{...dm,...hm}:hm))}<br>${esc(t('host.in'))} ${size(p[1])}/s<br>${esc(t('host.out'))} ${size(p[2])}/s`;
-    tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,X>W/2?X-tip.offsetWidth-10:X+10))+'px'};
-  el.onpointermove=e=>{hover=e.clientX-el.getBoundingClientRect().left;show()};el.onpointerleave=()=>{hover=null;show()};show()}
+    tip.innerHTML=[esc(live?clock(p[0]):when(p[0],netSpan>720?{...dm,...hm}:hm)),...o.lines.map(([,n],i)=>`${esc(n)} ${o.val(p[i+1])}`)].join('<br>');
+    tip.style.left=Math.max(0,Math.min(o.W-tip.offsetWidth,X>o.W/2?X-tip.offsetWidth-10:X+10))+'px'}};
+  for(const o of ok){o.el.onpointermove=e=>{hover=e.clientX-o.el.getBoundingClientRect().left;show()};o.el.onpointerleave=()=>{hover=null;show()}}show()}
 
 function svcStatus(i){
   const s=i.st=='raw'?i.status:t('svc.'+i.st,i.n?{time:unit(i.n,i.unit),ago:ago(i.n,i.unit)}:{});

@@ -14,6 +14,7 @@
  "top.signout": "Cerrar sesión",
  "alert.stale": "Proxmox no ha respondido a la última lectura. Las cifras pueden estar desactualizadas.",
  "alert.offline": "No se puede conectar con el servidor del panel. Reintentando…",
+ "host.cpuuse": "Uso de la CPU",
  "host.network": "Red del host",
  "host.span": "Periodo",
  "host.nohistory": "Proxmox no devolvió el historial. Se volverá a intentar en breve.",
