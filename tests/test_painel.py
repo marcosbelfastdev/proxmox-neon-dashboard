@@ -1576,6 +1576,56 @@ class Ports(unittest.TestCase):
             self.assertEqual(p.web_names(1, ["films", "proj", "none"], ["10.0.0.5"]), ("box.home.example", ["films.home.example", "proj.home.example"], ["https://films.home.example:443"]))
 
 
+class Updates(Base):
+    OUT = """Remv old-lib [1.0]
+Inst new-kernel (7.0-2 Proxmox:stable [amd64])
+Inst pve-kernel [7.0-1] (7.0-2 Proxmox:stable [amd64]) []
+Conf new-kernel (7.0-2 Proxmox:stable [amd64])
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.out, self.ran, self.tmp = self.OUT, [], tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        def run(cmd, **k):
+            self.ran.append(cmd)
+            return p.subprocess.CompletedProcess(cmd, 0, self.out if "-s" in cmd else "", "")
+        d = Path(self.tmp.name)
+        for m in (mock.patch.object(p.subprocess, "run", run), mock.patch.object(p, "unit_on", lambda u: False), mock.patch.object(p, "APT_LOG", d / "log"), mock.patch.object(p, "APT_DONE", d / "end"),
+                  mock.patch.dict(p.apt, list=[{"name": "pve-kernel", "old": "7.0-1", "new": "7.0-2"}, {"name": "new-kernel", "old": None, "new": "7.0-2"}], job=None, busy=False)):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def test_plan_shows_what_comes_and_goes(self):
+        self.assertEqual(p.apt_plan(), {"install": [{"name": "new-kernel", "old": None, "new": "7.0-2"}, {"name": "pve-kernel", "old": "7.0-1", "new": "7.0-2"}], "remove": ["old-lib"]})
+        self.assertIn("full-upgrade", self.ran[-1])
+        p.apt_plan("pve-kernel")
+        self.assertEqual(self.ran[-1][-3:], ["install", "--only-upgrade", "pve-kernel"])
+
+    def test_only_packages_on_the_list(self):
+        for name in ("bash", "new-kernel", "-o=x", ""):
+            self.refused("aptgone", p.apt_plan, name)
+        self.assertEqual(self.ran, [])
+
+    def test_never_removes_proxmox(self):
+        self.out = "Remv proxmox-ve [9.0]\n" + self.OUT
+        self.refused("aptcore", p.apt_plan)
+
+    def test_installs_only_what_was_accepted(self):
+        plan = p.apt_plan()
+        self.refused("aptchanged", p.apt_install, None, {**plan, "remove": []})
+        self.assertFalse(any(c[0] == "systemd-run" for c in self.ran))
+        p.apt_install(None, plan)
+        self.assertEqual((self.ran[-1][0], self.ran[-1][-1]), ("systemd-run", "full-upgrade"))
+        self.refused("aptbusy", p.apt_install, None, plan)
+
+    def test_end_of_the_installation(self):
+        p.apt["job"] = {"on": True, "name": None, "start": 1, "end": None, "code": None}
+        p.APT_DONE.write_text("100\n")
+        p.read_apt_job()
+        self.assertEqual((p.apt["job"]["on"], p.apt["job"]["code"]), (False, 100))
+
+
 class Drives(Base):
     USB = {"name": "sdb", "kname": "sdb", "path": "/dev/sdb", "size": 1000, "type": "disk", "tran": "usb", "model": "Some_Disk", "serial": "1", "uuid": None, "mountpoints": [None], "maj:min": "8:16", "disc-max": 0,
            "children": [{"name": "sdb1", "kname": "sdb1", "path": "/dev/sdb1", "size": 900, "type": "part", "fstype": "zfs_member", "uuid": "77", "mountpoints": [None], "maj:min": "8:17"}]}

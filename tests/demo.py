@@ -410,6 +410,41 @@ def drive_action(path, d, user):
     return {"ok": True}
 
 
+p.apt.update(checked=int(now) - 5400, list=[
+    {"name": "pve-manager", "title": "Proxmox Virtual Environment Management Tools", "text": "This package contains the Proxmox Virtual Environment management tools: the web interface and its services.", "old": "9.3.1", "new": "9.3.2", "origin": "Proxmox", "section": "admin", "size": 3482000, "disk": 9120000, "url": None},
+    {"name": "openssl", "title": "Secure Sockets Layer toolkit - cryptographic utility", "text": "This package is part of the OpenSSL project's implementation of the SSL and TLS cryptographic protocols for secure communication over the Internet.", "old": "3.5.4-1~deb13u1", "new": "3.5.4-1~deb13u2", "origin": "Debian", "section": "utils", "size": 1490000, "disk": 2460000, "url": None},
+    {"name": "proxmox-kernel-7.0", "title": "Latest Proxmox Kernel Image", "text": "This is a metapackage which will install the latest available proxmox kernel from the 7.0 series.", "old": "7.0.14-36", "new": "7.0.14-37", "origin": "Proxmox", "section": "admin", "size": 45776, "disk": 55296, "url": None},
+    {"name": "proxmox-kernel-7.0.14-37-pve-signed", "title": "Proxmox Kernel Image (signed)", "text": "This package contains the linux kernel and initial ramdisk used for booting.", "old": None, "new": "7.0.14-37", "origin": "Proxmox", "section": "admin", "size": 118000000, "disk": 640000000, "url": None}])
+LOG = []
+
+
+def apt_action(path, d, user):
+    n = d.get("name")
+    pick = [x for x in p.apt["list"] if n in (None, x["name"])]
+    if path.endswith("/plano"):
+        return {"install": [{k: x[k] for k in ("name", "old", "new")} for x in pick], "remove": []}
+    if path.endswith("/novidades"):
+        return {"text": f"{n} ({pick[0]['new']}) trixie; urgency=medium\n\n  * fix a rare race when two tasks end at once\n\n  * update the translations\n\n -- Demo <demo@example.com>"}
+
+    def work():
+        if path.endswith("/buscar"):
+            time.sleep(3)
+            return p.apt.update(busy=False, checked=int(time.time()))
+        for x in pick:
+            LOG.append(f"Unpacking {x['name']} ({x['new']}) ...")
+            time.sleep(1.5)
+        p.apt["list"] = [x for x in p.apt["list"] if x not in pick]
+        p.apt["job"].update(on=False, code=0, end=int(time.time()))
+    if path.endswith("/buscar"):
+        p.apt["busy"] = True
+    else:
+        LOG.clear()
+        p.apt["job"] = {"on": True, "name": n, "start": int(time.time()), "end": None, "code": None}
+    p.threading.Thread(target=work, daemon=True).start()
+    return {"ok": True}
+
+
+p.apt_action, p.apt_page = apt_action, lambda user: {**p.apt, "log": "\n".join(LOG), "can": True, "every": 6}
 p.drive_page, p.read_drives, p.drive_action = drive_page, read_drives, drive_action
 p.drive_use = lambda i: {**USB[i], "guests": [{"id": 108, "name": "docker"}] if CONF[108][2] else [], "procs": PROCS if i == "u2" else [], "storages": ["usb-disk"], "pools": [], "mounts": []}
 read_drives()

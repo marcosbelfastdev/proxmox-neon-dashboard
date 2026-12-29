@@ -3130,6 +3130,7 @@ def can_manage(user):
 
 # o que o painel faz como root: só para quem tem a mesma permissão no Proxmox
 EXTRA = {"cpu": (0, "VM.Config.CPU"), "boot": (0, "VM.Config.Options"), "restart": (1, "Sys.PowerMgmt"), "drives": (1, "Sys.Modify", 3, "Datastore.Allocate"),
+         "updates": (1, "Sys.Modify"), "upgrade": (4, "Sys.Modify", 4, "Sys.Console"),
          "ram": (0, "VM.Config.Memory"), "net": (0, "VM.Config.Network"), "bridge": (2, "SDN.Use"), "disk": (0, "VM.Config.Disk"), "move": (0, "VM.Config.Disk", 3, "Datastore.AllocateSpace"),
          "inside": (0, "VM.GuestAgent.Unrestricted"), "shell": (0, "VM.GuestAgent.Unrestricted"), "notes": (0, "VM.Config.Options"),
          "snapshot": (0, "VM.Snapshot"), "backup": (0, "VM.Backup", 3, "Datastore.AllocateSpace"),
@@ -5485,6 +5486,190 @@ def poll_drives():
         time.sleep(5)
 
 
+# ---------- atualizações dos pacotes do host ----------
+APT_EVERY = 6 * 3600          # de quanto em quanto tempo procura atualizações
+APT_UNIT = "painel-pve-apt"
+APT_LOG, APT_DONE, APT_STAMP = DATA / "apt.log", DATA / "apt.fim", DATA / "apt.lido"
+# fica com os arquivos de configuração do dono e não pergunta nada; apt upgrade não serve no Proxmox, só o full-upgrade
+APT_RUN = ["env", "DEBIAN_FRONTEND=noninteractive", "APT_LISTCHANGES_FRONTEND=none", "NEEDRESTART_MODE=l", "LC_ALL=C.UTF-8",
+           "apt-get", "-y", "-q", "-o", "DPkg::Lock::Timeout=120", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+APT_CORE = {"proxmox-ve", "pve-manager", "qemu-server", "pve-container", "pve-qemu-kvm"}   # se sair um destes, o Proxmox para de funcionar
+apt = {"list": [], "checked": None, "busy": False, "error": None, "job": None, "kernel": None}
+apt_poke, apt_lock = threading.Event(), threading.Lock()
+
+
+def apt_details(l):
+    """Tamanhos e página de cada pacote, pelo apt-cache."""
+    out = {}
+    text = prop("env", "LC_ALL=C.UTF-8", "apt-cache", "show", "--no-all-versions", *(f"{x['Package']}={x['Version']}" for x in l)) if l else ""
+    for block in text.split("\n\n"):
+        f = dict(re.findall(r"^(Package|Size|Installed-Size|Homepage): (.+)$", block, re.M))
+        if f.get("Package"):
+            out[f["Package"]] = {"size": int(f.get("Size") or 0), "disk": int(f.get("Installed-Size") or 0) * 1024, "url": f["Homepage"] if re.match(r"https?://", f.get("Homepage", "")) else None}
+    return out
+
+
+def newer_kernel():
+    """O kernel mais novo instalado, se não for o que está rodando: ele só vale depois de reiniciar."""
+    key = lambda v: [int(x) for x in re.findall(r"\d+", v)]
+    l = sorted((p.name[8:] for p in Path("/boot").glob("vmlinuz-*-pve")), key=key)
+    now = os.uname().release
+    return l[-1] if l and now.endswith("-pve") and key(l[-1]) > key(now) else None
+
+
+def read_updates():
+    l = as_root("get", f"/nodes/{NODE}/apt/update") or []
+    more = apt_details(l)
+    apt["list"] = sorted(({"name": x["Package"], "title": x.get("Title") or "", "text": x.get("Description") or "", "old": x.get("OldVersion"), "new": x["Version"],
+                           "origin": x.get("Origin") or "", "section": x.get("Section") or "", **more.get(x["Package"], {})} for x in l), key=lambda x: (not x["old"], x["name"]))
+    apt["kernel"] = newer_kernel()
+    poke.set()
+
+
+def search_updates():
+    """apt update e a lista nova. Só lê os repositórios; não instala nada."""
+    apt["busy"] = True
+    try:
+        r = subprocess.run(["env", "LC_ALL=C.UTF-8", "apt-get", "update", "-q", "-o", "APT::Update::Error-Mode=any", "-o", "DPkg::Lock::Timeout=60"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=600)
+        bad = [x for x in r.stderr.splitlines() if x.startswith("E:")]
+        apt["error"] = " ".join(bad or [r.stderr.strip()])[:400] or str(r.returncode) if r.returncode else None
+        if not r.returncode:
+            APT_STAMP.touch()
+        read_updates()
+    except Exception as e:
+        apt["error"] = str((getattr(e, "out", None) or {}).get("detail") or e or type(e).__name__)[:400]
+    finally:
+        apt["busy"] = False
+        poke.set()
+
+
+def apt_stamp(*paths):
+    out = []
+    for p in paths:
+        try:
+            out.append(os.stat(p).st_mtime)
+        except OSError:
+            out.append(None)
+    return out
+
+
+def poll_updates():
+    tried, seen = 0, None
+    while True:
+        try:
+            read_apt_job()
+            done = apt_stamp(APT_STAMP)[0] or 0
+            apt["checked"] = round(done) or None
+            asked = apt_poke.is_set()
+            apt_poke.clear()
+            # deu errado: tenta de novo em 1 h
+            if not (apt["job"] or {}).get("on") and (asked or time.time() - max(done, tried + 3600 - APT_EVERY) > APT_EVERY):
+                tried = time.time()
+                search_updates()
+                apt["checked"] = round(apt_stamp(APT_STAMP)[0] or 0) or None
+                seen = apt_stamp("/var/lib/dpkg/status", "/var/cache/apt/pkgcache.bin")
+            elif not (apt["job"] or {}).get("on") and seen != (now := apt_stamp("/var/lib/dpkg/status", "/var/cache/apt/pkgcache.bin")):   # alguém instalou por fora
+                seen = now
+                read_updates()
+        except Exception as e:
+            print("atualizações:", repr(e), file=sys.stderr, flush=True)
+        apt_poke.wait(3 if (apt["job"] or {}).get("on") else 30)
+
+
+def apt_cmd(name):
+    return ["install", "--only-upgrade", name] if name else ["full-upgrade"]
+
+
+def apt_plan(name=None):
+    """O que o apt faria, sem fazer: o que entra e o que sai."""
+    if name is not None and not any(x["name"] == name and x["old"] for x in apt["list"]):
+        raise Refuse("aptgone")
+    r = subprocess.run(["env", "LC_ALL=C.UTF-8", "apt-get", "-s", "-o", "Debug::NoLocking=1", *apt_cmd(name)], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60)
+    if r.returncode:
+        raise Refuse("aptfail", detail=(r.stderr.strip() or r.stdout.strip())[-300:])
+    inst = [{"name": n.split(":")[0], "old": old or None, "new": new} for n, old, new in re.findall(r"^Inst (\S+)(?: \[([^\]]+)\])? \((\S+)", r.stdout, re.M)]
+    gone = [n.split(":")[0] for n in re.findall(r"^Remv (\S+)", r.stdout, re.M)]
+    if APT_CORE & set(gone):
+        raise Refuse("aptcore", names=", ".join(sorted(APT_CORE & set(gone))))
+    if not inst and not gone:
+        raise Refuse("aptgone")
+    return {"install": inst, "remove": gone}
+
+
+def read_apt_job():
+    """O andamento da instalação. Ela roda numa unidade própria: continua mesmo se o painel reiniciar."""
+    job = apt["job"]
+    if job is None and APT_LOG.exists() and unit_on(APT_UNIT):   # o painel reiniciou no meio
+        job = apt["job"] = {"on": True, "name": None, "start": round(APT_LOG.stat().st_ctime), "end": None, "code": None}
+    if not job or not job["on"]:
+        return
+    if APT_DONE.exists() or not unit_on(APT_UNIT):
+        time.sleep(.5)
+        try:
+            code = int(APT_DONE.read_text())
+        except (OSError, ValueError):
+            code = -1   # parou sem terminar
+        job.update(code=code, end=round(time.time()), on=False)
+        print(f"atualizações: instalação de {job['name'] or 'tudo'} terminou com {code}", flush=True)
+        poke.set()
+
+
+def unit_on(unit):
+    return subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=10).stdout.strip() in ("active", "activating", "deactivating")
+
+
+def apt_install(name, plan):
+    """Instala uma ou todas. `plan` é o que a pessoa viu e aceitou: se mudou desde então, não instala."""
+    with apt_lock:
+        if apt["busy"] or (apt["job"] or {}).get("on") or unit_on(APT_UNIT):
+            raise Refuse("aptbusy")
+        now = apt_plan(name)
+        if now != plan:
+            raise Refuse("aptchanged")
+        APT_DONE.unlink(missing_ok=True)
+        write_private(APT_LOG, "")
+        r = subprocess.run(["systemd-run", "--quiet", "--collect", "--unit=" + APT_UNIT, "--description=Painel: apt", "sh", "-c",
+                            'log=$1 fim=$2; shift 2; "$@" >"$log" 2>&1; echo $? >"$fim"', "sh", str(APT_LOG), str(APT_DONE), *APT_RUN, *apt_cmd(name)],
+                           capture_output=True, text=True, timeout=30)
+        if r.returncode:
+            raise Refuse("aptfail", detail=r.stderr.strip()[:300])
+        apt["job"] = {"on": True, "name": name, "start": round(time.time()), "end": None, "code": None}
+    apt_poke.set()
+    poke.set()
+
+
+def apt_page(user):
+    try:
+        text = APT_LOG.read_text(errors="replace")[-6000:] if apt["job"] else ""
+    except OSError:
+        text = ""
+    return {**apt, "log": text, "can": may(user)["upgrade"], "every": APT_EVERY // 3600}
+
+
+def apt_action(path, d, user):
+    require(user, "updates")
+    name = d.get("name")
+    if name is not None and not isinstance(name, str):
+        raise Refuse("invalid")
+    if path.endswith("/buscar"):
+        if apt["busy"] or (apt["job"] or {}).get("on"):
+            raise Refuse("aptbusy")
+        apt["busy"] = True
+        apt_poke.set()
+        return {"ok": True}
+    if path.endswith("/novidades"):
+        x = next((x for x in apt["list"] if x["name"] == name), None)
+        if not x:
+            raise Refuse("aptgone")
+        return {"text": (as_root("get", f"/nodes/{NODE}/apt/changelog", name=name, version=x["new"]) or "")[:20000]}
+    require(user, "upgrade")
+    if path.endswith("/plano"):
+        return apt_plan(name)
+    apt_install(name, d.get("plan"))
+    return {"ok": True}
+
+
 def container_action(vmid, name, action):
     info = inner.get(vmid, {})
     if not NAME_RE.match(name) or name not in {i["name"] for i in info.get("items", []) if i["kind"] == "docker"}:
@@ -5859,6 +6044,7 @@ class H(BaseHTTPRequestHandler):
             out["pace"] = pace
             out["watch"] = watch
             out["drives"] = drives
+            out["updates"] = {"n": len(apt["list"]), "checked": apt["checked"], "error": bool(apt["error"]), "job": apt["job"]}
             out["heat"] = heat if HEAT_PCT.exists() else None
             out["node"] = {**out["node"], "console": console_info(0, shell)}
             if out["node"].get("name"):
@@ -5976,6 +6162,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send(504, {"error": "timeout"})
             except (PveError, OSError) as e:
                 return self.send(502, {"error": "proxmox", "detail": str(e) or type(e).__name__})
+        if path == "/api/atualizacoes":
+            if not logged:
+                return self.send(401, {"error": "session"})
+            try:
+                require(logged, "updates")
+                return self.send(200, apt_page(logged))
+            except Refuse as e:
+                return self.send(409, e.out)
         if path in ("/api/unidades", "/api/unidades/uso"):
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -6073,6 +6267,18 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
+        if self.path in ("/api/atualizacoes/buscar", "/api/atualizacoes/plano", "/api/atualizacoes/novidades", "/api/atualizacoes/instalar"):
+            code = 200
+            try:
+                out = apt_action(self.path, d, user)
+            except Refuse as e:
+                code, out = 409, e.out
+            except subprocess.TimeoutExpired:
+                code, out = 504, {"error": "timeout"}
+            except (PveError, OSError) as e:
+                code, out = 502, {"error": "proxmox", "detail": str(e) or type(e).__name__}
+            print(f"acao usuario={user!r} acao={self.path!r} pacote={str(d.get('name'))[:80]!r} resultado={code} {out.get('error', '')}", flush=True)
+            return self.send(code, out)
         if self.path in ("/api/unidades/ejetar", "/api/unidades/abrir", "/api/unidades/tirar", "/api/unidades/trim", "/api/unidades/encerrar"):
             code = 200
             try:
@@ -6281,6 +6487,7 @@ if __name__ == "__main__":
     threading.Thread(target=poll_backups, daemon=True).start()
     threading.Thread(target=poll_servers, daemon=True).start()
     threading.Thread(target=poll_drives, daemon=True).start()
+    threading.Thread(target=poll_updates, daemon=True).start()
     srv = Server(BIND, H)
     srv.tls()
     srv.serve_forever()
