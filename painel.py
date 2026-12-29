@@ -5122,7 +5122,7 @@ def watch_space(d):
 
 def describe(d, c):
     """O que é preciso para abrir tudo de novo depois."""
-    rec = {"name": drive_name(d), "size": int(d["size"]), "at": round(time.time()), "groups": c["groups"], "storages": storages_on(c), "mounts": [], "pools": [], "space": drive_space(d, look=True)}
+    rec = {"name": drive_name(d), "serial": d.get("serial"), "size": int(d["size"]), "at": round(time.time()), "groups": c["groups"], "storages": storages_on(c), "mounts": [], "pools": [], "space": drive_space(d, look=True)}
     if m := re.search(r"/host(\d+)/", os.path.realpath(f"/sys/block/{d['kname']}/device") + "/"):
         rec["host"] = int(m[1])
     for p in c["pools"]:
