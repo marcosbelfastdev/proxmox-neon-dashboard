@@ -1515,13 +1515,25 @@ class Ports(unittest.TestCase):
                 self.assertEqual(p.web_kind("127.0.0.1", s.server_address[1]), "https")
                 s.shutdown()
 
+    def test_port_of_the_proxy(self):
+        x = {"port": 80, "host": None, "ip": "172.18.0.2", "scope": "inside"}
+        sights = {8089: ["302", "/login", ""], 8090: ["302", "/other", ""], 80: None}
+        def look(own, ports, **k):
+            with mock.patch.object(p, "look_inside", lambda *a: own), mock.patch.object(p, "is_vm", lambda v: False), \
+                    mock.patch.object(p, "web_sight", lambda ip, port, name: sights[port]), mock.patch.object(p, "web_kind", lambda *a, **k: "https"):
+                return p.proxy_port(1, {**x, **k}, "films.home.example", "10.0.0.5", ports)
+        self.assertEqual(look(["302", "/login", ""], [8089, 8090]), "https://films.home.example:8089")
+        self.assertEqual(look(["200", "", "Films"], [8089, 8090], port=8090), "https://films.home.example:8090")   # same number
+        self.assertIsNone(look(["200", "", "Films"], [8089, 8090]))
+        self.assertIsNone(look(None, [8089]))
+
     def test_names_come_from_the_machine(self):
         dns = {"10.0.0.5": {"box.home.example"}, "box.home.example": {"10.0.0.5"}, "films.home.example": {"10.0.0.5"}, "proj.home.example": {"10.0.0.5"}}
         def kind(ip, port, name, seen):
             seen[:] = ["films" if name.startswith("films") else "default"]
             return "https" if port == 443 else "other"
         with mock.patch.object(p, "ask_dns", lambda v, l: {n: dns.get(n, set()) for n in l}), mock.patch.object(p, "web_kind", kind):
-            self.assertEqual(p.web_names(1, ["films", "proj", "none"], ["10.0.0.5"]), ("box.home.example", ["films.home.example", "proj.home.example"], ["https://films.home.example"]))
+            self.assertEqual(p.web_names(1, ["films", "proj", "none"], ["10.0.0.5"]), ("box.home.example", ["films.home.example", "proj.home.example"], ["https://films.home.example:443"]))
 
 
 if __name__ == "__main__":

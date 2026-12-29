@@ -335,8 +335,8 @@ p.stack_action("/api/stacks", {"name": "Media", "items": MEDIA})
 p.stack_action("/api/stacks", {"name": "Everything at home", "items": [*MEDIA, {"vmid": 108, "kind": "docker", "name": "updater"}, {"vmid": 108, "kind": "service", "name": "cron"}]})
 p.stack_action("/api/stacks", {"name": "Off at night", "items": MEDIA[1:], "sched": True, "on": True, "rules": [
     {"action": "stop", "at": "23:00", "days": [6, 0, 1, 2, 3]}, {"action": "start", "at": "07:00", "days": [0, 1, 2, 3, 4]}, {"action": "start", "at": "09:30", "days": [5, 6]}]})
-PORTS = {"photos": [(8096, 8096, None, "lan", "http", ["https://photos.example.com", "http://10.0.0.33:8096"]), (8443, 8920, None, "lan", "https", ["https://10.0.0.33:8443"]), (None, 5432, "172.18.0.2", "inside", "other", [])],
-         "music": [(13004, 4533, "127.0.0.1", "local", "http", ["https://music.example.com"]), (4000, 4000, None, "lan", "closed", [])], "films": [(None, 80, "172.18.0.4", "inside", "http", []), (22, 2222, None, "lan", "other", [])]}
+PORTS = {"photos": [(8096, 8096, None, "lan", "http", ["https://photos.example.com:443", "http://10.0.0.33:8096"]), (8443, 8920, None, "lan", "https", ["https://10.0.0.33:8443"]), (None, 5432, "172.18.0.2", "inside", "other", [])],
+         "music": [(13004, 4533, "127.0.0.1", "local", "http", ["https://music.example.com:443"]), (4000, 4000, None, "lan", "closed", [])], "films": [(None, 80, "172.18.0.4", "inside", "http", []), (22, 2222, None, "lan", "other", [])]}
 
 
 def container_ports(vmid, name):

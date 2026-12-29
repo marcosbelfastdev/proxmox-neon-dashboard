@@ -1439,25 +1439,27 @@ if [ "$m" = host ]; then
   ss -Hlntup 2>/dev/null | sed 's/^/S|/'
 fi
 a=$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -z "$a" ] || echo "A|$a"
+ss -Hlnt 2>/dev/null | awk '{print "L|" $4}' | sort -u
 """
 # Diz se quem atende numa porta fala HTTP ou HTTPS, sem saber que programa é: primeiro tenta o aperto de mão do TLS, depois um GET
 # simples. O mesmo código roda aqui e, para as portas que só abrem dentro de um CT, na rede dele.
 LOOK_WEB = r"""
-import json, socket, ssl, sys, warnings
+import json, re, socket, ssl, sys, warnings
 from concurrent.futures import ThreadPoolExecutor
 warnings.simplefilter("ignore")
 def web_kind(host, port, name=None, wait=2.5, seen=None):
     def ask(s):
         s.sendall(f"GET / HTTP/1.1\r\nHost: {name or host}\r\nUser-Agent: port-check\r\nAccept: */*\r\nConnection: close\r\n\r\n".encode())
         got = b""
-        while len(got) < 5 or seen is not None and b"\r\n\r\n" not in got and len(got) < 16384:
+        while len(got) < 5 or seen is not None and len(got) < 32768 and not (b"\r\n\r\n" in got and (got[9:10] == b"3" or b"</title" in got.lower())):
             x = s.recv(2048)
             if not x:
                 break
             got += x
-        if seen is not None:   # status and where it sends to, to tell one site from another
+        if seen is not None:   # status, where it sends to, and title, to tell one site from another
+            title = re.search(rb"<title[^>]*>([^<]*)", got, re.I)
             head = got.split(b"\r\n\r\n")[0].decode("latin-1").replace(name or host, "*").split("\r\n")
-            seen[:] = [head[0].split(" ")[1:2], [l.split(":", 1)[1].strip() for l in head if l.lower().startswith("location:")]]
+            seen[:] = [head[0].split(" ")[1:2], [l.split(":", 1)[1].strip() for l in head if l.lower().startswith("location:")], (title[1] if title else b"").decode("utf-8", "replace").strip()]
         return got.startswith(b"HTTP/")
     try:
         s = socket.create_connection((host, port), wait)
@@ -1483,13 +1485,20 @@ def web_kind(host, port, name=None, wait=2.5, seen=None):
     except OSError:
         pass
     return "other"
+def web_sight(host, port, name):
+    # what a site looks like from outside: [status, path it sends to, title], or None when that says nothing about it
+    seen = []
+    if web_kind(host, port, name, seen=seen) not in ("http", "https") or not seen or not seen[0]:
+        return None
+    path = re.sub(r"^\w+://[^/]*", "", seen[1][0]) if seen[1] else ""
+    return [seen[0][0], path, seen[2]] if path.strip("/") or seen[0][0] == "200" and seen[2] else None
 def web_kinds(l):
     with ThreadPoolExecutor(16) as ex:
         return list(ex.map(lambda x: web_kind(*x), l))
 """
 _web = {}
 exec(LOOK_WEB, _web)
-web_kind = _web["web_kind"]
+web_kind, web_sight = _web["web_kind"], _web["web_sight"]
 # O mesmo exame por curl, dentro de uma VM ou máquina remota. $@ = endereço:porta
 CURL_WEB = r"""
 command -v curl >/dev/null 2>&1 || { echo NOCURL; exit; }
@@ -1548,6 +1557,34 @@ def port_rows(text):
     return on, sorted(rows.values(), key=lambda r: (r["scope"] == "inside", r["host"] or r["port"], r["proto"])), addr, [x for x in info[6:] if x and x != "<no value>"]
 
 
+def look_inside(vmid, func, *args):
+    """Chama uma função da LOOK_WEB na rede de um CT. None = não deu."""
+    pid = subprocess.run(["lxc-info", "-n", str(vmid), "-pH"], capture_output=True, text=True, timeout=10).stdout.strip()
+    if not pid.isdigit():
+        return None
+    r = subprocess.run(["nsenter", "-t", pid, "-n", sys.executable, "-I", "-c", LOOK_WEB + f"print(json.dumps({func}(*json.loads(sys.argv[1]))))", json.dumps(args)],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        print("portas:", r.stderr.strip()[-300:], file=sys.stderr, flush=True)
+        return None
+    return json.loads(r.stdout)
+
+
+def proxy_port(vmid, x, name, ip, ports):
+    """Em que porta da máquina um proxy entrega a porta `x` do container: a que responde a `name` como o próprio container responde
+    ou, se nenhuma, a de mesmo número. Devolve o endereço ou None."""
+    def ask(port):
+        return web_sight(ip, port, name)
+    own = look_inside(vmid, "web_sight", x["ip"] or "127.0.0.1", x["port"] if x["scope"] == "inside" else x["host"], name) if vmid < EXT and not is_vm(vmid) else None
+    same = []
+    if own and ports:
+        with ThreadPoolExecutor(16) as ex:
+            same = [n for n, s in zip(ports, ex.map(ask, ports)) if s == own]
+    port = same[0] if len(same) == 1 else x["port"] if x["port"] in ports and x["port"] not in (80, 443) else None
+    k = web_kind(ip, port, name) if port else None
+    return f"{k}://{name}:{port}" if k in ("http", "https") else None
+
+
 def check_ports(vmid, rows):
     """Põe em cada porta TCP o que atende nela: http, https, other ou closed. None = não deu para testar."""
     todo = [r for r in rows if r["proto"] == "tcp" and (r["scope"] != "inside" or r["ip"])]
@@ -1555,15 +1592,9 @@ def check_ports(vmid, rows):
     if not todo:
         return
     if vmid < EXT and not is_vm(vmid):
-        pid = subprocess.run(["lxc-info", "-n", str(vmid), "-pH"], capture_output=True, text=True, timeout=10).stdout.strip()
-        if not pid.isdigit():
+        kinds = look_inside(vmid, "web_kinds", at)
+        if kinds is None:
             return
-        r = subprocess.run(["nsenter", "-t", pid, "-n", sys.executable, "-I", "-c", LOOK_WEB + "print(json.dumps(web_kinds(json.loads(sys.argv[1]))))", json.dumps(at)],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
-        if r.returncode:
-            print("portas:", r.stderr.strip()[-300:], file=sys.stderr, flush=True)
-            return
-        kinds = json.loads(r.stdout)
     else:
         name = lambda x: f"[{x[0]}]:{x[1]}" if ":" in x[0] else "%s:%s" % x
         got = dict(l.rsplit("|", 1) for l in run(vmid, "sh", "-c", CURL_WEB, "sh", *map(name, at), timeout=40).stdout.splitlines() if "|" in l)
@@ -1618,7 +1649,7 @@ def web_names(vmid, words, ips):
         for k, port in (("https", 443), ("http", 80)):
             a, b = [], []
             if web_kind(ip, port, n, seen=a) == k and (web_kind(ip, port, bogus, seen=b) != k or a != b):
-                return f"{k}://{n}"
+                return f"{k}://{n}:{port}"
     known = [n for n in tries if got[n] & set(ips)]
     if not tries:
         return own, known, []
@@ -1647,11 +1678,15 @@ def container_ports(vmid, name):
         words = [w for w in dict.fromkeys([base, *(x.lower() for x in project), re.split(r"[-_.]", base)[0]]) if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", w) and w not in others]
         ips = list(dict.fromkeys(x for x in (addr, *(x["ip"] for x in web if x["scope"] == "lan")) if x and re.fullmatch(r"[\d.]+", x)))
         own, known, named = web_names(vmid, words, ips)
+        mine = {x["host"] for x in rows}
+        ports = sorted({int(n) for h, n in re.findall(r"^L\|(\S+):(\d+)$", r.stdout, re.M) if not h.startswith(("127.", "[::1]"))} - mine - {22})[:80]
         for x in web:
-            port = "" if x["host"] == {"http": 80, "https": 443}[x["kind"]] else f":{x['host']}"
             here = [h for h in (*known, None if known else own, x["ip"] or addr) if h] if x["scope"] == "lan" else []
-            x["urls"] = [*named, *(f"{x['kind']}://{'[%s]' % h if ':' in h else h}{port}" for h in here)]
-            x["guess"] = f"https://{known[0]}" if known and not x["urls"] else None   # o nome existe, mas o endereço não foi confirmado
+            x["urls"] = [*named, *(f"{x['kind']}://{'[%s]' % h if ':' in h else h}:{x['host']}" for h in here)]
+            if known and not x["urls"] and addr:
+                found = proxy_port(vmid, x, known[0], addr, ports)
+                x["urls"] = [found] if found else []
+            x["guess"] = f"https://{known[0]}:{443 if x['port'] == 80 else x['port']}" if known and not x["urls"] else None   # o nome existe, mas o endereço não foi confirmado
     return {"on": on, "addr": addr, "ports": rows}
 
 
