@@ -491,7 +491,7 @@ const driveBusy=()=>S.drives?.job?.on?S.drives.job:null;
 const driveStage=j=>t('drive.at.'+j.stage);
 function usbRows(){const d=S.drives,j=driveBusy(),can=S.can?.drives;if(!d)return;
   const b=$('#dvb');if(!b.innerHTML)b.innerHTML=ic('drives');b.dataset.tip=t('drive.tip');b.setAttribute('aria-label',t('drive.title'));
-  const row=(x,sub,a,k)=>`<div class="usbr"><div>${x.space?barH(x.id,x.name):esc(x.name)}<small>${esc(sub)}</small></div>${can&&a?`<div class="pwr"><button class="b" data-dv="${a}" data-id="${x.id}" ${j?'disabled':''} data-tip="${esc(t(k+'.tip'))}" aria-label="${esc(t(k)+': '+x.name)}">${ic(a=='eject'?'eject':'plug')}</button></div>`:''}</div>`;
+  const row=(x,sub,a,k)=>`<div class="usbr"><div>${x.space?barH(x.id,x.name):esc(x.name)}<small>${esc(sub)}</small></div>${can&&a?`<div class="pwr"><button class="b" data-dv="${a}" data-id="${x.id}" ${j?'disabled':''} data-tip="${esc(t(k+'.tip'))}" aria-label="${esc(t(k)+': '+x.name)}">${ic(a=='eject'?'eject':'plug')}</button>${a=='attach'?`<button class="b" data-dv="hide" data-id="${x.id}" ${j?'disabled':''} data-tip="${esc(t('drive.hide.tip'))}" aria-label="${esc(t('drive.hide')+': '+x.name)}">${ic('trash')}</button>`:''}</div>`:''}</div>`;
   const mine=x=>j&&j.id==x.id;
   const h=d.usb.map(x=>row(x,mine(x)?driveStage(j):'USB · '+size(x.size),'eject','drive.eject')).join('')+d.gone.map(x=>row(x,mine(x)?driveStage(j):t(x.here?'drive.closed':'drive.safe')+(x.space?' '+t('drive.space',{time:new Intl.DateTimeFormat(I.lang,{dateStyle:'short',timeStyle:'short'}).format(x.at*1000)}):''),'attach','drive.open')).join('');
   if(sig.usb!=h){const f=document.activeElement?.closest('#usb')&&document.activeElement.dataset.id;sig.usb=h;$('#usb').innerHTML=h;if(f)$(`#usb [data-id="${f}"]`)?.focus({preventScroll:true})}
@@ -504,6 +504,7 @@ async function ejectDrive(id){hideTip();let u;try{const r=await fetch('api/unida
   const l=[t('drive.ask.text')];if(u.storages.length)l.push(t('drive.ask.stores',{names:names(u.storages)}));
   if(!await ask(t('drive.ask',{name:u.name}),l.join(' '),'',t('drive.eject')))return;
   try{await post('api/unidades/ejetar',{id});load()}catch(x){toast(x.message,1)}}
+async function hideDrive(id){hideTip();try{await post('api/unidades/tirar',{id});load()}catch(x){toast(x.message,1)}}
 async function openDrive(id){hideTip();try{await post('api/unidades/abrir',{id});load()}catch(x){toast(x.message,1)}}
 /* what holds the drive: machines to shut down and programs of the server to end, each with its button; a program that won't close can be killed */
 function freeDrive(u){return new Promise(res=>{const d=$('#dud'),stuck=new Set(),pk=x=>x.pid+'-'+x.start;let tm,go=null,last=null,busy=0;
@@ -522,7 +523,7 @@ function freeDrive(u){return new Promise(res=>{const d=$('#dud'),stuck=new Set()
     busy--;last=null;read()};
   $('#dux').onclick=()=>d.close();$('#duy').onclick=()=>{go=u;d.close()};d.onclose=()=>{clearTimeout(tm);res(go)};
   draw();d.showModal();$('#dux').focus();tm=setTimeout(read,3000)})}
-const driveClick=e=>{const b=e.target.closest('button[data-dv]');if(!b)return;b.dataset.dv=='eject'?ejectDrive(b.dataset.id):b.dataset.dv=='attach'?openDrive(b.dataset.id):trimDo(b.dataset.pool?{pool:b.dataset.pool,what:'now'}:{id:b.dataset.id,what:'now'},b)};
+const driveClick=e=>{const b=e.target.closest('button[data-dv]');if(!b)return;b.dataset.dv=='eject'?ejectDrive(b.dataset.id):b.dataset.dv=='attach'?openDrive(b.dataset.id):b.dataset.dv=='hide'?hideDrive(b.dataset.id):trimDo(b.dataset.pool?{pool:b.dataset.pool,what:'now'}:{id:b.dataset.id,what:'now'},b)};
 let dvs='',dvt;
 async function trimDo(d,el){el.disabled=true;try{await post('api/unidades/trim',d);if(d.what=='now')toast(t('drive.trimming'))}catch(x){toast(x.message,1)}dvs='';await loadDrives()}
 async function loadDrives(){clearTimeout(dvt);let j;try{const r=await fetch('api/unidades',{cache:'no-store'});j=await r.json();if(!r.ok)throw Error(errText(j))}catch(x){$('#dvn').textContent=x.message;return}

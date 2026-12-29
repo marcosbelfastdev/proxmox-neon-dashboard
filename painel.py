@@ -4821,7 +4821,9 @@ def restart_host(user, at, slow=False):
 
 
 # ---------- unidades de disco: ejetar as de USB e as opções de TRIM ----------
+HIDDEN_FILE = DATA / "unidades-ocultas.json"   # ejetadas que o dono tirou da lista: unidade -> [porta, número] em que ela estava
 DRIVES_FILE = DATA / "unidades.json"   # ejetadas por aqui: unidade -> o que abrir de novo
+USB_DEVICES = Path("/sys/bus/usb/devices")
 MONTHLY = "org.debian:periodic-trim"   # a opção que o TRIM mensal do pacote do ZFS lê em cada pool
 MONTHLY_SCRIPT = Path("/usr/lib/zfs-linux/trim")
 SYSTEM_DIRS = {"/", "/boot", "/boot/efi", "/usr", "/var", "/var/lib", "/var/lib/vz", "/etc/pve", "[SWAP]"}
@@ -5066,6 +5068,52 @@ def note_ejected(uid, rec):
     write_private(DRIVES_FILE, l)
 
 
+def usb_port(d):
+    """[porta, número] do aparelho USB deste disco. O número muda cada vez que o cabo é ligado."""
+    for part in reversed(os.path.realpath(f"/sys/block/{d['kname']}/device").split("/")):
+        if re.fullmatch(r"\d+-[\d.]+", part):
+            return [part, usb_number(part)]
+    return None
+
+
+def usb_number(port):
+    try:
+        return int((USB_DEVICES / port / "devnum").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def still_plugged(rec):
+    """Onde a unidade ejetada continua ligada, ou None se já saiu do USB: o disco some ao ejetar, o aparelho só ao tirar."""
+    port = rec.get("port")
+    if port:
+        return port if usb_number(port[0]) == port[1] else None
+    for f in USB_DEVICES.glob("*/serial"):
+        try:
+            if rec.get("serial") and f.read_text().strip() == rec["serial"]:
+                return [f.parent.name, usb_number(f.parent.name)]
+        except OSError:
+            continue
+    return None
+
+
+def read_hidden():
+    try:
+        return json.loads(HIDDEN_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def hide_drive(uid):
+    """Tira uma unidade ejetada da lista até ela ser ligada de novo."""
+    rec = read_ejected().get(uid)
+    if not rec:
+        raise Refuse("drivegone")
+    here = next((d for d in physical() if drive_id(d) == uid), None)
+    write_private(HIDDEN_FILE, {**{k: v for k, v in read_hidden().items() if k in read_ejected()}, uid: usb_port(here) if here else still_plugged(rec)})
+    read_drives()
+
+
 def prop(*cmd):
     try:
         return tool(*cmd).strip()
@@ -5122,7 +5170,7 @@ def watch_space(d):
 
 def describe(d, c):
     """O que é preciso para abrir tudo de novo depois."""
-    rec = {"name": drive_name(d), "serial": d.get("serial"), "size": int(d["size"]), "at": round(time.time()), "groups": c["groups"], "storages": storages_on(c), "mounts": [], "pools": [], "space": drive_space(d, look=True)}
+    rec = {"name": drive_name(d), "serial": d.get("serial"), "port": usb_port(d), "size": int(d["size"]), "at": round(time.time()), "groups": c["groups"], "storages": storages_on(c), "mounts": [], "pools": [], "space": drive_space(d, look=True)}
     if m := re.search(r"/host(\d+)/", os.path.realpath(f"/sys/block/{d['kname']}/device") + "/"):
         rec["host"] = int(m[1])
     for p in c["pools"]:
@@ -5405,6 +5453,9 @@ def drive_action(path, d, user):
             eject(d.get("id"))
         elif path.endswith("/abrir"):
             attach(d.get("id"))
+        elif path.endswith("/tirar"):
+            hide_drive(d.get("id"))
+            poke.set()
         elif path.endswith("/encerrar"):
             gone = end_proc(d.get("id"), d.get("pid"), d.get("start"), d.get("force", False))
             print(f"unidade encerrar pid={d.get('pid')} force={d.get('force', False)} usuario={user!r} acabou={gone}", flush=True)
@@ -5418,9 +5469,10 @@ def drive_action(path, d, user):
 
 def read_drives():
     disks = physical()
-    here, gone = {drive_id(d) for d in disks}, read_ejected()
+    here, gone, hidden = {drive_id(d): d for d in disks}, read_ejected(), read_hidden()
+    at = {k: usb_port(here[k]) if k in here else still_plugged(r) for k, r in gone.items()}   # quem já saiu do USB sai da lista
     drives["usb"] = [{"id": drive_id(d), "name": drive_name(d), "size": int(d["size"]), "space": watch_space(d)} for d in disks if is_usb(d) and drive_id(d) not in gone]
-    drives["gone"] = [{"id": k, "name": r["name"], "size": r["size"], "at": r["at"], "here": k in here, "space": r.get("space")} for k, r in gone.items()]
+    drives["gone"] = [{"id": k, "name": r["name"], "size": r["size"], "at": r["at"], "here": k in here, "space": r.get("space")} for k, r in gone.items() if (k in here or at[k]) and not (k in hidden and hidden[k] == at[k])]
 
 
 def poll_drives():
@@ -6021,7 +6073,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
-        if self.path in ("/api/unidades/ejetar", "/api/unidades/abrir", "/api/unidades/trim", "/api/unidades/encerrar"):
+        if self.path in ("/api/unidades/ejetar", "/api/unidades/abrir", "/api/unidades/tirar", "/api/unidades/trim", "/api/unidades/encerrar"):
             code = 200
             try:
                 out = drive_action(self.path, d, user)

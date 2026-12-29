@@ -1621,6 +1621,31 @@ class Drives(Base):
         with mock.patch.object(p, "drive_space", lambda d, look=False: self.fail("opened") if look else None), mock.patch.dict(p.space_seen, clear=True):
             self.assertEqual([p.watch_space(d) for _ in range(3)], [None] * 3)
 
+    def test_an_ejected_drive_leaves_the_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            port, names = Path(tmp) / "1-9", lambda: [x["id"] for x in p.drives["gone"]]
+            port.mkdir()
+            (port / "devnum").write_text("7")
+            (port / "serial").write_text("ABC")
+            with mock.patch.object(p, "USB_DEVICES", Path(tmp)), mock.patch.object(p, "HIDDEN_FILE", Path(tmp) / "h"), mock.patch.object(p, "physical", lambda: []):
+                rec = {"name": "x", "size": 1, "at": 1}
+                for r in ({**rec, "port": ["1-9", 7]}, {**rec, "serial": "ABC"}):
+                    with mock.patch.object(p, "read_ejected", lambda: {"a": r}):
+                        p.write_private(p.HIDDEN_FILE, {})
+                        p.read_drives()
+                        self.assertEqual(names(), ["a"])          # ejected, still in the port
+                        p.hide_drive("a")
+                        self.assertEqual(names(), [])             # taken off the list
+                        self.refused("drivegone", p.hide_drive, "b")
+                with mock.patch.object(p, "read_ejected", lambda: {"a": {**rec, "port": ["1-9", 6]}}):
+                    p.write_private(p.HIDDEN_FILE, {})
+                    p.read_drives()
+                    self.assertEqual(names(), [])                 # unplugged, and something else came to the port
+                with mock.patch.object(p, "read_ejected", lambda: {self.id: {**rec, "port": ["1-9", 7]}}), mock.patch.object(p, "physical", lambda: [self.USB]), mock.patch.object(p, "usb_port", lambda d: ["1-9", 8]):
+                    p.write_private(p.HIDDEN_FILE, {self.id: ["1-9", 7]})
+                    p.read_drives()
+                    self.assertEqual(names(), [self.id])          # plugged in again: back on the list
+
     def test_only_usb(self):
         with mock.patch.dict(self.USB, tran="sata"):
             self.refused("drivenousb", p.eject, self.id)

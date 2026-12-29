@@ -367,7 +367,7 @@ ZP = {"tank": {"name": "tank", "trim": True, "auto": True, "month": False, "runn
       "vault": {"name": "vault", "trim": False, "auto": False, "month": False, "running": False, "last": None, "disks": 1}}
 USB = {"u1": {"id": "u1", "name": "Portable SSD T7 (vault)", "size": 1000204886016, "space": {"used": 412 * 2**30, "total": 899 * 2**30}}, "u2": {"id": "u2", "name": "Backup drive with a very long model name", "size": 4000787030016, "space": {"used": 3350 * 2**30, "total": 3630 * 2**30}},
        "u3": {"id": "u3", "name": "Unformatted stick", "size": 16357785600}}
-OUT, WEEKLY = {}, [True]
+OUT, HID, WEEKLY = {}, set(), [True]
 
 
 PROCS = [{"pid": 4821, "start": 1, "name": "rsync", "cmd": "rsync -a --delete /srv/files/ /mnt/usb/files/", "unit": None}, {"pid": 5120, "start": 2, "name": "smbd", "cmd": "/usr/sbin/smbd --foreground --no-process-group", "unit": "smbd.service"}]
@@ -381,7 +381,7 @@ def drive_page():
 
 
 def read_drives():
-    p.drives.update(usb=[v for k, v in USB.items() if k not in OUT], gone=list(OUT.values()))
+    p.drives.update(usb=[v for k, v in USB.items() if k not in OUT], gone=[v for k, v in OUT.items() if k not in HID])
 
 
 def drive_action(path, d, user):
@@ -395,6 +395,10 @@ def drive_action(path, d, user):
         gone = d["pid"] == 4821 or d["force"]
         PROCS[:] = [x for x in PROCS if x["pid"] != d["pid"] or not gone]
         return {"gone": gone}
+    if path.endswith("/tirar"):
+        HID.add(d["id"])
+        read_drives()
+        return {"ok": True}
     i, out = d["id"], path.endswith("/ejetar")
 
     def work(job):
