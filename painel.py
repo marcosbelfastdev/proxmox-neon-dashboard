@@ -4953,6 +4953,34 @@ def host_proc(pid, group):
     return {"pid": pid, "start": born(pid), "name": (base / "comm").read_text().strip(), "cmd": cmd[:300], "unit": unit and unit[1] or None}
 
 
+def mount_rows(text):
+    """mountinfo -> [(id, pai, maj:min, origem, {"shared": grupo, "master": grupo})]"""
+    out = []
+    for l in text.splitlines():
+        a, b = l.split(" - ", 1)
+        a = a.split()
+        out.append((a[0], a[1], a[2], b.split()[1], dict(x.split(":", 1) for x in a[6:] if ":" in x)))
+    return out
+
+
+def held_by(spaces, host, mine):
+    """Donos com uma pasta deste disco presa neles. Se a pasta fica dentro de outra que acompanha o host, ela sai junto quando
+    o host desmonta, e não prende. `spaces`: [(dono, linhas)]; `mine(linha)`: a linha é deste disco?"""
+    peers = {x[0]: x[4].get("shared") for x in host}
+    reach = {peers.get(x[1]) for x in host if mine(x)} - {None}
+    grew = bool(reach)
+    while grew:   # um container dentro do outro: o grupo de um segue o do outro
+        more = {x[4]["shared"] for _, rows in spaces for x in rows if x[4].get("master") in reach and "shared" in x[4]} - reach
+        reach |= more
+        grew = bool(more)
+    held = set()
+    for owner, rows in spaces:
+        by = {x[0]: x[4] for x in rows}
+        if any(mine(x) and not {by.get(x[1], {}).get("master"), by.get(x[1], {}).get("shared")} & reach for x in rows):
+            held.add(owner)
+    return held
+
+
 def drive_users(d, c):
     """Quem está usando o disco agora: (máquinas, programas do host). Olha os processos, então vale para qualquer máquina e programa."""
     nodes, zvols = nodes_of(d), []
@@ -4968,7 +4996,7 @@ def drive_users(d, c):
         except OSError:
             pass
     files = {os.stat(m).st_dev for m in c["mounts"] if m.startswith("/") and os.path.isdir(m)}
-    guests, procs, seen, here = set(), [], {}, os.readlink("/proc/self/ns/mnt")
+    guests, procs, seen, spaces, here = set(), [], set(), [], os.readlink("/proc/self/ns/mnt")
     for pid in filter(str.isdigit, os.listdir("/proc")):
         base = f"/proc/{pid}/"
         try:
@@ -4981,12 +5009,9 @@ def drive_users(d, c):
                 continue
             ns = os.readlink(base + "ns/mnt")
             if owner and ns != here:
-                if ns not in seen:   # a pasta do host dentro do container continua presa mesmo se o host a desmontar
-                    rows = (l.split(" - ", 1) for l in Path(base + "mountinfo").read_text().splitlines())
-                    seen[ns] = any(a.split()[2] in blocks or any(in_pool(b.split()[1], p) for p in c["pools"]) for a, b in rows)
-                if seen[ns]:
-                    guests.add(owner)
-                    continue
+                if ns not in seen:
+                    seen.add(ns)
+                    spaces.append((owner, mount_rows(Path(base + "mountinfo").read_text())))
             used = False
             for l in ["cwd", "root", "exe", *("fd/" + f for f in os.listdir(base + "fd"))]:
                 try:
@@ -5000,6 +5025,8 @@ def drive_users(d, c):
                 guests.add(owner) if owner else procs.append(host_proc(int(pid), group))
         except (OSError, ValueError, IndexError):   # o processo acabou no meio da leitura
             continue
+    # a pasta do host dentro do container continua presa mesmo se o host a desmontar
+    guests |= held_by(spaces, mount_rows(Path("/proc/self/mountinfo").read_text()), lambda x: x[2] in blocks or any(in_pool(x[3], p) for p in c["pools"]))
     return sorted(guests), sorted(procs, key=lambda x: (x["name"], x["pid"]))
 
 

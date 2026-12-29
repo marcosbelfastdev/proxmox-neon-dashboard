@@ -1664,6 +1664,16 @@ class Drives(Base):
             p.trim_action({"pool": "vault", "what": "month", "on": False})
         self.assertEqual(ran, [("zpool", "set", "autotrim=on", "vault"), ("zfs", "set", "org.debian:periodic-trim=disable", "vault")])
 
+    def test_folder_that_leaves_with_the_host_does_not_hold(self):
+        host = p.mount_rows("33 2 252:1 / / rw shared:1 - ext4 /dev/r rw\n312 33 0:63 / /srv/up/a rw shared:244 - zfs vault/a rw")
+        mine = lambda x: x[3] == "vault/a"
+        direct = p.mount_rows("10 1 252:11 / / rw shared:7 - ext4 /dev/c rw\n11 10 0:63 / /a rw shared:9 master:244 - zfs vault/a rw")
+        inside = p.mount_rows("10 1 252:11 / / rw shared:7 - ext4 /dev/c rw\n11 10 252:1 /srv/up /up rw shared:8 master:1 - ext4 /dev/r rw\n12 11 0:63 / /up/a rw shared:9 master:244 - zfs vault/a rw")
+        nested = p.mount_rows("20 1 0:9 / / rw - overlay o rw\n21 20 252:1 /srv/up /up rw master:8 - ext4 /dev/r rw\n22 21 0:63 / /up/a rw master:9 - zfs vault/a rw")
+        private = p.mount_rows("20 1 0:9 / / rw - overlay o rw\n22 20 0:63 / /data rw - zfs vault/a rw")
+        self.assertEqual(p.held_by([(1, direct), (2, inside), (2, nested), (3, inside), (3, private)], host, mine), {1, 3})
+        self.assertEqual(p.held_by([(1, inside)], host[:1], mine), {1})
+
     def test_trim_dates(self):
         for text, want in (("sda1 ONLINE 0 0 0  (100% trimmed, completed at Mon 04 Jan 2027 12:24:01 AM -03)", (False, False)), ("sda1 ONLINE 0 0 0  (100% trimmed, completed at Mon Jan  4 00:24:01 2027)", (False, True)),
                            ("sda1 ONLINE 0 0 0  (12% trimmed, started at Mon Jan  4 00:24:01 2027)", (True, False)), ("sda1 ONLINE 0 0 0  (untrimmed)", (False, False))):
