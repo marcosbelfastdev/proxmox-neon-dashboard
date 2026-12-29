@@ -3129,7 +3129,7 @@ def can_manage(user):
 
 
 # o que o painel faz como root: só para quem tem a mesma permissão no Proxmox
-EXTRA = {"cpu": (0, "VM.Config.CPU"), "boot": (0, "VM.Config.Options"), "restart": (1, "Sys.PowerMgmt"),
+EXTRA = {"cpu": (0, "VM.Config.CPU"), "boot": (0, "VM.Config.Options"), "restart": (1, "Sys.PowerMgmt"), "drives": (1, "Sys.Modify", 3, "Datastore.Allocate"),
          "ram": (0, "VM.Config.Memory"), "net": (0, "VM.Config.Network"), "bridge": (2, "SDN.Use"), "disk": (0, "VM.Config.Disk"), "move": (0, "VM.Config.Disk", 3, "Datastore.AllocateSpace"),
          "inside": (0, "VM.GuestAgent.Unrestricted"), "shell": (0, "VM.GuestAgent.Unrestricted"), "notes": (0, "VM.Config.Options"),
          "snapshot": (0, "VM.Snapshot"), "backup": (0, "VM.Backup", 3, "Datastore.AllocateSpace"),
@@ -4820,6 +4820,523 @@ def restart_host(user, at, slow=False):
     write_private(RESTART_FILE, {"at": at or round(time.time()), "user": user, "slow": slow})
 
 
+# ---------- unidades de disco: ejetar as de USB e as opções de TRIM ----------
+DRIVES_FILE = DATA / "unidades.json"   # ejetadas por aqui: unidade -> o que abrir de novo
+MONTHLY = "org.debian:periodic-trim"   # a opção que o TRIM mensal do pacote do ZFS lê em cada pool
+MONTHLY_SCRIPT = Path("/usr/lib/zfs-linux/trim")
+SYSTEM_DIRS = {"/", "/boot", "/boot/efi", "/usr", "/var", "/var/lib", "/var/lib/vz", "/etc/pve", "[SWAP]"}
+DRIVE_WAIT = 900                       # até quando esperar as máquinas desligarem
+drives = {"usb": [], "gone": [], "job": None}   # o resumo que vai no estado da página
+drive_lock = threading.Lock()
+
+
+def tool(*cmd, timeout=60):
+    """Um comando do host; levanta RuntimeError com a mensagem dele."""
+    r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout, env={**E, "LC_ALL": "C.UTF-8"})
+    if r.returncode:
+        raise RuntimeError((r.stderr.strip() or r.stdout.strip() or f"{cmd[0]}: {r.returncode}")[:300])
+    return r.stdout
+
+
+def lsblk():
+    return json.loads(tool("lsblk", "-J", "-b", "-o", "NAME,KNAME,PATH,SIZE,TYPE,TRAN,MODEL,SERIAL,FSTYPE,LABEL,UUID,MOUNTPOINTS,MAJ:MIN,DISC-MAX,ROTA"))["blockdevices"]
+
+
+def nodes_of(d):
+    """O disco e tudo o que está em cima dele: partições, LVM, criptografia, RAID."""
+    return [d] + [n for c in d.get("children") or [] for n in nodes_of(c)]
+
+
+def is_usb(d):
+    return d.get("tran") == "usb"
+
+
+def drive_id(d):
+    # muitas caixas USB têm número de série genérico: entram também o modelo, o tamanho e o que há dentro
+    return hashlib.sha256("|".join(str(x) for x in (d.get("serial"), d.get("model"), d["size"], *sorted(n["uuid"] for n in nodes_of(d) if n.get("uuid") and n["type"] in ("disk", "part")))).encode()).hexdigest()[:16]
+
+
+def drive_name(d):
+    return " ".join((d.get("model") or d["name"]).replace("_", " ").split())[:60]
+
+
+def physical():
+    return [d for d in lsblk() if d["type"] == "disk" and int(d["size"] or 0) and not re.match(r"zd|loop|ram|nbd|rbd|drbd", d["name"])]
+
+
+def host_mounts():
+    """[(origem, pasta)] do host, na ordem em que foram montadas."""
+    text = lambda s: re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), s)
+    return [(text(l.split()[0]), text(l.split()[1])) for l in Path("/proc/self/mounts").read_text().splitlines()]
+
+
+def in_pool(name, pool):
+    return name == pool or name.startswith((pool + "/", pool + "@"))
+
+
+def open_pools():
+    """Pools ZFS abertos: nome -> discos (caminhos reais)."""
+    try:
+        names = tool("zpool", "list", "-H", "-o", "name").split()
+        return {n: [os.path.realpath(w) for l in tool("zpool", "status", "-LP", n).splitlines() for w in l.split()[:1] if w.startswith("/dev/")] for n in names}
+    except (OSError, RuntimeError):
+        return {}
+
+
+def volume_groups():
+    """Grupos do LVM: nome -> discos."""
+    out = {}
+    try:
+        for l in tool("pvs", "--noheadings", "--separator", "|", "-o", "vg_name,pv_name").splitlines():
+            g, dev = l.strip().split("|")
+            if g:
+                out.setdefault(g, []).append(os.path.realpath(dev))
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return out
+
+
+def contents(d, pools, groups, mounts):
+    """O que está aberto no disco: pools, grupos LVM e pastas montadas; e por que não dá para ejetar, se for o caso."""
+    nodes = nodes_of(d)
+    paths = {os.path.realpath(n["path"]) for n in nodes}
+    mine = {p for p, devs in pools.items() if paths & set(devs)}
+    vgs = {g for g, devs in groups.items() if paths & set(devs)}
+    at = [m for n in nodes for m in n.get("mountpoints") or [] if m]
+    at += [m for src, m in mounts if any(in_pool(src, p) for p in mine)]
+    why = None
+    if SYSTEM_DIRS & set(at):
+        why = "drivesystem"
+    elif any(set(pools[p]) - paths for p in mine) or any(set(groups[g]) - paths for g in vgs):
+        why = "driveshared"
+    return {"pools": sorted(mine), "groups": sorted(vgs), "mounts": list(dict.fromkeys(at)), "why": why}
+
+
+def find_drive(uid):
+    for d in physical():
+        if drive_id(d) == uid:
+            return d
+    raise Refuse("drivegone")
+
+
+def storages_on(c):
+    """Storages do Proxmox que ficam nesse disco."""
+    devs = {os.stat(m).st_dev for m in c["mounts"] if m.startswith("/") and os.path.isdir(m)}
+    out = []
+    for x in storage_list():
+        if x.get("disable") or x.get("nodes") and NODE not in x["nodes"].split(","):
+            continue
+        t = x.get("type")
+        if t == "zfspool":
+            on = any(in_pool(x.get("pool", ""), p) for p in c["pools"])
+        elif t in ("lvm", "lvmthin"):
+            on = x.get("vgname") in c["groups"]
+        else:
+            path = x.get("path") if t in ("dir", "btrfs") else None
+            try:
+                on = bool(path) and os.stat(path).st_dev in devs
+            except OSError:
+                on = False
+        if on:
+            out.append(x["storage"])
+    return out
+
+
+def drive_users(d, c):
+    """Quem está usando o disco agora: (máquinas, programas do host). Olha os processos, então vale para qualquer máquina e programa."""
+    nodes, zvols = nodes_of(d), []
+    for link in glob.glob("/dev/zvol/**", recursive=True):
+        if any(in_pool(link[10:], p) for p in c["pools"]) and not os.path.isdir(link):
+            zvols.append(os.path.realpath(link))
+    zvols += [p for z in zvols for p in glob.glob(z + "p*")]
+    blocks = {n["maj:min"].strip() for n in nodes}
+    rdevs = {os.makedev(*map(int, b.split(":"))) for b in blocks}
+    for z in zvols:
+        try:
+            rdevs.add(os.stat(z).st_rdev)
+        except OSError:
+            pass
+    files = {os.stat(m).st_dev for m in c["mounts"] if m.startswith("/") and os.path.isdir(m)}
+    guests, procs, seen, here = set(), set(), {}, os.readlink("/proc/self/ns/mnt")
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        base = f"/proc/{pid}/"
+        try:
+            if int(pid) == os.getpid():
+                continue
+            group = Path(base + "cgroup").read_text()
+            m = re.search(r"/lxc/(\d+)(?:/|$)|/qemu\.slice/(\d+)\.scope", group, re.M)
+            owner = m and int(m[1] or m[2])
+            if owner in guests:
+                continue
+            ns = os.readlink(base + "ns/mnt")
+            if owner and ns != here:
+                if ns not in seen:   # a pasta do host dentro do container continua presa mesmo se o host a desmontar
+                    rows = (l.split(" - ", 1) for l in Path(base + "mountinfo").read_text().splitlines())
+                    seen[ns] = any(a.split()[2] in blocks or any(in_pool(b.split()[1], p) for p in c["pools"]) for a, b in rows)
+                if seen[ns]:
+                    guests.add(owner)
+                    continue
+            used = False
+            for l in ["cwd", *("fd/" + f for f in os.listdir(base + "fd"))]:
+                try:
+                    s = os.stat(base + l)
+                except OSError:
+                    continue
+                if s.st_dev in files or stat.S_ISBLK(s.st_mode) and s.st_rdev in rdevs:
+                    used = True
+                    break
+            if used:
+                guests.add(owner) if owner else procs.add(Path(base + "comm").read_text().strip())
+        except (OSError, ValueError, IndexError):   # o processo acabou no meio da leitura
+            continue
+    return sorted(guests), sorted(procs)
+
+
+def guest_names(ids):
+    with lock:
+        names = {g["id"]: g["name"] for g in state["guests"]}
+    return [{"id": i, "name": names.get(i) or str(i)} for i in ids]
+
+
+def drive_use(uid):
+    """Para a janela de confirmação: o que fecha e quem precisa parar."""
+    d = find_drive(uid)
+    c = contents(d, open_pools(), volume_groups(), host_mounts())
+    if not is_usb(d):
+        raise Refuse("drivenousb")
+    if c["why"]:
+        raise Refuse(c["why"])
+    guests, procs = drive_users(d, c)
+    return {"id": uid, "name": drive_name(d), "size": int(d["size"]), "guests": guest_names(guests), "procs": procs, "storages": storages_on(c),
+            "pools": c["pools"], "mounts": [m for m in c["mounts"] if m.startswith("/")]}
+
+
+def read_ejected():
+    try:
+        return json.loads(DRIVES_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def note_ejected(uid, rec):
+    l = read_ejected()
+    l.pop(uid, None)
+    if rec:
+        l[uid] = rec
+    write_private(DRIVES_FILE, l)
+
+
+def prop(*cmd):
+    try:
+        return tool(*cmd).strip()
+    except (OSError, RuntimeError):
+        return ""
+
+
+def describe(d, c):
+    """O que é preciso para abrir tudo de novo depois."""
+    rec = {"name": drive_name(d), "size": int(d["size"]), "at": round(time.time()), "groups": c["groups"], "storages": storages_on(c), "mounts": [], "pools": []}
+    if m := re.search(r"/host(\d+)/", os.path.realpath(f"/sys/block/{d['kname']}/device") + "/"):
+        rec["host"] = int(m[1])
+    for p in c["pools"]:
+        v = {k: prop("zpool", "get", "-H", "-o", "value", k, p) for k in ("guid", "cachefile", "readonly")}
+        rec["pools"].append({"name": p, **v})
+    for n in nodes_of(d):
+        for m in n.get("mountpoints") or []:
+            if m and m.startswith("/") and n.get("uuid") and not any(x[1] == m for x in rec["mounts"]):
+                rec["mounts"].append([n["uuid"], m, n.get("fstype") or "auto", prop("findmnt", "-n", "-o", "VFS-OPTIONS", "--mountpoint", m).splitlines()[0:1]])
+    return rec
+
+
+def close_pool(pool):
+    """Fecha o pool. O Proxmox pode montar tudo de novo no meio do caminho, então tenta algumas vezes."""
+    for left in (3, 2, 1, 0):
+        try:
+            for src, m in reversed(host_mounts()):
+                if in_pool(src, pool):
+                    tool("umount", m)
+            tool("zpool", "export", pool, timeout=300)
+            time.sleep(2)
+            if pool not in open_pools():
+                return
+        except RuntimeError:
+            if not left:
+                raise
+            time.sleep(2)
+    raise RuntimeError(f"zpool export {pool}")
+
+
+def close_tree(n, c):
+    """Fecha de cima para baixo: pastas, LVM, criptografia, RAID."""
+    for m in [m for _, m in reversed(host_mounts()) if m in (n.get("mountpoints") or [])]:
+        tool("umount", m, timeout=300)
+    for k in n.get("children") or []:
+        close_tree(k, c)
+    if n.get("fstype") == "LVM2_member":
+        for g, devs in volume_groups().items():
+            if g in c["groups"] and os.path.realpath(n["path"]) in devs:
+                tool("vgchange", "-an", g)
+    if n["type"] == "crypt":
+        tool("dmsetup", "remove", n["name"])
+    elif n["type"].startswith("raid"):
+        tool("mdadm", "--stop", n["path"])
+
+
+def detach(kname):
+    """Grava o que falta e solta a unidade do sistema: a partir daí ela pode ser tirada."""
+    tool("sync", timeout=300)
+    tool("blockdev", "--flushbufs", "/dev/" + kname, timeout=300)
+    dev = Path(f"/sys/block/{kname}/device")
+    for f in dev.glob("scsi_disk/*/manage_system_start_stop"):   # disco de prato: para o motor antes de soltar
+        try:
+            f.write_text("1")
+        except OSError:
+            pass
+    (dev / "delete").write_text("1")
+    for _ in range(50):
+        if not os.path.exists(f"/sys/block/{kname}"):
+            return
+        time.sleep(.2)
+    raise RuntimeError(f"{kname}: delete")
+
+
+def reopen(rec):
+    """Abre o que foi fechado: LVM, pools, pastas e storages."""
+    for g in rec["groups"]:
+        tool("vgchange", "-ay", g)
+    now = open_pools()
+    for p in rec["pools"]:
+        if p["name"] not in now:
+            opts = [x for k in ("cachefile", "readonly") for x in ("-o", f"{k}={p[k]}") if p.get(k) in ("none", "on")]
+            tool("zpool", "import", "-d", "/dev/disk/by-id", "-d", "/dev", *opts, p["guid"] or p["name"], timeout=300)
+            prop("zfs", "load-key", "-r", p["name"])   # só abre as que têm a chave num arquivo
+            for ds in prop("zfs", "list", "-H", "-r", "-t", "filesystem", "-o", "name,encryption,canmount,mounted", p["name"]).splitlines():
+                n, enc, can, on = ds.split("\t")
+                if enc != "off" and can == "on" and on == "no":
+                    prop("zfs", "mount", n)
+    for uuid, m, kind, opts in rec["mounts"]:
+        if not os.path.ismount(m):
+            os.makedirs(m, exist_ok=True)
+            tool("mount", "-t", kind, *(["-o", opts[0]] if opts else []), "UUID=" + uuid, m)
+    for s in rec["storages"]:
+        as_root("set", f"/storage/{s}", disable=0)
+
+
+def drive_job(uid, act, name, work):
+    """Um trabalho por vez, em segundo plano; a página acompanha pelo estado."""
+    with drive_lock:
+        if (drives["job"] or {}).get("on"):
+            raise Refuse("drivebusy")
+        job = drives["job"] = {"id": uid, "act": act, "name": name, "stage": "start", "on": True, "time": time.time()}
+
+    def go():
+        try:
+            work(job)
+        except Exception as e:
+            job["error"] = getattr(e, "out", None) or {"error": "drivefail", "detail": str(e)[:300] or type(e).__name__}
+        job.update(on=False, time=time.time())
+        print(f"unidade {name!r} acao={act!r} resultado={job.get('error') or 'ok'}", flush=True)
+        read_drives()
+        poke.set()
+    threading.Thread(target=go, daemon=True).start()
+
+
+def stop_users(ids, job):
+    """Desliga normalmente as máquinas que usam o disco e espera todas pararem."""
+    job.update(stage="guests", guests=[g["name"] for g in guest_names(ids)])
+    for v in ids:
+        x = usual(v)
+        try:
+            if not x:
+                raise Refuse("pace")
+            slow_stop(v, "shutdown", x["id"])
+        except Refuse:
+            guest_action(v, "shutdown")
+    end = time.time() + DRIVE_WAIT
+    on = lambda v: any((pve("GET", f"/nodes/{NODE}/{k}/{v}/status/current") or {}).get("status") == "running" for k in [next(g["type"] for g in state["guests"] if g["id"] == v)])
+    while any(on(v) for v in ids):
+        if time.time() > end:
+            raise Refuse("drivewait")
+        time.sleep(3)
+
+
+def eject(uid, stop):
+    use = drive_use(uid)
+    if use["procs"]:
+        raise Refuse("driveprocs", names=", ".join(use["procs"][:8]))
+    if use["guests"] and stop is not True:
+        raise Refuse("driveguests", names=", ".join(g["name"] for g in use["guests"]))
+
+    def work(job):
+        if use["guests"]:
+            stop_users([g["id"] for g in use["guests"]], job)
+        d = find_drive(uid)
+        c = contents(d, open_pools(), volume_groups(), host_mounts())
+        if c["why"]:
+            raise Refuse(c["why"])
+        guests, procs = drive_users(d, c)   # pode ter mudado enquanto as máquinas desligavam
+        if guests or procs:
+            raise Refuse("driveprocs", names=", ".join([g["name"] for g in guest_names(guests)] + procs))
+        rec = describe(d, c)
+        job["stage"] = "close"
+        try:
+            for s in rec["storages"]:   # sem isto o Proxmox abre o pool de novo em segundos
+                as_root("set", f"/storage/{s}", disable=1)
+            for p in c["pools"]:
+                close_pool(p)
+            close_tree(d, c)
+            if open_pools().keys() & set(c["pools"]):
+                raise RuntimeError("zpool")
+            job["stage"] = "detach"
+            note_ejected(uid, rec)
+            detach(d["kname"])
+        except Exception:
+            note_ejected(uid, None)
+            try:
+                reopen(rec)
+            except Exception as e:
+                print("reabrir:", repr(e), file=sys.stderr, flush=True)
+            raise
+    drive_job(uid, "eject", use["name"], work)
+
+
+def attach(uid):
+    rec = read_ejected().get(uid)
+    if not rec:
+        raise Refuse("drivegone")
+
+    def work(job):
+        job["stage"] = "find"
+        here = lambda: any(drive_id(d) == uid for d in physical())
+        if not here() and rec.get("host") is not None:   # continua no cabo: pede ao kernel que procure de novo
+            try:
+                Path(f"/sys/class/scsi_host/host{rec['host']}/scan").write_text("- - -")
+            except OSError:
+                pass
+        for _ in range(30):
+            if here():
+                break
+            time.sleep(.5)
+        else:
+            raise Refuse("driveabsent")
+        prop("udevadm", "settle", "--timeout=10")
+        job["stage"] = "open"
+        reopen(rec)
+        note_ejected(uid, None)
+    drive_job(uid, "attach", rec["name"], work)
+
+
+def monthly_on(pool, devs, disks):
+    """O TRIM mensal deste pool: ligado, desligado ou None quando o host não tem esse recurso."""
+    if MONTHLY_SCRIPT.exists():
+        v = prop("zfs", "get", "-H", "-o", "value", MONTHLY, pool)
+        # sem escolha, o pacote só faz nos pools que ficam inteiros em NVMe
+        return v == "enable" or v in ("-", "auto") and bool(devs) and all(any(x["path"] == e and d.get("tran") == "nvme" for d in disks for x in nodes_of(d)) for e in devs)
+    if Path("/usr/lib/systemd/system/zfs-trim-monthly@.timer").exists():
+        return subprocess.run(["systemctl", "is-enabled", "--quiet", f"zfs-trim-monthly@{pool}.timer"], timeout=10).returncode == 0
+    return None
+
+
+def trim_state(pool):
+    """(em andamento, último TRIM) pelo zpool status -t."""
+    text = prop("zpool", "status", "-t", pool)
+    done = re.findall(r"trimmed, completed at ([^)]+)\)", text)
+    try:
+        last = max(round(time.mktime(time.strptime(" ".join(x.split()), "%a %b %d %H:%M:%S %Y"))) for x in done) if done else None
+    except ValueError:
+        last = None
+    return bool(re.search(r"\(\d+% trimmed, started", text)), last
+
+
+def fstrim_timer():
+    r = subprocess.run(["systemctl", "is-enabled", "fstrim.timer"], capture_output=True, text=True, timeout=10).stdout.strip()
+    return r == "enabled" if r in ("enabled", "disabled") else None
+
+
+def drive_page():
+    """Todas as unidades, para a janela."""
+    disks, pools, groups, mounts, out = physical(), open_pools(), volume_groups(), host_mounts(), []
+    trims = lambda devs: any(int(d.get("disc-max") or 0) for d in disks if set(devs) & {os.path.realpath(n["path"]) for n in nodes_of(d)})
+    for d in disks:
+        c, usb = contents(d, pools, groups, mounts), is_usb(d)
+        l = []
+        for p in c["pools"]:
+            run_, last = trim_state(p)
+            l.append({"name": p, "trim": trims(pools[p]), "auto": prop("zpool", "get", "-H", "-o", "value", "autotrim", p) == "on",
+                      "month": monthly_on(p, pools[p], disks), "running": run_, "last": last, "disks": len(pools[p])})
+        fs = [{"type": n["fstype"], "label": n.get("label"), "at": [m for m in n.get("mountpoints") or [] if m]} for n in nodes_of(d)
+              if n.get("fstype") and not n["fstype"].endswith("_member") and n["fstype"] != "swap" and not (n["type"] == "lvm" and not any(n.get("mountpoints") or []))]
+        out.append({"id": drive_id(d), "name": drive_name(d), "dev": d["name"], "size": int(d["size"]), "tran": d.get("tran"), "usb": usb, "trim": bool(int(d.get("disc-max") or 0)),
+                    "pools": l, "fs": fs, "groups": c["groups"], "system": c["why"] == "drivesystem", "why": c["why"] if usb else None})
+    return {"drives": sorted(out, key=lambda x: (x["usb"], x["dev"])), "gone": drives["gone"], "job": drives["job"], "weekly": fstrim_timer()}
+
+
+def trim_action(d):
+    """Opções de TRIM: {"pool", "what": "auto"|"month"|"now", "on"} num pool, {"weekly": bool} nos outros sistemas de arquivos, {"id", "what": "now"} num disco sem ZFS."""
+    if "weekly" in d:
+        if type(d["weekly"]) is not bool or fstrim_timer() is None:
+            raise Refuse("invalid")
+        tool("systemctl", "enable" if d["weekly"] else "disable", "--now", "fstrim.timer")
+        return
+    what, on, pool = d.get("what"), d.get("on"), d.get("pool")
+    if pool is None and what == "now":
+        disk = find_drive(d.get("id"))
+        at = [m for n in nodes_of(disk) for m in (n.get("mountpoints") or [])[:1] if m and m.startswith("/") and n.get("fstype") != "zfs_member"]
+        if not at or not int(disk.get("disc-max") or 0):
+            raise Refuse("notrim")
+        for m in at:
+            tool("fstrim", m, timeout=600)
+        return
+    pools = open_pools()
+    if pool not in pools or what not in ("auto", "month", "now") or what != "now" and type(on) is not bool:
+        raise Refuse("invalid")
+    disks = physical()
+    if on is not False and not any(int(x.get("disc-max") or 0) for x in disks if set(pools[pool]) & {os.path.realpath(n["path"]) for n in nodes_of(x)}):
+        raise Refuse("notrim")
+    if what == "auto":
+        tool("zpool", "set", f"autotrim={'on' if on else 'off'}", pool)
+    elif what == "now":
+        if not trim_state(pool)[0]:
+            tool("zpool", "trim", pool)
+    elif MONTHLY_SCRIPT.exists():
+        tool("zfs", "set", f"{MONTHLY}={'enable' if on else 'disable'}", pool)
+    elif monthly_on(pool, pools[pool], disks) is None:
+        raise Refuse("invalid")
+    else:
+        tool("systemctl", "enable" if on else "disable", "--now", f"zfs-trim-monthly@{pool}.timer")
+
+
+def drive_action(path, d, user):
+    require(user, "drives")
+    try:
+        if path.endswith("/ejetar"):
+            eject(d.get("id"), d.get("stop"))
+        elif path.endswith("/abrir"):
+            attach(d.get("id"))
+        else:
+            trim_action(d)
+    except RuntimeError as e:
+        raise Refuse("drivefail", detail=str(e))
+    return {"ok": True}
+
+
+def read_drives():
+    disks = physical()
+    here, gone = {drive_id(d) for d in disks}, read_ejected()
+    drives["usb"] = [{"id": drive_id(d), "name": drive_name(d), "size": int(d["size"])} for d in disks if is_usb(d) and drive_id(d) not in gone]
+    drives["gone"] = [{"id": k, "name": r["name"], "size": r["size"], "at": r["at"], "here": k in here} for k, r in gone.items()]
+
+
+def poll_drives():
+    while True:
+        try:
+            if watching():
+                read_drives()
+        except Exception as e:
+            print("unidades:", repr(e), file=sys.stderr, flush=True)
+        time.sleep(5)
+
+
 def container_action(vmid, name, action):
     info = inner.get(vmid, {})
     if not NAME_RE.match(name) or name not in {i["name"] for i in info.get("items", []) if i["kind"] == "docker"}:
@@ -5193,6 +5710,7 @@ class H(BaseHTTPRequestHandler):
             out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell), "slow": slow_info(g["id"]), "boxes": len(boxes.get(g["id"], []))} for g in out["guests"] + server_cards()]
             out["pace"] = pace
             out["watch"] = watch
+            out["drives"] = drives
             out["heat"] = heat if HEAT_PCT.exists() else None
             out["node"] = {**out["node"], "console": console_info(0, shell)}
             if out["node"].get("name"):
@@ -5310,6 +5828,20 @@ class H(BaseHTTPRequestHandler):
                 return self.send(504, {"error": "timeout"})
             except (PveError, OSError) as e:
                 return self.send(502, {"error": "proxmox", "detail": str(e) or type(e).__name__})
+        if path in ("/api/unidades", "/api/unidades/uso"):
+            if not logged:
+                return self.send(401, {"error": "session"})
+            try:
+                if path.endswith("/uso"):
+                    require(logged, "drives")
+                    return self.send(200, drive_use(parse_qs(urlsplit(self.path).query).get("id", [""])[0]))
+                return self.send(200, {**drive_page(), "can": may(logged)["drives"]})
+            except Refuse as e:
+                return self.send(409, e.out)
+            except subprocess.TimeoutExpired:
+                return self.send(504, {"error": "timeout"})
+            except (PveError, OSError, RuntimeError) as e:
+                return self.send(502, {"error": "proxmox", "detail": str(e) or type(e).__name__})
         if path == "/api/console":
             return self.console(logged)
         if path == "/api/portas":
@@ -5393,6 +5925,18 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
+        if self.path in ("/api/unidades/ejetar", "/api/unidades/abrir", "/api/unidades/trim"):
+            code = 200
+            try:
+                out = drive_action(self.path, d, user)
+            except Refuse as e:
+                code, out = 409, e.out
+            except subprocess.TimeoutExpired:
+                code, out = 504, {"error": "timeout"}
+            except (PveError, OSError) as e:
+                code, out = 502, {"error": "proxmox", "detail": str(e) or type(e).__name__}
+            print(f"acao usuario={user!r} acao={self.path!r} pedido={json.dumps(d)[:300]} resultado={code} {out.get('error', '')}", flush=True)
+            return self.send(code, out)
         if self.path == "/api/monitoramento":
             try:
                 out = save_watch(d)
@@ -5588,6 +6132,7 @@ if __name__ == "__main__":
     threading.Thread(target=mend_folders, daemon=True).start()
     threading.Thread(target=poll_backups, daemon=True).start()
     threading.Thread(target=poll_servers, daemon=True).start()
+    threading.Thread(target=poll_drives, daemon=True).start()
     srv = Server(BIND, H)
     srv.tls()
     srv.serve_forever()

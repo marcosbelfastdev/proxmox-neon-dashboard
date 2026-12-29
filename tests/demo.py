@@ -362,6 +362,45 @@ p.heat = p.clean_heat({**p.NO_HEAT, "on": True, "profiles": [{"name": "Gentle", 
                                                             {"name": "Strong", "temp": 63, "rps": 50, "down": [[60, 5], [50, 5], [40, 10]]}]})
 p.heat_now = {**p.COOL, "limit": 60, "by": "Gentle"}
 p.cpu_clock = lambda: {"mhz": 2300 + int(time.time() * 97) % 400, "maxmhz": 4500, "limit": p.heat_now["limit"] if p.heat["on"] else None, "limitBy": p.heat_now["by"]}
+# made-up drives: one of the system, two of the "tank" pool and two on USB
+ZP = {"tank": {"name": "tank", "trim": True, "auto": True, "month": False, "running": False, "last": int(now - 9 * 86400), "disks": 1},
+      "vault": {"name": "vault", "trim": False, "auto": False, "month": False, "running": False, "last": None, "disks": 1}}
+USB = {"u1": {"id": "u1", "name": "Portable SSD T7", "size": 1000204886016}, "u2": {"id": "u2", "name": "Backup drive with a very long model name", "size": 4000787030016}}
+OUT, WEEKLY = {}, [True]
+
+
+def drive_page():
+    d = lambda i, name, dev, size, tran, trim, pools=(), fs=(), **k: {"id": i, "name": name, "dev": dev, "size": size, "tran": tran, "usb": tran == "usb", "trim": trim, "pools": [ZP[x] for x in pools], "fs": list(fs), "groups": [], "system": False, "why": None, **k}
+    l = [d("d1", "Demo NVMe 1TB", "nvme0n1", 1000204886016, "nvme", True, fs=[{"type": "ext4", "label": None, "at": ["/"]}, {"type": "vfat", "label": None, "at": ["/boot/efi"]}], system=True), d("d2", "Demo SATA SSD 2TB", "sda", 2000398934016, "sata", True, ["tank"]),
+         d("u1", USB["u1"]["name"], "sdb", USB["u1"]["size"], "usb", False, ["vault"]), d("u2", USB["u2"]["name"], "sdc", USB["u2"]["size"], "usb", False, fs=[{"type": "ext4", "label": "copies", "at": ["/mnt/usb"]}])]
+    return {"drives": [x for x in l if x["id"] not in OUT], "gone": list(OUT.values()), "job": p.drives["job"], "weekly": WEEKLY[0]}
+
+
+def read_drives():
+    p.drives.update(usb=[v for k, v in USB.items() if k not in OUT], gone=list(OUT.values()))
+
+
+def drive_action(path, d, user):
+    if path.endswith("/trim"):
+        if "weekly" in d:
+            WEEKLY[0] = d["weekly"]
+        elif d.get("pool"):
+            ZP[d["pool"]].update({"running": True} if d["what"] == "now" else {d["what"]: d["on"]})
+        return {"ok": True}
+    i, out = d["id"], path.endswith("/ejetar")
+
+    def work(job):
+        for x in ("guests", "close", "detach") if out else ("find", "open"):
+            job.update(stage=x, guests=["docker"])
+            time.sleep(2)
+        OUT.update({i: {**USB[i], "at": int(time.time()), "here": False}}) if out else OUT.pop(i)
+    p.drive_job(i, "eject" if out else "attach", USB[i]["name"], work)
+    return {"ok": True}
+
+
+p.drive_page, p.read_drives, p.drive_action = drive_page, read_drives, drive_action
+p.drive_use = lambda i: {**USB[i], "guests": [{"id": 108, "name": "docker"}] if i == "u1" else [], "procs": [], "storages": ["usb-disk"], "pools": [], "mounts": []}
+read_drives()
 if __name__ == "__main__":
     p.threading.Thread(target=p.poll_agenda, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", int((sys.argv[1:] or ["8099"])[0])), Demo).serve_forever()

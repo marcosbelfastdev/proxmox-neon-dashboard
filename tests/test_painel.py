@@ -1576,5 +1576,82 @@ class Ports(unittest.TestCase):
             self.assertEqual(p.web_names(1, ["films", "proj", "none"], ["10.0.0.5"]), ("box.home.example", ["films.home.example", "proj.home.example"], ["https://films.home.example:443"]))
 
 
+class Drives(Base):
+    USB = {"name": "sdb", "kname": "sdb", "path": "/dev/sdb", "size": 1000, "type": "disk", "tran": "usb", "model": "Some_Disk", "serial": "1", "uuid": None, "mountpoints": [None], "maj:min": "8:16", "disc-max": 0,
+           "children": [{"name": "sdb1", "kname": "sdb1", "path": "/dev/sdb1", "size": 900, "type": "part", "fstype": "zfs_member", "uuid": "77", "mountpoints": [None], "maj:min": "8:17"}]}
+
+    def setUp(self):
+        super().setUp()
+        self.pools, self.mounts, self.users = {"vault": ["/dev/sdb1"]}, [("vault/a", "/vault/a")], ([], [])
+        for n, v in {"physical": lambda: [self.USB], "open_pools": lambda: self.pools, "volume_groups": lambda: {}, "host_mounts": lambda: self.mounts,
+                     "drive_users": lambda d, c: self.users, "storages_on": lambda c: ["vault"], "drive_job": lambda *a: self.calls.append(a)}.items():
+            m = mock.patch.object(p, n, v)
+            m.start()
+            self.addCleanup(m.stop)
+        self.id = p.drive_id(self.USB)
+
+    def test_free_drive_can_go(self):
+        p.eject(self.id, False)
+        self.assertEqual(self.calls[0][:3], (self.id, "eject", "Some Disk"))
+
+    def test_only_usb(self):
+        with mock.patch.dict(self.USB, tran="sata"):
+            self.refused("drivenousb", p.eject, self.id, False)
+        self.refused("drivegone", p.eject, "other", False)
+
+    def test_system_and_shared_pools_stay(self):
+        self.mounts = [("vault/root", "/")]
+        self.refused("drivesystem", p.eject, self.id, True)
+        self.mounts, self.pools = [], {"vault": ["/dev/sdb1", "/dev/sda1"]}
+        self.refused("driveshared", p.eject, self.id, True)
+
+    def test_a_pool_with_a_similar_name_is_not_mine(self):
+        self.mounts = [("vault2/a", "/")]
+        self.assertIsNone(p.contents(self.USB, self.pools, {}, self.mounts)["why"])
+
+    def test_machines_need_a_yes(self):
+        self.users = ([1], [])
+        for x in (False, None, 1, "yes"):
+            self.refused("driveguests", p.eject, self.id, x)
+        p.eject(self.id, True)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_host_programs_are_never_stopped(self):
+        self.users = ([], ["rsync"])
+        self.refused("driveprocs", p.eject, self.id, True)
+
+    def test_failure_puts_everything_back(self):
+        p.eject(self.id, False)
+        work, done = self.calls[0][3], []
+        with mock.patch.object(p, "describe", lambda d, c: {"storages": ["vault"], "pools": []}), mock.patch.object(p, "as_root", lambda *a, **k: done.append((a[1], k))), \
+                mock.patch.object(p, "close_pool", side_effect=RuntimeError("busy")), mock.patch.object(p, "reopen", lambda r: done.append("reopen")), mock.patch.object(p, "detach", lambda k: done.append("detach")):
+            with self.assertRaises(RuntimeError):
+                work({})
+        self.assertEqual(done, [("/storage/vault", {"disable": 1}), "reopen"])
+        self.assertEqual(p.read_ejected(), {})
+
+    def test_same_id_when_closed(self):
+        closed = {**self.USB, "children": [{**self.USB["children"][0], "children": None}]}
+        opened = {**self.USB, "children": [{**self.USB["children"][0], "children": [{"name": "x", "size": 1, "type": "crypt", "uuid": "inside"}]}]}
+        self.assertEqual(p.drive_id(closed), p.drive_id(opened))
+
+    def test_trim(self):
+        self.refused("notrim", p.trim_action, {"pool": "vault", "what": "auto", "on": True})
+        for d in ({"pool": "nope", "what": "auto", "on": True}, {"pool": "vault", "what": "x", "on": True}, {"pool": "vault", "what": "auto", "on": 1}, {"pool": "-f", "what": "now"}):
+            self.refused("invalid", p.trim_action, d)
+        ran = []
+        with mock.patch.dict(self.USB, {"disc-max": 4096}), mock.patch.object(p, "tool", lambda *a, **k: ran.append(a) or ""), mock.patch.object(p.Path, "exists", lambda s: True):
+            p.trim_action({"pool": "vault", "what": "auto", "on": True})
+            p.trim_action({"pool": "vault", "what": "month", "on": False})
+        self.assertEqual(ran, [("zpool", "set", "autotrim=on", "vault"), ("zfs", "set", "org.debian:periodic-trim=disable", "vault")])
+
+    def test_trim_dates(self):
+        for text, want in (("sda1 ONLINE 0 0 0  (100% trimmed, completed at Mon 04 Jan 2027 12:24:01 AM -03)", (False, False)), ("sda1 ONLINE 0 0 0  (100% trimmed, completed at Mon Jan  4 00:24:01 2027)", (False, True)),
+                           ("sda1 ONLINE 0 0 0  (12% trimmed, started at Mon Jan  4 00:24:01 2027)", (True, False)), ("sda1 ONLINE 0 0 0  (untrimmed)", (False, False))):
+            with mock.patch.object(p, "prop", lambda *a: text):
+                run, last = p.trim_state("vault")
+            self.assertEqual((run, bool(last)), want)
+
+
 if __name__ == "__main__":
     unittest.main()

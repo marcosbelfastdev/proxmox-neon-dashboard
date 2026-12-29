@@ -372,5 +372,16 @@
  "port.reading": "A ler as portas e a testar cada uma…",
  "port.off": "O container está parado, por isso não foi possível testar as portas. Ligue-o para colocar alguma na App View.",
  "port.unknown": "não foi possível testar",
- "apps.saved": "“{name}” guardado."
+ "apps.saved": "“{name}” guardado.",
+ "drive.at.guests": "A desligar {names}…",
+ "drive.at.close": "A fechar a unidade…",
+ "drive.at.detach": "A soltar a unidade…",
+ "drive.at.find": "À procura da unidade…",
+ "drive.at.open": "A abrir a unidade…",
+ "drive.at.start": "A começar…",
+ "drive.reading": "A ler as unidades…",
+ "drive.auto.text": "Avisa o SSD do espaço libertado à medida que os ficheiros são apagados.",
+ "drive.weekly": "TRIM semanal dos outros sistemas de ficheiros",
+ "drive.running": "TRIM em curso…",
+ "drive.month.text": "Percorre o pool inteiro uma vez por mês. Complementa o automático."
 }
