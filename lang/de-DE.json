@@ -1104,5 +1104,6 @@
  "err.appurl": "Geben Sie eine vollständige Adresse ein, z. B. http://10.0.0.5:8080.",
  "err.appdup": "Dieser Port ist bereits in der App View.",
  "err.applimit": "Die App View fasst bis zu {max} Adressen und {groups} Gruppen.",
- "err.noapp": "Dieser Eintrag ist nicht mehr in der App View."
+ "err.noapp": "Dieser Eintrag ist nicht mehr in der App View.",
+ "apps.compose": "Die Schaltflächen der Karte gelten für das gesamte Compose-Projekt {name}: {names}. Darunter hat jeder Container eigene."
 }

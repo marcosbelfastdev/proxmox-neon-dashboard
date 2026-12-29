@@ -1104,5 +1104,6 @@
  "err.appurl": "Enter a full address, such as http://10.0.0.5:8080.",
  "err.appdup": "This port is already in App View.",
  "err.applimit": "App View holds up to {max} addresses and {groups} groups.",
- "err.noapp": "This item is no longer in App View."
+ "err.noapp": "This item is no longer in App View.",
+ "apps.compose": "The buttons of the card act on the whole Compose project {name}: {names}. Below them, each container has its own."
 }

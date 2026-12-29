@@ -1104,5 +1104,6 @@
  "err.appurl": "Escreva um endereço completo, como http://10.0.0.5:8080.",
  "err.appdup": "Esta porta já está na App View.",
  "err.applimit": "A App View aceita até {max} endereços e {groups} grupos.",
- "err.noapp": "Este item não está mais na App View."
+ "err.noapp": "Este item não está mais na App View.",
+ "apps.compose": "Os botões do cartão valem para todo o projeto do Compose {name}: {names}. Embaixo, cada container tem os seus."
 }
