@@ -1105,5 +1105,8 @@
  "err.appdup": "This port is already in App View.",
  "err.applimit": "App View holds up to {max} addresses and {groups} groups.",
  "err.noapp": "This item is no longer in App View.",
- "apps.compose": "The buttons of the card act on the whole Compose project {name}: {names}. Below them, each container has its own."
+ "apps.compose": "The buttons of the card act on the whole Compose project {name}: {names}. Below them, each container has its own.",
+ "guest.disks": "Disks",
+ "guest.written": "{used} of {total} written",
+ "guest.written.text": "The system in the machine doesn't report the use of this disk. This is how much was written to it."
 }

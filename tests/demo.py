@@ -39,6 +39,9 @@ def fill():
         l.append({**p.hardware(kind, v, on), "id": v, "type": kind, "name": name, "status": "running" if on else "stopped", "paused": None, "canResume": False, "canHibernate": kind == "qemu",
                   "lock": None, "cpu": .07 * on, "cpus": int(conf["cores"]), "mem": int(mem * used), "maxmem": mem, "memHost": v == 400, "disk": 20 * G if on and kind == "lxc" else None,
                   "maxdisk": 80 * G, "uptime": 90000 * on, "ip": None, "conf": {**c, "snapshots": len(SNAPS.get(v, []))}, "swap": p.ct_memory(v)[1], "maxswap": (c["ram"]["swap"] or 0) << 20 if kind == "lxc" else None})
+        own = [d for d in c["disks"] if "storage" in d]
+        l[-1]["disks"] = [] if not on else [{"id": d["id"], "at": [d["at"]], "size": d["size"], "used": [20 * G, 41 * G][n], "total": [80 * G, d["size"]][n], "how": "guest"} for n, d in enumerate(own)] if kind == "lxc" else [
+            {**d, "used": [int(1.2 * G), 180 << 20, None][n], "total": d["size"], "how": ["guest", "written", None][n], "at": [["/", "/boot/efi"], [], []][n]} for n, d in enumerate(own)]
     p.boxes[400] = [i for i in VM_BOXES if i["on"]]
     p.state.update(guests=l, updated=time.time(), node={"name": "demo", "cpu": .1, "cpus": 16, "model": "Demo CPU", "mem": 30 * G, "maxmem": 64 * G, "swap": 0, "maxswap": 8 * G, "disk": 20 * G,
                    "maxdisk": 90 * G, "uptime": 900000, "load": ["0.5", "0.4", "0.3"], "version": "9.3", "kernel": "7.0", "temp": 45, "fan": [1830, 3230]})

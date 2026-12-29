@@ -70,6 +70,9 @@ state = {"node": {}, "guests": [], "storages": [], "restart": None, "error": Non
 units_now = {}      # vmid -> {serviço: (load, active, sub)}, todos, para as stacks
 inner = {}          # vmid -> {"items","custom","error"}
 vm_disk = {}        # vmid -> (usado, total) pelo guest agent
+vm_fs = {}          # vmid -> sistemas de arquivos, como o guest agent os descreve
+ct_mounts = {}      # vmid -> {id do disco: (usado, total)}, fora o rootfs
+written = {}        # volume -> bytes gravados nele, segundo o storage
 vm_swap = {}        # vmid -> (usado, total), só VM Linux com guest agent
 cpu_log = deque(maxlen=150)   # [hora, uso da CPU do host de 0 a 1], a média de cada 4 s: os 10 minutos ao vivo
 history = deque(maxlen=150)
@@ -221,7 +224,7 @@ def disk_card(key, raw):
     m = re.fullmatch(r"([\d.]+)([KMGT]?)", d.get("size", ""))
     out = {"id": key, "at": "/" if key == "rootfs" else d.get("mp"), "size": int(float(m[1]) * UNITS[m[2]]) if m else 0}
     # uma pasta ou um dispositivo do host não está em storage nenhum
-    return {**out, "path": vol} if vol.startswith("/") else {**out, "storage": vol.split(":", 1)[0]}
+    return {**out, "path": vol} if vol.startswith("/") else {**out, "storage": vol.split(":", 1)[0], "vol": vol}
 
 
 def first_notes(text):
@@ -607,6 +610,13 @@ def poll_pve():
                     qmp = r["status"] if r["type"] == "qemu" and r["status"] not in ("running", "stopped", "unknown") else None
                     on = r["status"] == "running" or bool(qmp)
                     more, conf, sleeps = card_conf(r["type"], v, on)
+                    if r["type"] == "qemu":
+                        disks = disk_use(conf["disks"], vm_fs.get(v), written) if on else []
+                        total = total if on else sum(d["size"] for d in conf["disks"]) or total
+                    else:
+                        mounts = ct_mounts.get(v, {})
+                        disks = [{"id": d["id"], "at": [d["at"]], "size": d["size"], "used": u, "total": n, "how": "guest" if u is not None else None}
+                                 for d in conf["disks"] if "storage" in d for u, n in [(used, total) if d["id"] == "rootfs" else mounts.get(d["id"], (None, d["size"]))]] if on else []
                     swap, top = (ct_memory(v)[1], conf["ram"]["swap"] << 20) if r["type"] == "lxc" else vm_swap.get(v, (None, None))
                     guests.append({
                         **more, "id": v, "type": r["type"], "name": r.get("name", str(v)), "status": "running" if on else r["status"],
@@ -615,7 +625,7 @@ def poll_pve():
                         "mem": r.get("mem", 0), "maxmem": r.get("maxmem", 0),
                         # sem dados do convidado, o PVE devolve a memória do processo no host
                         "memHost": r["type"] == "qemu" and on and r.get("mem") == r.get("memhost"),
-                        "disk": used if on else None, "maxdisk": total, "uptime": r.get("uptime", 0),
+                        "disk": used if on else None, "maxdisk": total, "disks": disks, "uptime": r.get("uptime", 0),
                         "ip": tag_ip(r.get("tags", "")), "conf": conf, "swap": swap, "maxswap": top})
                 elif r["type"] == "storage":
                     storages.append({"name": r["storage"], "kind": r.get("plugintype"), "used": r.get("disk", 0),
@@ -961,11 +971,59 @@ def choose_services(vmid, show):
 def agent_disk(vmid):
     try:
         fs = pve("GET", f"/nodes/{NODE}/qemu/{vmid}/agent/get-fsinfo", timeout=8)["result"]
+        vm_fs[vmid] = fs
         seen = {f["name"]: f for f in fs if f.get("total-bytes")}
         if seen:
             vm_disk[vmid] = (sum(f["used-bytes"] for f in seen.values()), sum(f["total-bytes"] for f in seen.values()))
     except Exception:
         vm_disk.pop(vmid, None)  # sem agente (ou sem suporte): só o tamanho do disco
+        vm_fs.pop(vmid, None)
+
+
+def ct_disks(vmid):
+    """Uso dos discos de um CT além do rootfs. As pastas do host não são discos dele."""
+    with lock:
+        disks = [d for g in state["guests"] if g["id"] == vmid for d in g["conf"]["disks"] if d["id"] != "rootfs" and "storage" in d]
+    out = {}
+    try:
+        for d in disks:
+            m = re.search(r"\n\S.*?\s(\d+)\s+(\d+)\s+\d+\s+\S+\s+/", pct(vmid, "df", "-P", "-B1", d["at"]).stdout)
+            if m:
+                out[d["id"]] = int(m[2]), int(m[1])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    ct_mounts[vmid] = out
+
+
+def disk_place(x):
+    """Que discos do Proxmox (sata1, scsi0...) podem ser este, pelo que o guest agent conta dele."""
+    m = re.search(r"drive-((?:scsi|sata|ide|virtio)\d+)$", x.get("serial") or "")
+    if m:
+        return m[1]
+    bus, unit, target, kind = x.get("bus") or 0, x.get("unit") or 0, x.get("target") or 0, x.get("bus-type")
+    slot = (x.get("pci-controller") or {}).get("slot", 0)
+    return {"scsi": f"scsi{unit + target}", "sata": f"sata{bus + unit + target}", "ide": f"ide{bus * 2 + unit}", "virtio": f"virtio{slot - 10}"}.get(kind)
+
+
+def disk_use(disks, fs, wrote):
+    """Uma linha por disco de uma VM. `how`: guest = o sistema dela informou; written = só se sabe quanto foi gravado; None = só o tamanho."""
+    found = {}
+    for f in {f.get("name"): f for f in fs or [] if f.get("total-bytes")}.values():
+        at = {disks[0]["id"]} if len(disks) == 1 else {disk_place(x) for x in f.get("disk", [])}
+        if len(at) == 1:   # um volume que passa por vários discos não diz quanto cada um tem
+            found.setdefault(at.pop(), []).append(f)
+    out = []
+    for d in disks:
+        l = found.get(d["id"], [])
+        used, total = sum(f["used-bytes"] for f in l), sum(f["total-bytes"] for f in l)
+        x = {"id": d["id"], "size": d["size"]}
+        if l and (total <= d["size"] * 1.01 or not d["size"]):
+            out.append({**x, "used": used, "total": total, "how": "guest", "at": [f["mountpoint"] for f in l if f.get("mountpoint")]})
+        elif d.get("vol") in wrote and d["size"]:
+            out.append({**x, "used": min(wrote[d["vol"]], d["size"]), "total": d["size"], "how": "written", "at": []})
+        else:
+            out.append({**x, "used": None, "total": d["size"], "how": None, "at": []})
+    return out
 
 
 def swap_of(meminfo):
@@ -997,9 +1055,17 @@ def poll_reserved():
             pools = {x["storage"]: x for x in json.loads("".join(out("pvesh", "get", "/storage", "--output-format", "json")))}
             with lock:
                 active = [s["name"] for s in state["storages"] if s["ok"]]
-            new = {}
+            new, wrote = {}, {}
             for name in active:
                 conf = pools.get(name, {})
+                try:   # quanto cada disco já ocupa: serve para os que a máquina não sabe dizer
+                    if conf.get("type") == "lvmthin":
+                        rows = [l.split() for l in out("lvs", "--noheadings", "--units", "b", "--nosuffix", "-o", "lv_name,lv_size,data_percent", conf["vgname"])]
+                        wrote.update({f"{name}:{x[0]}": int(int(x[1]) * float(x[2]) / 100) for x in rows if len(x) == 3})
+                    elif conf.get("type") == "zfspool":
+                        wrote.update({f"{name}:{k.rsplit('/', 1)[1]}": int(n) for k, n in (l.split("\t") for l in out("zfs", "list", "-Hp", "-t", "volume", "-o", "name,referenced", "-r", conf["pool"]))})
+                except (RuntimeError, ValueError, KeyError) as e:
+                    print("gravado:", name, repr(e), file=sys.stderr, flush=True)
                 if not {"images", "rootdir"} & set(conf.get("content", "").split(",")):
                     continue
                 vols = [l.split() for l in out("pvesm", "list", name)[1:]]
@@ -1013,6 +1079,8 @@ def poll_reserved():
             with lock:
                 reserved.clear()
                 reserved.update(new)
+                written.clear()
+                written.update(wrote)
         except Exception as e:
             print("reserva:", repr(e), file=sys.stderr, flush=True)
         time.sleep(300 if reserved else 10)
@@ -1032,7 +1100,7 @@ def poll_inner():
                     d.pop(v, None)
             jobs = [ex.submit(inspect, i) for i, t in on if t == "lxc"]
             if n % 4 == 0:
-                jobs += [ex.submit(agent_disk, i) for i, t in on if t == "qemu"]
+                jobs += [ex.submit(agent_disk if t == "qemu" else ct_disks, i) for i, t in on]
             jobs += [ex.submit(agent_inside, i) for i, t in on if t == "qemu"]
             for j in jobs:
                 j.result()

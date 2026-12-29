@@ -1105,5 +1105,8 @@
  "err.appdup": "Este puerto ya está en App View.",
  "err.applimit": "App View admite hasta {max} direcciones y {groups} grupos.",
  "err.noapp": "Este elemento ya no está en App View.",
- "apps.compose": "Los botones de la tarjeta actúan sobre todo el proyecto de Compose {name}: {names}. Debajo, cada contenedor tiene los suyos."
+ "apps.compose": "Los botones de la tarjeta actúan sobre todo el proyecto de Compose {name}: {names}. Debajo, cada contenedor tiene los suyos.",
+ "guest.disks": "Discos",
+ "guest.written": "{used} de {total} escritos",
+ "guest.written.text": "El sistema de la máquina no informa del uso de este disco. Esto es lo que se ha escrito en él."
 }

@@ -1105,5 +1105,8 @@
  "err.appdup": "Esta porta já está na App View.",
  "err.applimit": "A App View aceita até {max} endereços e {groups} grupos.",
  "err.noapp": "Este item não está mais na App View.",
- "apps.compose": "Os botões do cartão valem para todo o projeto do Compose {name}: {names}. Embaixo, cada container tem os seus."
+ "apps.compose": "Os botões do cartão valem para todo o projeto do Compose {name}: {names}. Embaixo, cada container tem os seus.",
+ "guest.disks": "Discos",
+ "guest.written": "{used} de {total} gravados",
+ "guest.written.text": "O sistema da máquina não informa o uso deste disco. Este é o espaço já gravado nele."
 }

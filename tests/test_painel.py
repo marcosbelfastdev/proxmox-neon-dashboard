@@ -492,8 +492,8 @@ class Read(Base):
         d = p.details("lxc", 1, True)
         self.assertEqual(d["ram"], {"memory": 512, "swap": 256, "next": None})
         self.assertEqual(d["nets"], [{"id": "net0", "raw": CT, "name": "eth0", "bridge": "vmbr0", "vlan": None, "firewall": True, "ip": "10.0.0.5/24", "gw": "10.0.0.1", "later": False}])
-        self.assertEqual(d["disks"], [{"id": "rootfs", "at": "/", "storage": "tank", "size": 8 * G}, {"id": "mp0", "at": "/x", "path": "/srv/x", "size": 0},
-                                      {"id": "mp1", "at": "/y", "storage": "tank", "size": 1024 * G}])
+        self.assertEqual(d["disks"], [{"id": "rootfs", "at": "/", "storage": "tank", "vol": "tank:subvol-1-disk-0", "size": 8 * G}, {"id": "mp0", "at": "/x", "path": "/srv/x", "size": 0},
+                                      {"id": "mp1", "at": "/y", "storage": "tank", "vol": "tank:d", "size": 1024 * G}])
 
     def test_vm(self):
         self.confs[2] = ({"memory": "4096", "net0": VM, "scsi0": "lvm:vm-2-disk-0,size=32G", "ide2": "none,media=cdrom", "scsihw": "virtio-scsi-single",
@@ -1461,6 +1461,36 @@ class AppView(unittest.TestCase):
         self.assertEqual(p.clean_apps(json.loads(json.dumps(p.apps))), p.apps)
         for bad in ({}, {"groups": [], "apps": [{}]}, {"groups": [], "apps": p.apps["apps"]}, {"groups": [{"id": "x", "name": "a"}], "apps": []}):
             self.refused("setfile", p.clean_apps, bad)
+
+
+class DiskUse(unittest.TestCase):
+    D = [{"id": "sata0", "size": 100, "vol": "a:x"}, {"id": "sata1", "size": 50, "vol": "a:y"}]
+
+    def fs(self, name, used, total, *disks):
+        return {"name": name, "mountpoint": name, "used-bytes": used, "total-bytes": total, "disk": list(disks)}
+
+    def rows(self, disks, fs, wrote=()):
+        return [(d["id"], d["used"], d["total"], d["how"], d["at"]) for d in p.disk_use(disks, fs, dict(wrote))]
+
+    def test_every_disk_shows(self):
+        sata = lambda n: {"bus-type": "sata", "bus": n, "target": 0, "unit": 0}
+        c, d = self.fs("C:", 30, 90, sata(0)), self.fs("D:", 5, 50, sata(1))
+        self.assertEqual(self.rows(self.D, [c, d, {"name": "EFI", "mountpoint": "EFI", "disk": [sata(0)]}]), [("sata0", 30, 90, "guest", ["C:"]), ("sata1", 5, 50, "guest", ["D:"])])
+        self.assertEqual(self.rows(self.D, [c], {"a:y": 7}), [("sata0", 30, 90, "guest", ["C:"]), ("sata1", 7, 50, "written", [])])
+        self.assertEqual(self.rows(self.D, None), [("sata0", None, 100, None, []), ("sata1", None, 50, None, [])])
+
+    def test_doubt_is_not_shown_as_use(self):
+        a, b = ({"bus-type": "sata", "unit": n} for n in (0, 1))
+        self.assertEqual([x[3] for x in self.rows(self.D, [self.fs("/", 9, 120, a, b)])], [None, None])   # spans both
+        self.assertEqual([x[3] for x in self.rows(self.D, [self.fs("/", 9, 90, b)])], [None, None])       # bigger than the disk
+
+    def test_place(self):
+        for x, want in (({"serial": "0QEMU_QEMU_HARDDISK_drive-scsi3"}, "scsi3"), ({"bus-type": "scsi", "unit": 2}, "scsi2"), ({"bus-type": "ide", "bus": 1, "unit": 1}, "ide3"),
+                        ({"bus-type": "virtio", "pci-controller": {"slot": 11}}, "virtio1"), ({"bus-type": "nvme"}, None)):
+            self.assertEqual(p.disk_place(x), want)
+
+    def test_only_disk_needs_no_match(self):
+        self.assertEqual(self.rows(self.D[:1], [self.fs("/", 9, 90, {"bus-type": "nvme"})])[0][3], "guest")
 
 
 class Ports(unittest.TestCase):
