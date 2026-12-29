@@ -1594,6 +1594,11 @@ class Drives(Base):
         p.eject(self.id)
         self.assertEqual(self.calls[0][:3], (self.id, "eject", "Some Disk"))
 
+    def test_name_shows_the_label(self):
+        self.assertEqual(p.drive_name(self.USB), "Some Disk")
+        part = self.USB["children"][0]
+        self.assertEqual(p.drive_name({**self.USB, "children": [{**part, "label": "MY FILES"}, {**part, "label": "MY FILES"}, {**part, "label": "other"}]}), "Some Disk (MY FILES, other)")
+
     def test_only_usb(self):
         with mock.patch.dict(self.USB, tran="sata"):
             self.refused("drivenousb", p.eject, self.id)

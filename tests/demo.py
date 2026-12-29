@@ -365,7 +365,7 @@ p.cpu_clock = lambda: {"mhz": 2300 + int(time.time() * 97) % 400, "maxmhz": 4500
 # made-up drives: one of the system, two of the "tank" pool and two on USB
 ZP = {"tank": {"name": "tank", "trim": True, "auto": True, "month": False, "running": False, "last": int(now - 9 * 86400), "disks": 1},
       "vault": {"name": "vault", "trim": False, "auto": False, "month": False, "running": False, "last": None, "disks": 1}}
-USB = {"u1": {"id": "u1", "name": "Portable SSD T7", "size": 1000204886016}, "u2": {"id": "u2", "name": "Backup drive with a very long model name", "size": 4000787030016}}
+USB = {"u1": {"id": "u1", "name": "Portable SSD T7 (vault)", "size": 1000204886016}, "u2": {"id": "u2", "name": "Backup drive with a very long model name", "size": 4000787030016}}
 OUT, WEEKLY = {}, [True]
 
 

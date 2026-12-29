@@ -4856,7 +4856,9 @@ def drive_id(d):
 
 
 def drive_name(d):
-    return " ".join((d.get("model") or d["name"]).replace("_", " ").split())[:60]
+    """O modelo e, entre parênteses, o nome que o dono deu às partições (ou ao pool)."""
+    labels = list(dict.fromkeys(n["label"].strip() for n in nodes_of(d) if (n.get("label") or "").strip()))
+    return " ".join((d.get("model") or d["name"]).replace("_", " ").split())[:60] + (f" ({', '.join(labels[:3])[:60]})" if labels else "")
 
 
 def physical():
