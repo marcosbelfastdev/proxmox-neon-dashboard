@@ -405,8 +405,9 @@ def net_history(minutes):
 
 # Limite do processador pelo calor. Cada perfil age quando o processador chega à temperatura dele ou a ventoinha à rotação dele (um dos dois
 # pode faltar): o limite desce para o próximo degrau da lista dele (`down`: [% da frequência máxima, segundos até ele poder descer de novo]).
-# Todos valem ao mesmo tempo, e fica o menor. Sem nenhum agindo pelo tempo do próximo degrau da subida (`up`: [%, segundos seguidos frio]),
-# sobe para ele; o último é sempre 100%. Desligado, o painel não toca no limite.
+# Todos valem ao mesmo tempo, e fica o menor. Depois do tempo do próximo degrau da subida (`up`: [%, segundos seguidos podendo subir]), sobe para
+# ele; o último é sempre 100%. Um perfil no gatilho segura a subida só no menor degrau dele: o que baixa até 90% não prende em 50% o que outro
+# baixou. Desligado, o painel não toca no limite.
 HEAT_FILE = SETTINGS / "limite-cpu.json"
 HEAT_PCT = Path(E.get("HEAT_PCT", "/sys/devices/system/cpu/intel_pstate/max_perf_pct"))
 CPUFREQ = "/sys/devices/system/cpu/cpu[0-9]*/cpufreq/"
@@ -458,22 +459,24 @@ def heat_step(conf, now, temp, rps, clock):
     """O próximo estado, dadas a temperatura (°C) e a rotação (por segundo). Sem nenhuma leitura, fica como está."""
     if temp is None and rps is None:
         return {**now, "cold": None}
-    hit, limit, by, hold = False, now["limit"], now["by"], {i: t for i, t in now["hold"].items() if t > clock}
+    top, who, limit, by, hold = 101, None, now["limit"], now["by"], {i: t for i, t in now["hold"].items() if t > clock}
     for x in conf["profiles"]:
         if x["temp"] and temp is not None and temp >= x["temp"] or x["rps"] and rps is not None and rps >= x["rps"]:
-            hit = True
+            if x["down"][-1][0] < top:   # `down` vai do maior para o menor
+                top, who = x["down"][-1][0], x["name"]
             to = next((s for s in x["down"] if s[0] < now["limit"]), None)
             if to and x["id"] not in hold:   # a espera de um perfil não segura os outros
                 hold[x["id"]] = clock + to[1]
                 if to[0] < limit:
                     limit, by = to[0], x["name"]
-    if hit or limit >= 100:
+    if limit >= min(top, 100) or limit < now["limit"]:
         return {"limit": limit, "by": by, "cold": None, "hold": hold}
     cold = clock if now["cold"] is None else now["cold"]
     to = next(s for s in conf["up"] if s[0] > limit)
     if clock - cold >= to[1]:
-        limit, cold = to[0], clock
-    return {"limit": limit, "by": by if limit < 100 else None, "cold": cold if limit < 100 else None, "hold": hold}
+        limit, cold = min(to[0], top), clock
+        by = who if limit == top else by
+    return {"limit": limit, "by": by if limit < 100 else None, "cold": cold if limit < min(top, 100) else None, "hold": hold}
 
 
 def heat_wait(conf, now, clock):

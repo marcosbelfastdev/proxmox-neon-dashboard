@@ -1110,6 +1110,16 @@ class Heat(Base):
         self.assertIsNone(self.walk(c, *[(50, 30)] * 5, start=95)[1]["by"])
         self.assertEqual(self.walk(c, *[(None, None)] * 9, start=80)[0], [80] * 9)   # blind: stays
 
+    def test_a_profile_holds_only_down_to_its_lowest_step(self):
+        mild = {**self.SOFT, "down": [[95, 5], [90, 5]]}
+        up = [[60, 5], [80, 5], [100, 5]]
+        c = self.conf(mild, self.HARD, up=up)
+        out, now = self.walk(c, *[(61, 30)] * 7, start=50)
+        self.assertEqual((out, now["by"]), ([50, 60, 80, 90, 90, 90, 90], "soft"))   # never above its own lowest step, even if the way up skips it
+        self.assertEqual(self.walk(c, *[(61, 30)] * 3, (63, 30), (61, 30), (61, 30), start=50)[0], [50, 60, 80, 60, 60, 80])   # the hard one still cuts, and the wait starts over
+        self.assertEqual(self.walk(c, *[(63, 30)] * 4, start=40)[0], [40] * 4)
+        self.assertEqual(self.walk(c, *[(61, 30)] * 4, *[(50, 30)] * 3, start=50)[0], [50, 60, 80, 90, 90, 100, 100])
+
     def test_next_check(self):
         c = self.conf(self.SOFT, every=30, up=[[80, 7], [100, 90]])
         for now, want in (({}, 30), ({"hold": {"x": 104}}, 4), ({"limit": 60, "cold": 100}, 7), ({"limit": 80, "cold": 100}, 30), ({"hold": {"x": 100.2}}, 1), ({"hold": {"x": 99}}, 30)):
