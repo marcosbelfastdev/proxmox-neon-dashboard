@@ -1157,5 +1157,13 @@
  "err.drivewait": "The machines didn’t shut down in time. Nothing was ejected.",
  "err.driveabsent": "The drive wasn’t found. Unplug it, plug it back in and try again.",
  "err.drivefail": "The operation didn’t work: {detail}",
- "err.notrim": "This drive doesn’t support TRIM."
+ "err.notrim": "This drive doesn’t support TRIM.",
+ "drive.procs": "Programs using {name}",
+ "drive.procs.text": "The drive can be ejected once these programs on the server are closed. Ending one may lose what it hasn’t saved, and a service may start again on its own.",
+ "drive.procs.end": "End",
+ "drive.procs.force": "Force quit",
+ "drive.procs.ending": "Ending {name}…",
+ "drive.procs.stuck": "{name} didn’t close. You can force it to quit.",
+ "drive.procs.none": "Nothing on the server is using the drive anymore.",
+ "drive.procs.next": "Continue"
 }

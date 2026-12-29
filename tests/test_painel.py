@@ -1617,8 +1617,30 @@ class Drives(Base):
         self.assertEqual(len(self.calls), 1)
 
     def test_host_programs_are_never_stopped(self):
-        self.users = ([], ["rsync"])
+        self.users = ([], [{"pid": 9, "start": 1, "name": "rsync", "cmd": "rsync a b", "unit": None}])
         self.refused("driveprocs", p.eject, self.id, True)
+
+    def test_ends_only_a_program_on_the_drive(self):
+        a, b = (p.subprocess.Popen(["sleep", "60"]) for _ in "ab")
+        stubborn = p.subprocess.Popen(["sh", "-c", "trap '' TERM; echo ok; while :; do sleep 1; done"], stdout=p.subprocess.PIPE)
+        stubborn.stdout.readline()
+        try:
+            self.users = ([], [p.host_proc(x.pid, "0::/system.slice/x.service\n") for x in (a, stubborn)])
+            self.assertEqual((self.users[1][0]["name"], self.users[1][0]["unit"]), ("sleep", "x.service"))
+            self.assertTrue(p.end_proc(self.id, b.pid, p.born(b.pid), True))        # does not use the drive: left alone
+            self.assertTrue(p.end_proc(self.id, a.pid, p.born(a.pid) + 1, True))    # same number, another program
+            self.assertEqual((a.poll(), b.poll()), (None, None))
+            self.assertTrue(p.end_proc(self.id, a.pid, p.born(a.pid), False))
+            self.assertEqual(a.wait(2), -15)
+            self.assertFalse(p.end_proc(self.id, stubborn.pid, p.born(stubborn.pid), False))
+            self.assertTrue(p.end_proc(self.id, stubborn.pid, p.born(stubborn.pid), True))
+            for bad in (("1", 1, False), (1, None, False), (True, 1, False), (1, 1, 1)):
+                self.refused("invalid", p.end_proc, self.id, *bad)
+        finally:
+            for x in (a, b, stubborn):
+                x.kill()
+                x.wait()
+            stubborn.stdout.close()
 
     def test_failure_puts_everything_back(self):
         p.eject(self.id, False)

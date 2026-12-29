@@ -4942,6 +4942,18 @@ def storages_on(c):
     return out
 
 
+def born(pid):
+    """Início do processo, em tiques desde o boot: com o PID, identifica o processo mesmo se o número for reaproveitado."""
+    return int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+
+
+def host_proc(pid, group):
+    base = Path(f"/proc/{pid}")
+    unit = re.search(r"/([^/\n]+\.service)(?:/|$)", group, re.M)
+    cmd = (base / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
+    return {"pid": pid, "start": born(pid), "name": (base / "comm").read_text().strip(), "cmd": cmd[:300], "unit": unit and unit[1] or None}
+
+
 def drive_users(d, c):
     """Quem está usando o disco agora: (máquinas, programas do host). Olha os processos, então vale para qualquer máquina e programa."""
     nodes, zvols = nodes_of(d), []
@@ -4957,7 +4969,7 @@ def drive_users(d, c):
         except OSError:
             pass
     files = {os.stat(m).st_dev for m in c["mounts"] if m.startswith("/") and os.path.isdir(m)}
-    guests, procs, seen, here = set(), set(), {}, os.readlink("/proc/self/ns/mnt")
+    guests, procs, seen, here = set(), [], {}, os.readlink("/proc/self/ns/mnt")
     for pid in filter(str.isdigit, os.listdir("/proc")):
         base = f"/proc/{pid}/"
         try:
@@ -4977,7 +4989,7 @@ def drive_users(d, c):
                     guests.add(owner)
                     continue
             used = False
-            for l in ["cwd", *("fd/" + f for f in os.listdir(base + "fd"))]:
+            for l in ["cwd", "root", "exe", *("fd/" + f for f in os.listdir(base + "fd"))]:
                 try:
                     s = os.stat(base + l)
                 except OSError:
@@ -4986,10 +4998,10 @@ def drive_users(d, c):
                     used = True
                     break
             if used:
-                guests.add(owner) if owner else procs.add(Path(base + "comm").read_text().strip())
+                guests.add(owner) if owner else procs.append(host_proc(int(pid), group))
         except (OSError, ValueError, IndexError):   # o processo acabou no meio da leitura
             continue
-    return sorted(guests), sorted(procs)
+    return sorted(guests), sorted(procs, key=lambda x: (x["name"], x["pid"]))
 
 
 def guest_names(ids):
@@ -5160,10 +5172,36 @@ def stop_users(ids, job):
         time.sleep(3)
 
 
+def proc_names(procs):
+    return ", ".join(sorted({x["name"] for x in procs})[:8])
+
+
+def end_proc(uid, pid, start, force):
+    """Encerra um programa do host que esteja usando este disco, e só ele: pede para fechar ou, com force, mata. Devolve se ele acabou."""
+    if type(pid) is not int or type(start) is not int or type(force) is not bool:
+        raise Refuse("invalid")
+    try:
+        fd = os.pidfd_open(pid)   # segura o processo: o número não pode passar para outro
+    except (OSError, ValueError, OverflowError):
+        return True
+    try:
+        if not any((x["pid"], x["start"]) == (pid, start) for x in drive_use(uid)["procs"]):
+            return True   # já largou o disco
+        if pid == 1:
+            raise Refuse("invalid")
+        try:
+            signal.pidfd_send_signal(fd, signal.SIGKILL if force else signal.SIGTERM)
+        except ProcessLookupError:
+            return True
+        return bool(select.select([fd], [], [], 5)[0])
+    finally:
+        os.close(fd)
+
+
 def eject(uid, stop):
     use = drive_use(uid)
     if use["procs"]:
-        raise Refuse("driveprocs", names=", ".join(use["procs"][:8]))
+        raise Refuse("driveprocs", names=proc_names(use["procs"]))
     if use["guests"] and stop is not True:
         raise Refuse("driveguests", names=", ".join(g["name"] for g in use["guests"]))
 
@@ -5176,7 +5214,7 @@ def eject(uid, stop):
             raise Refuse(c["why"])
         guests, procs = drive_users(d, c)   # pode ter mudado enquanto as máquinas desligavam
         if guests or procs:
-            raise Refuse("driveprocs", names=", ".join([g["name"] for g in guest_names(guests)] + procs))
+            raise Refuse("driveprocs", names=", ".join([g["name"] for g in guest_names(guests)] + ([proc_names(procs)] if procs else [])))
         rec = describe(d, c)
         job["stage"] = "close"
         try:
@@ -5313,6 +5351,10 @@ def drive_action(path, d, user):
             eject(d.get("id"), d.get("stop"))
         elif path.endswith("/abrir"):
             attach(d.get("id"))
+        elif path.endswith("/encerrar"):
+            gone = end_proc(d.get("id"), d.get("pid"), d.get("start"), d.get("force", False))
+            print(f"unidade encerrar pid={d.get('pid')} force={d.get('force', False)} usuario={user!r} acabou={gone}", flush=True)
+            return {"gone": gone}
         else:
             trim_action(d)
     except RuntimeError as e:
@@ -5925,7 +5967,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
-        if self.path in ("/api/unidades/ejetar", "/api/unidades/abrir", "/api/unidades/trim"):
+        if self.path in ("/api/unidades/ejetar", "/api/unidades/abrir", "/api/unidades/trim", "/api/unidades/encerrar"):
             code = 200
             try:
                 out = drive_action(self.path, d, user)

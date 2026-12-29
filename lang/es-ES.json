@@ -1157,5 +1157,13 @@
  "err.drivewait": "Las máquinas no se apagaron a tiempo. No se ha expulsado nada.",
  "err.driveabsent": "No se ha encontrado la unidad. Desconéctala, vuelve a conectarla e inténtalo de nuevo.",
  "err.drivefail": "La operación no ha funcionado: {detail}",
- "err.notrim": "Esta unidad no admite TRIM."
+ "err.notrim": "Esta unidad no admite TRIM.",
+ "drive.procs": "Programas que usan {name}",
+ "drive.procs.text": "La unidad se podrá expulsar cuando se cierren estos programas del servidor. Al terminar uno puede perderse lo que no haya guardado, y un servicio puede volver a abrirse solo.",
+ "drive.procs.end": "Terminar",
+ "drive.procs.force": "Forzar",
+ "drive.procs.ending": "Terminando {name}…",
+ "drive.procs.stuck": "{name} no se ha cerrado. Puedes forzar el cierre.",
+ "drive.procs.none": "Ningún programa del servidor usa ya la unidad.",
+ "drive.procs.next": "Continuar"
 }

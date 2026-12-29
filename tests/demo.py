@@ -369,6 +369,9 @@ USB = {"u1": {"id": "u1", "name": "Portable SSD T7", "size": 1000204886016}, "u2
 OUT, WEEKLY = {}, [True]
 
 
+PROCS = [{"pid": 4821, "start": 1, "name": "rsync", "cmd": "rsync -a --delete /srv/files/ /mnt/usb/files/", "unit": None}, {"pid": 5120, "start": 2, "name": "smbd", "cmd": "/usr/sbin/smbd --foreground --no-process-group", "unit": "smbd.service"}]
+
+
 def drive_page():
     d = lambda i, name, dev, size, tran, trim, pools=(), fs=(), **k: {"id": i, "name": name, "dev": dev, "size": size, "tran": tran, "usb": tran == "usb", "trim": trim, "pools": [ZP[x] for x in pools], "fs": list(fs), "groups": [], "system": False, "why": None, **k}
     l = [d("d1", "Demo NVMe 1TB", "nvme0n1", 1000204886016, "nvme", True, fs=[{"type": "ext4", "label": None, "at": ["/"]}, {"type": "vfat", "label": None, "at": ["/boot/efi"]}], system=True), d("d2", "Demo SATA SSD 2TB", "sda", 2000398934016, "sata", True, ["tank"]),
@@ -387,6 +390,10 @@ def drive_action(path, d, user):
         elif d.get("pool"):
             ZP[d["pool"]].update({"running": True} if d["what"] == "now" else {d["what"]: d["on"]})
         return {"ok": True}
+    if path.endswith("/encerrar"):   # smbd only gives in the second time
+        gone = d["pid"] == 4821 or d["force"]
+        PROCS[:] = [x for x in PROCS if x["pid"] != d["pid"] or not gone]
+        return {"gone": gone}
     i, out = d["id"], path.endswith("/ejetar")
 
     def work(job):
@@ -399,7 +406,7 @@ def drive_action(path, d, user):
 
 
 p.drive_page, p.read_drives, p.drive_action = drive_page, read_drives, drive_action
-p.drive_use = lambda i: {**USB[i], "guests": [{"id": 108, "name": "docker"}] if i == "u1" else [], "procs": [], "storages": ["usb-disk"], "pools": [], "mounts": []}
+p.drive_use = lambda i: {**USB[i], "guests": [{"id": 108, "name": "docker"}] if i == "u1" else [], "procs": PROCS if i == "u2" else [], "storages": ["usb-disk"], "pools": [], "mounts": []}
 read_drives()
 if __name__ == "__main__":
     p.threading.Thread(target=p.poll_agenda, daemon=True).start()

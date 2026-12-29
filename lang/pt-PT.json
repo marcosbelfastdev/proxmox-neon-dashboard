@@ -383,5 +383,6 @@
  "drive.auto.text": "Avisa o SSD do espaço libertado à medida que os ficheiros são apagados.",
  "drive.weekly": "TRIM semanal dos outros sistemas de ficheiros",
  "drive.running": "TRIM em curso…",
- "drive.month.text": "Percorre o pool inteiro uma vez por mês. Complementa o automático."
+ "drive.month.text": "Percorre o pool inteiro uma vez por mês. Complementa o automático.",
+ "drive.procs.ending": "A encerrar {name}…"
 }

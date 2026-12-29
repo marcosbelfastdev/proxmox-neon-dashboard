@@ -1157,5 +1157,13 @@
  "err.drivewait": "As máquinas não desligaram a tempo. Nada foi ejetado.",
  "err.driveabsent": "A unidade não foi encontrada. Tire do USB, ligue de novo e tente outra vez.",
  "err.drivefail": "A operação não deu certo: {detail}",
- "err.notrim": "Esta unidade não aceita TRIM."
+ "err.notrim": "Esta unidade não aceita TRIM.",
+ "drive.procs": "Programas usando {name}",
+ "drive.procs.text": "A unidade só pode ser ejetada depois que estes programas do servidor fecharem. Encerrar um deles pode perder o que ele ainda não gravou, e um serviço pode abrir de novo sozinho.",
+ "drive.procs.end": "Encerrar",
+ "drive.procs.force": "Forçar",
+ "drive.procs.ending": "Encerrando {name}…",
+ "drive.procs.stuck": "{name} não fechou. Dá para forçar o encerramento.",
+ "drive.procs.none": "Nenhum programa do servidor usa mais a unidade.",
+ "drive.procs.next": "Continuar"
 }
