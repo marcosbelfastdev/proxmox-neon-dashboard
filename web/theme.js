@@ -161,7 +161,11 @@ function applyTheme(t,b=backOf(t)){
   /* title of a Compose group: a touch lighter than the card on dark themes, a soft tint on light ones */
   const group=mix(t.panel,mix(t.halo,t.text,light?.15:.5),light?.17:.11);
   const top=light?white(.75):white(.28),face=(c,k0)=>{const k=least(k0,k=>k,k=>contrast(t.text,btn(c,.5*k)));return `linear-gradient(${btn(c,.5*k)},${btn(c,.27*k)} 48%,${btn(c,.19*k)} 52%,${btn(c,.26*k)})`};
-  const v={bg:t.bg,bar:alpha(t.bg,.94),ink:t.text,dim,cyan:t.low,violet:t.mid,group,gdim:least(light?.3:.34,k=>mix(t.text,t.panel,k),c=>contrast(c,group)),mag:t.high,green:t.on,red:t.off,glow:g,
+  /* colors with a meaning, the same four on every theme: warning, error, information and neutral. Each one is moved toward black or white until it reads on this theme */
+  const clear=c=>{let k=0;const m=()=>mix(c,light?'#000000':'#ffffff',k);while(k<.8&&Math.min(contrast(m(),t.panel),contrast(m(),t.bg))<4.6)k+=.04;return m()};
+  const away=(c,...l)=>{const h=hue(c);return h!=null&&l.every(x=>{const y=hue(x);if(y==null)return true;const d=Math.abs(h-y);return Math.min(d,360-d)>=35})};
+  const warn=clear(light?'#d96b00':'#ff9a2e'),err=clear(t.off),info=clear([t.low,t.halo,t.mid].find(c=>away(c,warn,err))||'#3f9dff');
+  const v={warn,warnbg:alpha(warn,.2),err,errtint:alpha(err,.2),info,infobg:alpha(info,.2),neutral:dim,bg:t.bg,bar:alpha(t.bg,.94),ink:t.text,dim,cyan:t.low,violet:t.mid,group,gdim:least(light?.3:.34,k=>mix(t.text,t.panel,k),c=>contrast(c,group)),mag:t.high,green:t.on,red:t.off,glow:g,
     track:light?mix(t.panel,t.text,.14):mix(t.bg,t.text,.11),sunk:light?mix(t.panel,'#ffffff',.6):mix(t.panel,'#000000',.38),pop:alpha(t.panel,.97),
     line:alpha(t.halo,.72),soft:alpha(t.halo,light?.55:.38),rule:alpha(dim,.24),ring:mix(t.halo,light?t.text:'#ffffff',.4),
     aura1:alpha(t.mid,.3*g),aura2:alpha(mix(t.halo,'#0a3cff',light?0:.55),.24*g),aura3:alpha(t.high,.17*g),grid:t.fx?alpha(cool,light?.13:.09):'transparent',

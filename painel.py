@@ -749,13 +749,13 @@ def view():
 
 def forget_missing():
     """Tira dos ajustes o que sumiu há mais de GONE_AFTER."""
-    global stacks, chosen, stopped, consoles, pace
+    global stacks, chosen, stopped, consoles, pace, machines
     now = time.time()
     with lock:
         if state["error"] or not state["updated"]:
             return   # sem uma leitura boa não dá para dizer que uma máquina sumiu
         ids = {g["id"] for g in state["guests"]} | set(servers) | {0}
-        used = {i["vmid"] for s in stacks for i in s["items"]} | {int(k) for k in (*chosen, *stopped)} | set(consoles) | {x["vmid"] for x in pace["profiles"]} | set(pace["off"])
+        used = {i["vmid"] for s in stacks for i in s["items"]} | {int(k) for k in (*chosen, *stopped)} | set(consoles) | {x["vmid"] for x in pace["profiles"]} | set(pace["off"]) | set(machines)
         for k in [k for k in list(missing) if not k[1] and (k[0] in ids or k[0] not in used)]:
             missing.pop(k, None)
         for v in used - ids:
@@ -781,6 +781,10 @@ def forget_missing():
         if new != pace:
             write_private(PACE_FILE, new)
             pace = new
+        new = {i: m for i, m in machines.items() if (i, None, None) not in old}   # o número pode voltar em outra máquina
+        if new != machines:
+            write_private(MACHINES_FILE, {str(k): v for k, v in new.items()})
+            machines = new
         with stopped_lock:
             new = {v: l for v, l in ((v, [n for n in l if not dead(int(v), "service", n)]) for v, l in stopped.items()) if l}
             if new != stopped:
@@ -1254,12 +1258,12 @@ LATE = 3600             # desligar atrasado (o painel ou o host estava parado na
 AGENDA_WAIT = 600       # quanto esperar as máquinas responderem antes de agir assim mesmo
 
 
-def clean_rules(l, code="stack"):
+def clean_rules(l, code="stack", acts=("start", "stop")):
     if not isinstance(l, list) or len(l) > MAX_RULES:
         raise Refuse(code)
     out, taken_ = [], set()
     for r in l:
-        if not (isinstance(r, dict) and r.get("action") in ("start", "stop") and isinstance(r.get("at"), str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", r["at"])
+        if not (isinstance(r, dict) and r.get("action") in acts and isinstance(r.get("at"), str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", r["at"])
                 and isinstance(r.get("days"), list) and r["days"] and all(type(x) is int and 0 <= x <= 6 for x in r["days"])):
             raise Refuse(code)
         days = sorted(set(r["days"]))
@@ -1267,7 +1271,7 @@ def clean_rules(l, code="stack"):
             raise Refuse("samehour" if code == "stack" else code, time=r["at"])
         taken_ |= {(x, r["at"]) for x in days}
         out.append({"action": r["action"], "at": r["at"], "days": days})
-    return sorted(out, key=lambda r: (r["action"] != "start", r["at"], r["days"]))   # ligar sempre acima de desligar
+    return sorted(out, key=lambda r: (not r["action"].startswith("start"), r["at"], r["days"]))   # ligar sempre acima de desligar
 
 
 def one_schedule(groups):
@@ -1299,7 +1303,7 @@ def due_rules(groups, last, now):
             for r in s["rules"] if s.get("sched") and s["on"] else ():
                 if r["at"] == at and t.tm_wday in r["days"]:
                     out[s["id"]] = (r["action"], m * 60)
-    return {i: a for i, (a, t) in out.items() if a == "start" or now - t <= LATE}
+    return {i: a for i, (a, t) in out.items() if a.startswith("start") or now - t <= LATE}
 
 
 def agenda_tick(waiting, last, now):
@@ -1351,6 +1355,235 @@ def poll_agenda():
         time.sleep(5 if waiting else 60.2 - time.time() % 60)
 
 
+# Horários da máquina inteira: mesmas regras dos agendamentos, uma lista por máquina. Quando um desligamento bate com o agendamento de
+# um container dela (reiniciar conta igual), a máquina tem prioridade, a não ser que o dono tenha escolhido ceder a vez ("yield"). Em qualquer caso ela não
+# desliga nos primeiros "hold" minutos depois de ligar ou de um agendamento ligar algo nela. "near" é a distância que conta como conflito.
+MACHINES_FILE = SETTINGS / "maquinas.json"      # {"101": {"on", "rules", "yield", "hold", "near"}}
+MACHINES_DAY = DATA / "agenda-maquinas.json"    # até que minuto os horários já foram olhados, o que está esperando e o último resultado
+MAX_WAIT = 240          # minutos
+# Ligar de qualquer estado, ou só se a VM estiver desligada, hibernada (RAM no disco) ou suspensa (congelada na RAM).
+UPS = ("start", "startoff", "startdisk", "startram")
+DOWNS = ("stop", "hibernate", "suspend")
+MACHINE_ACTS = (*UPS, *DOWNS, "reboot")
+VM_ACTS = {*UPS[1:], "hibernate", "suspend"}
+WEEK_MIN = 7 * 1440
+try:
+    machines = {int(k): v for k, v in json.loads(MACHINES_FILE.read_text()).items()}
+except FileNotFoundError:
+    machines = {}
+machine_wait = {}       # id -> {"action", "since", "until", "why"}
+machine_last = {}       # id -> {"action", "time", "error"}
+APT_OFF = '[ "$(id -u)" = 0 ] || { echo root >&2; exit 1; }; setsid sh -c "sleep 2; systemctl poweroff || poweroff" >/dev/null 2>&1 </dev/null &'
+
+
+def clean_machine(i, d, code="machine"):
+    if not (isinstance(d, dict) and type(d.get("on")) is bool and type(d.get("yield")) is bool and all(type(d.get(k)) is int and 0 <= d[k] <= MAX_WAIT for k in ("hold", "near"))):
+        raise Refuse(code)
+    try:
+        rules = clean_rules(d.get("rules"), code, MACHINE_ACTS)
+    except Refuse:
+        clean_rules(d.get("rules"), acts=MACHINE_ACTS)   # duas ações no mesmo minuto: diz qual
+        raise
+    if i >= EXT and any(r["action"] in UPS for r in rules):
+        raise Refuse("remotestart")   # desligada, ela não ouve o SSH
+    return {"on": d["on"], "rules": rules, "yield": d["yield"], "hold": d["hold"], "near": d["near"]}
+
+
+def week_minutes(rules, action):
+    return sorted({x * 1440 + int(r["at"][:2]) * 60 + int(r["at"][3:]) for r in rules if r["action"] == action for x in r["days"]})
+
+
+def on_machine(vmid, groups=None):
+    """Os agendamentos de containers e serviços que valem e têm algo nesta máquina."""
+    return [s for s in (stacks if groups is None else groups) if s.get("sched") and s["on"] and any(x["vmid"] == vmid for x in s["items"])]
+
+
+def clashes(vmid, m, groups=None):
+    """Onde os horários da máquina brigam entre si ou com os dos containers dela."""
+    if not m["on"]:
+        return []
+    ups, downs = (sorted(x for a in l for x in week_minutes(m["rules"], a)) for l in (UPS, DOWNS))
+    does, out = {x: a for a in (*DOWNS, "reboot") for x in week_minutes(m["rules"], a)}, {}
+    hhmm = lambda x: "%02d:%02d" % divmod(x % 1440, 60)
+    apart = lambda a, b: min((a - b) % WEEK_MIN, (b - a) % WEEK_MIN)
+
+    def add(kind, stack, at, other):
+        out.setdefault((kind, stack, hhmm(at), hhmm(other), does[at]), {"kind": kind, "stack": stack, "action": does[at], "at": hhmm(at), "other": hhmm(other), "days": []})["days"].append(at // 1440)
+    for a in downs:
+        for b in ups:
+            if apart(a, b) <= m["near"]:
+                add("own", None, a, b)
+    for s in on_machine(vmid, groups):
+        for b in week_minutes(s["rules"], "start"):
+            close = [a for a in downs if apart(a, b) <= m["near"]]
+            for a in close:
+                add("near", s["name"], a, b)
+            for a in week_minutes(m["rules"], "reboot"):
+                if apart(a, b) <= m["near"]:
+                    add("near", s["name"], a, b)
+            if not close and downs and ups:
+                off, up = max(downs, key=lambda a: -((b - a) % WEEK_MIN)), min((u - b) % WEEK_MIN for u in ups)
+                if min((b - u) % WEEK_MIN for u in ups) > (b - off) % WEEK_MIN and up > AGENDA_WAIT // 60:
+                    add("off", s["name"], off, b)
+    return list(out.values())
+
+
+def last_rule(s, now):
+    """A última regra que valeu: (há quantos minutos, ação), ou None."""
+    t = time.localtime(now)
+    m = t.tm_wday * 1440 + t.tm_hour * 60 + t.tm_min
+    return min([((m - x) % WEEK_MIN, a) for a in ("start", "stop") for x in week_minutes(s["rules"], a)], default=None)
+
+
+def why_wait(vmid, m, up, now):
+    """Por que ainda não desligar: "hold" (ligou há pouco), "yield" (containers no horário deles) ou None."""
+    fired = [(s, last_rule(s, now)) for s in on_machine(vmid)]
+    done = machine_last.get(vmid) or {}   # uma VM retomada mantém o tempo ligada de antes
+    if done.get("action") in UPS and not done["error"] and not done.get("same") and 0 <= now - done["time"] < m["hold"] * 60:
+        return "hold"
+    if up < m["hold"] * 60 or any(l and l[1] == "start" and l[0] < m["hold"] for _, l in fired):
+        return "hold"
+    if any(j["running"] and j["action"] == "start" and s["id"] == k for k, j in list(jobs.items()) for s, _ in fired):
+        return "hold"
+    if m["yield"]:
+        t = time.localtime(now)
+        here = t.tm_wday * 1440 + t.tm_hour * 60 + t.tm_min
+        for s, l in fired:
+            if l and l[1] == "start" and week_minutes(s["rules"], "stop"):   # sem horário de desligar, esperar não teria fim
+                return "yield"
+            if any(0 < (x - here) % WEEK_MIN <= m["near"] for x in week_minutes(s["rules"], "start")):
+                return "yield"
+    return None
+
+
+def machine_do(i, action):
+    if i >= EXT:
+        r = in_apt(i, APT_REBOOT if action == "reboot" else APT_OFF, timeout=20)
+        if r.returncode:
+            raise Refuse("proxmox", detail=(r.stderr.strip() or str(r.returncode))[:200])
+    elif i in slow:
+        raise Refuse("working")
+    elif action in UPS:
+        if action != "start":
+            cur = pve("GET", f"/nodes/{NODE}/qemu/{i}/status/current")
+            state_ = ("running" if cur.get("qmpstatus", "running") == "running" else "startram") if cur["status"] == "running" else "startdisk" if cur.get("lock") == "suspended" else "startoff"
+            if state_ != action:
+                raise Refuse("notstate")
+        guest_action(i, "start")
+    elif action in ("hibernate", "suspend"):
+        guest_action(i, action)
+    elif usual(i) and len(boxes.get(i, [])) + sum(x["kind"] == "docker" and x["on"] for x in inner.get(i, {}).get("items", [])) > 1:
+        slow_stop(i, "reboot" if action == "reboot" else "shutdown", usual(i)["id"])
+    else:
+        guest_action(i, "reboot" if action == "reboot" else "shutdown")
+
+
+def machines_tick(last, now):
+    """Uma olhada nos horários das máquinas. Devolve o novo `last`."""
+    if now < last:
+        return now
+    with lock:
+        cur = dict(machines)
+    for i, a in due_rules([{**m, "id": i, "sched": True} for i, m in cur.items()], last, now).items():
+        machine_wait[i] = {"action": a, "since": now, "until": now + LATE, "why": None}
+    cards = {g["id"]: g for g in state["guests"] + server_cards()}
+    for i, w in list(machine_wait.items()):
+        m, g = cur.get(i), cards.get(i)
+        if not m or not m["on"] or now - w["since"] > 86400:
+            machine_wait.pop(i, None)
+            continue
+        if i < EXT and (not state["updated"] or state["updated"] < w["since"]) and now < w["since"] + 60:
+            wake.set()      # sem ninguém olhando a página, a leitura das máquinas está parada
+            poke.set()
+            continue
+        error, same = None, False
+        if not g:
+            error = "noguest"
+        elif w["action"] not in UPS and g["status"] == "running":
+            if "boot" not in w:   # a leitura de uma máquina remota pode ser antiga; a deste Proxmox acabou de ser feita
+                w["boot"] = (state["updated"] if i < EXT else now) - (g.get("uptime") or 0)
+            w["why"] = why_wait(i, m, now - w["boot"], now)
+            if w["why"]:
+                w["until"] = now + LATE   # o prazo para conseguir desligar só conta depois da espera
+                continue
+        if not error:
+            try:
+                machine_do(i, w["action"])
+            except Refuse as e:
+                error = e.out["error"]
+                if error in ("locked", "working") and now < w["until"]:
+                    w["why"] = "busy"
+                    continue
+                same = error in ("running", "stopped", "notstate") or error == "paused" and w["action"] == "suspend"   # já está como pedido
+                error = None if same else error
+            except Exception as e:
+                if now < w["until"]:
+                    w["why"] = "busy"
+                    continue
+                error = "timeout" if isinstance(e, subprocess.TimeoutExpired) else "proxmox"
+        machine_last[i] = {"action": w["action"], "time": now, "error": error, "same": same}
+        machine_wait.pop(i, None)
+        print(f"horário da máquina id={i} acao={w['action']!r} resultado={error or ('nada a fazer' if same else 'ok')}", flush=True)
+        wake.set()
+    return now
+
+
+def poll_machines():
+    try:
+        d = json.loads(MACHINES_DAY.read_text())
+        last = float(d["last"])
+        machine_wait.update({int(k): v for k, v in d["wait"].items()})
+        machine_last.update({int(k): v for k, v in d["done"].items()})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        last = time.time()
+    kept = None
+    while True:
+        try:
+            last = machines_tick(last, time.time())
+            now = {"last": int(last) // 60 * 60, "wait": machine_wait, "done": machine_last}
+            if machines and json.dumps(now) != kept:
+                write_private(MACHINES_DAY, now)
+                kept = json.dumps(now)
+        except Exception as e:
+            print("horários das máquinas:", repr(e), file=sys.stderr, flush=True)
+        time.sleep(5 if any(w["why"] is None for w in machine_wait.values()) else 60.2 - time.time() % 60)
+
+
+def save_machine(user, d):
+    """Guarda os horários de uma máquina. Com "check", só diz os conflitos."""
+    global machines
+    i = d.get("id")
+    if type(i) is not int or i not in {g["id"] for g in state["guests"]} | set(servers):
+        raise Refuse("noguest")
+    if i >= EXT:
+        require(user, "inside")
+    m = clean_machine(i, d)
+    acts = {r["action"] for r in m["rules"]}
+    if acts & VM_ACTS and not is_vm(i):
+        raise Refuse("vmonly")
+    if "hibernate" in acts and not can_hibernate(i):
+        raise Refuse("nohibernate")
+    if d.get("check"):
+        return {"ok": True, "clashes": clashes(i, m)}
+    with lock:
+        new = {k: v for k, v in machines.items() if k != i}
+        if m["rules"]:
+            new[i] = m
+        write_private(MACHINES_FILE, {str(k): v for k, v in new.items()})
+        machines = new
+        machine_wait.pop(i, None)
+    print(f"acao usuario={user!r} vmid={i} acao='horários da máquina' regras={len(m['rules'])} valendo={m['on']}", flush=True)
+    return {"ok": True, "clashes": clashes(i, m)}
+
+
+def machine_info(i):
+    m = machines.get(i)
+    if not m:
+        return None
+    w = machine_wait.get(i)
+    return {**m, "next": next_rule(m, time.time()), "wait": {"action": w["action"], "why": w["why"]} if w else None, "last": machine_last.get(i), "clashes": clashes(i, m)}
+
+
 def stack_action(path, d):
     """Cria, altera ou apaga uma stack. Só mexe no grupo, nunca nos containers e serviços."""
     global stacks
@@ -1384,7 +1617,8 @@ def stack_action(path, d):
                 raise Refuse("stacklimit", max=MAX_STACKS)
         write_private(STACKS_FILE, list(cur.values()))
         stacks = list(cur.values())
-    return {"ok": True, "id": i}
+    mine = [s for s in stacks if s["id"] == i]
+    return {"ok": True, "id": i, "clashes": [{"vmid": k, **c} for k, m in machines.items() for c in clashes(k, m, mine) if c["stack"]]}
 
 
 def item_status(i, guests):
@@ -2794,7 +3028,7 @@ def notes(code):
 def restore_settings(d):
     """Restaura temas e escolhas de serviços de um arquivo. Tudo ou nada: um item inválido recusa o arquivo inteiro.
     Temas, stacks e servidores que não estão no arquivo ficam; as escolhas de serviços passam a ser exatamente as do arquivo (se ele as tiver)."""
-    global chosen, stacks, servers, consoles, apps
+    global chosen, stacks, servers, consoles, apps, machines
     new, services, groups = d.get("themes"), d.get("services"), d.get("stacks", [])
     if not isinstance(new, list) or len(new) > MAX_THEMES or not (services is None or isinstance(services, dict) and len(services) <= 500):
         raise Refuse("setfile")
@@ -2822,6 +3056,11 @@ def restore_settings(d):
     shown = clean_apps(d["apps"]) if d.get("apps") is not None else NO_APPS
     seen = clean_watch(d["watch"], "setfile") if d.get("watch") is not None else None
     warm = clean_heat(d["heat"], "setfile") if d.get("heat") is not None else None
+    ups = clean_updates(d["updates"], "setfile") if d.get("updates") is not None else None
+    times = d.get("machines", {})
+    if not isinstance(times, dict) or len(times) > 1000 or not all(re.fullmatch(r"[1-9][0-9]{0,9}", k) for k in times):
+        raise Refuse("setfile")
+    times = {int(k): clean_machine(int(k), v, "setfile") for k, v in times.items()}
     with lock:
         merged = {**groups, **{x["id"]: x for x in stacks if x["id"] not in groups}}   # na ordem do arquivo
         if len(merged) > MAX_STACKS:
@@ -2853,10 +3092,16 @@ def restore_settings(d):
         if shown != apps:
             write_private(APPS_FILE, shown)
             apps = shown
+        if times:
+            times = {**machines, **times}
+            write_private(MACHINES_FILE, {str(k): v for k, v in times.items()})
+            machines = times
     if rhythm:
         save_pace(rhythm)
     if seen:
         save_watch(seen)
+    if ups:
+        save_updates(ups)
     if warm:
         save_heat(warm)
     wake.set()
@@ -5494,7 +5739,14 @@ APT_LOG, APT_DONE, APT_STAMP = DATA / "apt.log", DATA / "apt.fim", DATA / "apt.l
 APT_RUN = ["env", "DEBIAN_FRONTEND=noninteractive", "APT_LISTCHANGES_FRONTEND=none", "NEEDRESTART_MODE=l", "LC_ALL=C.UTF-8",
            "apt-get", "-y", "-q", "-o", "DPkg::Lock::Timeout=120", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
 APT_CORE = {"proxmox-ve", "pve-manager", "qemu-server", "pve-container", "pve-qemu-kvm"}   # se sair um destes, o Proxmox para de funcionar
-apt = {"list": [], "checked": None, "busy": False, "error": None, "job": None, "kernel": None}
+apt = {"list": [], "checked": None, "busy": False, "error": None, "job": None, "kernel": None, "restart": None}
+# o que só vale depois de reiniciar: o sistema pediu, ou há programas ainda rodando arquivos que já foram trocados (os dos containers têm outra raiz e não contam)
+APT_STALE = r"""
+[ -e /run/reboot-required ] && echo ASKED
+for m in $(grep -lsE ' r-xp .* /(usr|lib[0-9]*|s?bin)/.* \(deleted\)$' /proc/[0-9]*/maps); do
+  p=${m%/maps}; [ "$p/root/" -ef / ] && echo "OLD|$(cat "$p/comm" 2>/dev/null)"
+done | sort -u | head -n 12
+"""
 apt_poke, apt_lock = threading.Event(), threading.Lock()
 
 
@@ -5517,12 +5769,24 @@ def newer_kernel():
     return l[-1] if l and now.endswith("-pve") and key(l[-1]) > key(now) else None
 
 
+def restart_need(text, kernel):
+    """Por que a máquina precisa reiniciar, ou None."""
+    old = [x for x in re.findall(r"^OLD\|(.+)$", text, re.M)]
+    return {"asked": bool(re.search("^ASKED$", text, re.M)), "old": old} if old or kernel or re.search("^ASKED$", text, re.M) else None
+
+
+def read_restart():
+    apt["kernel"] = newer_kernel()
+    r = subprocess.run(["sh", "-c", APT_STALE], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=30)
+    apt["restart"] = restart_need(r.stdout, apt["kernel"])
+
+
 def read_updates():
     l = as_root("get", f"/nodes/{NODE}/apt/update") or []
     more = apt_details(l)
     apt["list"] = sorted(({"name": x["Package"], "title": x.get("Title") or "", "text": x.get("Description") or "", "old": x.get("OldVersion"), "new": x["Version"],
                            "origin": x.get("Origin") or "", "section": x.get("Section") or "", **more.get(x["Package"], {})} for x in l), key=lambda x: (not x["old"], x["name"]))
-    apt["kernel"] = newer_kernel()
+    read_restart()
     poke.set()
 
 
@@ -5555,7 +5819,7 @@ def apt_stamp(*paths):
 
 
 def poll_updates():
-    tried, seen = 0, None
+    tried, seen, looked = 0, None, 0
     while True:
         try:
             read_apt_job()
@@ -5570,8 +5834,11 @@ def poll_updates():
                 apt["checked"] = round(apt_stamp(APT_STAMP)[0] or 0) or None
                 seen = apt_stamp("/var/lib/dpkg/status", "/var/cache/apt/pkgcache.bin")
             elif not (apt["job"] or {}).get("on") and seen != (now := apt_stamp("/var/lib/dpkg/status", "/var/cache/apt/pkgcache.bin")):   # alguém instalou por fora
-                seen = now
+                seen, looked = now, time.time()
                 read_updates()
+            elif watching() and time.time() - looked > 900:   # um serviço reiniciado à mão já usa os arquivos novos
+                looked = time.time()
+                read_restart()
         except Exception as e:
             print("atualizações:", repr(e), file=sys.stderr, flush=True)
         apt_poke.wait(3 if (apt["job"] or {}).get("on") else 30)
@@ -5639,7 +5906,11 @@ def apt_install(name, plan):
     poke.set()
 
 
-def apt_page(user):
+def apt_page(user, i=0):
+    if i:
+        require(user, "inside")
+        return guest_apt_page(i)
+    require(user, "updates")
     try:
         text = APT_LOG.read_text(errors="replace")[-6000:] if apt["job"] else ""
     except OSError:
@@ -5648,10 +5919,13 @@ def apt_page(user):
 
 
 def apt_action(path, d, user):
-    require(user, "updates")
-    name = d.get("name")
-    if name is not None and not isinstance(name, str):
+    name, i = d.get("name"), d.get("id") or 0
+    if name is not None and not isinstance(name, str) or type(i) is not int:
         raise Refuse("invalid")
+    if i:   # dentro de uma máquina, é o mesmo que abrir um terminal nela
+        require(user, "inside")
+        return guest_apt_action(path, d, i)
+    require(user, "updates")
     if path.endswith("/buscar"):
         if apt["busy"] or (apt["job"] or {}).get("on"):
             raise Refuse("aptbusy")
@@ -5664,9 +5938,397 @@ def apt_action(path, d, user):
             raise Refuse("aptgone")
         return {"text": (as_root("get", f"/nodes/{NODE}/apt/changelog", name=name, version=x["new"]) or "")[:20000]}
     require(user, "upgrade")
+    if path.endswith("/reiniciar"):
+        raise Refuse("invalid")
     if path.endswith("/plano"):
         return apt_plan(name)
     apt_install(name, d.get("plan"))
+    return {"ok": True}
+
+
+# ---------- atualizações dos pacotes de cada máquina que usa o apt: CT, VM com o agente ou máquina remota ----------
+GAPT_FILE = DATA / "apt-maquinas.json"   # quando foi a última busca de cada máquina
+GAPT_REREAD = 900             # com a página aberta, relê a lista: outra pessoa ou rotina pode ter instalado
+gapt = {}                     # id -> os mesmos campos de `apt`, só das máquinas que têm o apt
+gapt_log, gapt_next, gapt_watch = {}, {}, set()
+gapt_poke = threading.Event()
+try:
+    gapt_checked = {int(k): v for k, v in json.loads(GAPT_FILE.read_text()).items()}
+except (OSError, ValueError):
+    gapt_checked = {}
+# vira root se puder; sem isso ainda dá para ler a lista
+APT_ROOT = 's=$1; shift; if [ "$(id -u)" != 0 ] && sudo -n true 2>/dev/null; then exec sudo -n sh -c "$s" sh "$@"; fi; exec sh -c "$s" sh "$@"'
+# $1 = search ou read, $2 = ct nos containers, que usam o kernel do host
+APT_READ = r"""
+command -v apt-get >/dev/null 2>&1 && [ -f /var/lib/dpkg/status ] || { echo NOAPT; exit 0; }
+export LC_ALL=C.UTF-8
+if [ "$1" = search ]; then
+  if e=$(apt-get update -q -o APT::Update::Error-Mode=any -o DPkg::Lock::Timeout=60 2>&1 >/dev/null </dev/null); then echo SEARCHED
+  else echo "ERR|$(printf '%s' "$e" | tr '\n' ' ' | tail -c 400)"; fi
+fi
+if ! s=$(apt-get -s -o Debug::NoLocking=1 full-upgrade 2>&1 </dev/null); then echo "ERR|$(printf '%s' "$s" | tr '\n' ' ' | tail -c 400)"; fi
+printf '%s\n' "$s" | grep '^Inst '
+for f in update-stamp update-success-stamp; do echo "STAMP|$(stat -c %Y /var/lib/apt/periodic/$f 2>/dev/null)"; done
+r=$(uname -r)
+if [ "$2" != ct ] && [ -e "/boot/vmlinuz-$r" ]; then
+  k=$(ls /boot/vmlinuz-* | sed 's#.*/vmlinuz-##' | sort -V | tail -n 1); [ "$k" = "$r" ] || echo "KERNEL|$k"
+fi
+""" + APT_STALE + r"""
+set -- $(printf '%s\n' "$s" | sed -nE 's/^Inst ([^ ]+)( \[[^]]*\])? \(([^ ]+) .*/\1=\3/p')
+[ $# = 0 ] || { echo DETAILS; apt-cache show --no-all-versions "$@" 2>/dev/null | grep -E '^(Package|Size|Installed-Size|Section|Homepage|Description(-[a-z]+)?): |^ |^$'; }
+exit 0
+"""
+APT_SIM = 'export LC_ALL=C.UTF-8; if [ -n "$1" ]; then exec apt-get -s -o Debug::NoLocking=1 install --only-upgrade "$1"; fi; exec apt-get -s -o Debug::NoLocking=1 full-upgrade'
+APT_NEWS = 'export LC_ALL=C.UTF-8 PAGER=cat; apt-get -qq changelog "$1=$2" 2>/dev/null </dev/null | head -c 20000'
+# a instalação roda solta dentro da máquina: continua se o painel reiniciar ou a conexão cair
+APT_START = r"""
+d=/run/proxmox-dashboard-apt
+if [ -f $d/pid ] && [ ! -f $d/end ] && kill -0 "$(cat $d/pid)" 2>/dev/null; then echo BUSY; exit 0; fi
+umask 077; rm -rf $d; mkdir $d || exit 1
+date +%s >$d/start; printf '%s' "$1" >$d/name; : >$d/log
+cat >$d/run <<'END'
+d=/run/proxmox-dashboard-apt; echo $$ >$d/pid; n=$(cat $d/name)
+export DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none NEEDRESTART_MODE=l LC_ALL=C.UTF-8
+set -- -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+if [ -n "$n" ]; then set -- "$@" install --only-upgrade "$n"; else set -- "$@" full-upgrade; fi
+apt-get "$@" >$d/log 2>&1 </dev/null
+echo $? >$d/end
+END
+if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
+  systemd-run --quiet --collect --unit=proxmox-dashboard-apt --description="Dashboard: apt" sh $d/run || exit 1
+else setsid sh $d/run >/dev/null 2>&1 </dev/null & fi
+i=0; while [ ! -f $d/pid ] && [ $i -lt 50 ]; do sleep .1; i=$((i+1)); done
+[ -f $d/pid ] && echo STARTED
+"""
+APT_JOB = r"""
+d=/run/proxmox-dashboard-apt; [ -f $d/pid ] || { echo NONE; exit 0; }
+on=; kill -0 "$(cat $d/pid)" 2>/dev/null && on=1
+echo "J|$(cat $d/start)|$on|$(cat $d/end 2>/dev/null)|$(cat $d/name)"; tail -c 6000 $d/log
+"""
+
+
+# responde antes de cair; quem não é root (nem tem sudo) recebe o erro
+APT_REBOOT = '[ "$(id -u)" = 0 ] || { echo root >&2; exit 1; }; setsid sh -c "sleep 2; systemctl reboot || reboot" >/dev/null 2>&1 </dev/null &'
+
+
+def in_apt(i, script, *args, timeout=60):
+    return run(i, "sh", "-c", APT_ROOT, "sh", script, *args, timeout=timeout)
+
+
+def parse_inst(text):
+    """As linhas `Inst nome [antiga] (nova Origem:versão/ramo [arq])` do apt-get -s."""
+    return [{"name": n.split(":")[0], "old": old or None, "new": new, "origin": o.strip()} for n, old, new, o in re.findall(r"^Inst (\S+)(?: \[([^\]]+)\])? \((\S+) ?([^:)\[]*)", text, re.M)]
+
+
+def parse_updates(text):
+    head, _, tail = text.partition("\nDETAILS\n")
+    more = {}
+    for block in tail.split("\n\n"):
+        f = dict(re.findall(r"^(Package|Size|Installed-Size|Section|Homepage): (.+)$", block, re.M))
+        d = re.search(r"^Description(?:-[a-z]+)?: (.*)((?:\n .*)*)", block, re.M)
+        if f.get("Package"):
+            more[f["Package"]] = {"title": d[1] if d else "", "text": " ".join(x.strip() for x in d[2].splitlines() if x.strip() != ".").strip()[:600] if d else "", "section": f.get("Section", ""),
+                                  "size": int(f.get("Size") or 0), "disk": int(f.get("Installed-Size") or 0) * 1024, "url": f["Homepage"] if re.match(r"https?://", f.get("Homepage", "")) else None}
+    l = [{"title": "", "text": "", "section": "", **x, **more.get(x["name"], {})} for x in parse_inst(head)]
+    err = re.findall(r"^ERR\|(.*)$", head, re.M)
+    kernel = re.search(r"^KERNEL\|(\S+)$", head, re.M)
+    return {"list": sorted(l, key=lambda x: (not x["old"], x["name"])), "error": err[0].strip() or "?" if err else None, "kernel": kernel[1] if kernel else None, "restart": restart_need(head, kernel),
+            "searched": bool(re.search("^SEARCHED$", head, re.M)), "stamp": max([int(x) for x in re.findall(r"^STAMP\|(\d+)$", head, re.M)], default=0)}
+
+
+def apt_machines():
+    """As máquinas que dá para ler agora: ligadas e sem trava."""
+    with lock:
+        l = [g["id"] for g in state["guests"] if g["status"] == "running" and not g.get("paused") and not g.get("lock")]
+    return l + [i for i in list(servers) if server_info.get(i, {}).get("status") != "offline"]
+
+
+def scan_guest(i, search):
+    """Lê a lista de uma máquina; com `search`, faz antes o apt update. Não instala nada."""
+    a = gapt.get(i)
+    if a and search:
+        a["busy"] = True
+    ct = i < EXT and not is_vm(i)
+    try:
+        r = in_apt(i, APT_READ, "search" if search else "read", "ct" if ct else "", timeout=300 if search else 60)
+        if r.returncode or r.stdout.startswith("NOAPT"):
+            if r.stdout.startswith("NOAPT") or not a:   # sem apt (ou sem agente): tenta de novo só bem depois
+                gapt.pop(i, None)
+                gapt_next[i] = time.time() + APT_EVERY
+                return
+            raise RuntimeError(r.stderr.strip()[:300] or str(r.returncode))
+        x = parse_updates("\n" + r.stdout)
+        a = gapt.setdefault(i, {"list": [], "checked": None, "busy": False, "error": None, "job": None, "kernel": None, "restart": None})
+        if x["searched"]:
+            gapt_checked[i] = round(time.time())
+        gapt_checked[i] = max(gapt_checked.get(i, 0), x["stamp"])
+        if search or x["error"] or not a["error"]:   # uma releitura boa não apaga a falha da última busca
+            a["error"] = x["error"]
+        a.update(list=x["list"], kernel=x["kernel"], restart=x["restart"], checked=gapt_checked[i] or None)
+        if x["searched"]:
+            with lock:
+                write_private(GAPT_FILE, {k: v for k, v in gapt_checked.items() if v})
+    except Exception as e:
+        if a:
+            a["error"] = str(e.out.get("detail") or e.out["error"] if isinstance(e, Refuse) else "timeout" if isinstance(e, subprocess.TimeoutExpired) else e or type(e).__name__)[:400]
+    finally:
+        if a:
+            a["busy"] = False
+    # busca que falhou: tenta de novo em 1 h
+    gapt_next[i] = time.time() + (3600 if a and a["error"] else GAPT_REREAD)
+
+
+def read_guest_job(i):
+    """O andamento dentro da máquina, ou None se não há instalação nossa lá."""
+    r = in_apt(i, APT_JOB, timeout=20)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip()[:200])
+    m = re.match(r"J\|(\d+)\|(1?)\|(\d*)\|(.*)\n?", r.stdout)
+    if not m:
+        return None
+    gapt_log[i] = r.stdout[m.end():]
+    return {"on": not m[3] and bool(m[2]), "name": m[4] or None, "start": int(m[1]), "code": int(m[3]) if m[3] else -1}
+
+
+def follow_guest_job(i):
+    lost = 0
+    while True:
+        time.sleep(3)
+        try:
+            j, lost = read_guest_job(i), 0
+        except Exception:   # a rede ou o próprio SSH podem estar sendo atualizados
+            lost += 1
+            if lost < 60 and (i in servers or any(g["id"] == i for g in state["guests"])):
+                continue
+            j = None
+        if j and j["on"]:
+            continue
+        code = j["code"] if j else -1
+        a = gapt.get(i)
+        if a and a["job"]:
+            scan_guest(i, False)
+            a["job"] = {**a["job"], "on": False, "code": code, "end": round(time.time())}
+        give_back(i)
+        gapt_watch.discard(i)
+        print(f"atualizações: instalação na máquina {i} terminou com {code}", flush=True)
+        poke.set()
+        return
+
+
+def follow(i):
+    if i not in gapt_watch:
+        gapt_watch.add(i)
+        threading.Thread(target=follow_guest_job, args=(i,), daemon=True).start()
+
+
+def poll_guest_updates():
+    """Uma máquina por vez, para não pesar. A busca é de 6 em 6 horas; a releitura, só com a página aberta."""
+    known, ups, seen_boot = set(), {}, set()
+    while True:
+        gapt_poke.clear()
+        try:
+            ids = apt_machines()
+            for i, up in [(g["id"], g.get("uptime")) for g in state["guests"]] + [(k, v.get("uptime")) for k, v in list(server_info.items())]:
+                if up and up < ups.get(i, 0):   # reiniciou: relê já
+                    gapt_next[i] = 0
+                    if gapt.get(i):
+                        gapt[i]["restart"] = gapt[i]["kernel"] = None
+                    seen_boot.add(i)
+                if up:
+                    ups[i] = up
+            for i in ids:
+                a, now = gapt.get(i), time.time()
+                if gapt_next.get(i, 0) > now or i in gapt_watch or a and a["busy"]:
+                    continue
+                search = now - gapt_checked.get(i, 0) > APT_EVERY
+                if i in known and not search and not watching() and i not in seen_boot:
+                    continue
+                scan_guest(i, search)
+                seen_boot.discard(i)
+                if i in gapt and i not in known:   # o painel pode ter reiniciado no meio de uma instalação
+                    j = read_guest_job(i)
+                    if j and j["on"]:
+                        gapt[i]["job"] = {**j, "end": None, "code": None}
+                        follow(i)
+                known.add(i)
+            with apt_lock:   # o painel reiniciou no meio, e a instalação já acabou
+                for i in [i for i, x in room.items() if i not in gapt_watch and (i in known or time.time() - x["time"] > 7200)]:
+                    give_back(i)
+            alive = {g["id"] for g in state["guests"]} | set(servers)
+            for i in (set(gapt) | set(gapt_next)) - alive if state["guests"] else ():
+                for d in (gapt, gapt_next, gapt_log, gapt_checked):
+                    d.pop(i, None)
+                known.discard(i)
+        except Exception as e:
+            print("atualizações das máquinas:", repr(e), file=sys.stderr, flush=True)
+        gapt_poke.wait(30)
+
+
+def guest_updates(i):
+    a = gapt.get(i)
+    return a and {"n": len(a["list"]), "checked": a["checked"], "error": bool(a["error"]), "job": a["job"], "restart": bool(a["restart"])}
+
+
+def guest_apt(i):
+    if i not in gapt or i not in apt_machines():
+        g = next((g for g in state["guests"] if g["id"] == i), None)
+        if g and g.get("lock"):
+            raise Refuse("locked", lock=g["lock"])
+        raise Refuse("noapt")
+    return gapt[i]
+
+
+def guest_apt_page(i):
+    a = gapt.get(i)
+    if not a:
+        raise Refuse("noapt")
+    if i not in gapt_watch and not a["busy"] and gapt_next.get(i, 0) - time.time() < GAPT_REREAD - 60:   # lista com mais de 1 min: relê
+        gapt_next[i] = 0
+        gapt_poke.set()
+    return {**a, "log": gapt_log.get(i, "") if a["job"] else "", "can": True, "every": APT_EVERY // 3600}
+
+
+# RAM que um CT precisa ter livre para atualizar. Se faltar, o limite dele sobe só durante a instalação, direto no cgroup:
+# a configuração não muda, e um reinício do CT já traz o limite de sempre. 0 desliga. VM e máquina remota não têm como receber.
+UPDATES_FILE = SETTINGS / "atualizacoes.json"
+ROOM_FILE = DATA / "apt-folga.json"   # {id: {"max", "high", "raised", "time"}}: para devolver mesmo se o painel reiniciar
+HOST_SPARE = 1 << 30                  # o host nunca fica com menos que isto por causa da folga
+
+
+def clean_updates(d, code="invalid"):
+    if not isinstance(d, dict) or type(d.get("free")) is not int or not 0 <= d["free"] <= 8192:
+        raise Refuse(code)
+    return {"free": d["free"]}
+
+
+try:
+    updates_set = clean_updates(json.loads(UPDATES_FILE.read_text()))
+except FileNotFoundError:
+    updates_set = {"free": 512}
+try:
+    room = {int(k): v for k, v in json.loads(ROOM_FILE.read_text()).items()}
+except (OSError, ValueError, AttributeError):
+    room = {}
+
+
+def save_updates(d):
+    global updates_set
+    new = clean_updates(d)
+    with lock:
+        write_private(UPDATES_FILE, new)
+        updates_set = new
+    poke.set()
+    return new
+
+
+def ct_group(i):
+    return Path(f"/sys/fs/cgroup/lxc/{i}")
+
+
+def host_free():
+    return int(re.search(r"^MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text(), re.M)[1]) << 10
+
+
+def make_room(i):
+    need, d = updates_set["free"] << 20, ct_group(i)
+    used = ct_memory(i)[0] if need and i < EXT and not is_vm(i) else None
+    if used is None or i in room:
+        return
+    try:
+        top, high = (d / "memory.max").read_text().strip(), (d / "memory.high").read_text().strip()
+    except OSError:   # sem esse controle neste host: atualiza com a RAM que tem
+        return
+    want = (used + need + 4095) // 4096 * 4096
+    if top == "max" or int(top) >= want:
+        return
+    if host_free() - (want - int(top)) < HOST_SPARE:
+        raise Refuse("aptram", need=updates_set["free"])
+    room[i] = {"max": top, "high": high, "raised": str(want), "time": time.time()}
+    write_private(ROOM_FILE, {str(k): v for k, v in room.items()})
+    (d / "memory.max").write_text(str(want))
+    (d / "memory.high").write_text("max")
+    print(f"atualizações: máquina {i} com {want >> 20} MB durante a instalação (antes {int(top) >> 20})", flush=True)
+
+
+def give_back(i):
+    x, d = room.get(i), ct_group(i)
+    if not x:
+        return
+    try:
+        if (d / "memory.max").read_text().strip() == x["raised"]:   # outro valor: reiniciou, ou alguém mudou a RAM no meio
+            over = int((d / "memory.current").read_text()) - int(x["max"]) * 8 // 10
+            if over > 0:
+                try:   # antes sai o cache de arquivos, para o limite menor não matar programa nenhum
+                    (d / "memory.reclaim").write_text(f"{over} swappiness=0")
+                except OSError:
+                    pass
+            (d / "memory.high").write_text(x["high"])
+            (d / "memory.max").write_text(x["max"])
+            print(f"atualizações: máquina {i} de volta a {int(x['max']) >> 20} MB", flush=True)
+    except FileNotFoundError:   # desligada: liga com o limite da configuração
+        pass
+    except OSError as e:
+        print(f"atualizações: limite da máquina {i} não voltou: {e!r}", file=sys.stderr, flush=True)
+        return
+    room.pop(i, None)
+    write_private(ROOM_FILE, {str(k): v for k, v in room.items()})
+
+
+def guest_apt_plan(i, name=None):
+    a = guest_apt(i)
+    if name is not None and not any(x["name"] == name and x["old"] for x in a["list"]):
+        raise Refuse("aptgone")
+    r = in_apt(i, APT_SIM, name or "")
+    if r.returncode:
+        raise Refuse("aptfail", detail=(r.stderr.strip() or r.stdout.strip())[-300:])
+    inst = [{k: x[k] for k in ("name", "old", "new")} for x in parse_inst(r.stdout)]
+    gone = [n.split(":")[0] for n in re.findall(r"^Remv (\S+)", r.stdout, re.M)]
+    if not inst and not gone:
+        raise Refuse("aptgone")
+    return {"install": inst, "remove": gone}
+
+
+def guest_apt_action(path, d, i):
+    name, a = d.get("name"), guest_apt(i)
+    if path.endswith("/novidades"):
+        x = next((x for x in a["list"] if x["name"] == name), None)
+        if not x:
+            raise Refuse("aptgone")
+        return {"text": in_apt(i, APT_NEWS, name, x["new"], timeout=45).stdout[:20000]}
+    if path.endswith("/plano"):
+        return guest_apt_plan(i, name)
+    if path.endswith("/reiniciar"):   # só as máquinas remotas: as do Proxmox já têm o botão delas
+        if i not in servers:
+            raise Refuse("invalid")
+        if (a["job"] or {}).get("on"):
+            raise Refuse("aptbusy")
+        r = in_apt(i, APT_REBOOT, timeout=20)
+        if r.returncode:
+            raise Refuse("aptfail", detail=r.stderr.strip()[:300] or str(r.returncode))
+        return {"ok": True}
+    with apt_lock:
+        if a["busy"] or (a["job"] or {}).get("on"):
+            raise Refuse("aptbusy")
+        if path.endswith("/buscar"):
+            a["busy"] = True
+            threading.Thread(target=scan_guest, args=(i, True), daemon=True).start()
+            return {"ok": True}
+        if guest_apt_plan(i, name) != d.get("plan"):
+            raise Refuse("aptchanged")
+        make_room(i)
+        try:
+            r = in_apt(i, APT_START, name or "")
+            if "BUSY" in r.stdout:
+                raise Refuse("aptbusy")
+            if r.returncode or "STARTED" not in r.stdout:
+                raise Refuse("aptfail", detail=r.stderr.strip()[:300] or str(r.returncode))
+        except Refuse:
+            give_back(i)
+            raise
+        gapt_log[i] = ""
+        a["job"] = {"on": True, "name": name, "start": round(time.time()), "end": None, "code": None}
+        follow(i)
+    poke.set()
     return {"ok": True}
 
 
@@ -6040,11 +6702,12 @@ class H(BaseHTTPRequestHandler):
                 out["work"] = list(work.values())
             shell = may(logged)["shell"]
             out["guests"] = [{**g, "backups": backup_count(g)} for g in out["guests"]]
-            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell), "slow": slow_info(g["id"]), "boxes": len(boxes.get(g["id"], []))} for g in out["guests"] + server_cards()]
+            out["guests"] = [{**g, "inner": inner.get(g["id"]), "console": console_info(g["id"], shell), "slow": slow_info(g["id"]), "boxes": len(boxes.get(g["id"], [])), "updates": guest_updates(g["id"]), "sched": machine_info(g["id"])} for g in out["guests"] + server_cards()]
             out["pace"] = pace
+            out["aptset"] = updates_set
             out["watch"] = watch
             out["drives"] = drives
-            out["updates"] = {"n": len(apt["list"]), "checked": apt["checked"], "error": bool(apt["error"]), "job": apt["job"]}
+            out["updates"] = {"n": len(apt["list"]), "checked": apt["checked"], "error": bool(apt["error"]), "job": apt["job"], "restart": bool(apt["restart"])}
             out["heat"] = heat if HEAT_PCT.exists() else None
             out["node"] = {**out["node"], "console": console_info(0, shell)}
             if out["node"].get("name"):
@@ -6097,7 +6760,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/preferencias":
             return self.send(200, read_prefs().get(logged) or {}) if logged else self.send(401, {"error": "session"})
         if path == "/api/ajustes":
-            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "apps": apps, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace, "watch": watch, "heat": heat}) if logged else self.send(401, {"error": "session"})
+            return self.send(200, {"themes": read_themes(), "services": chosen, "stacks": stacks, "apps": apps, "servers": list(servers.values()), "consoles": list(consoles.values()), "pace": pace, "watch": watch, "heat": heat, "updates": updates_set, "machines": {str(k): v for k, v in machines.items()}}) if logged else self.send(401, {"error": "session"})
         if re.fullmatch(r"/api/services/\d{1,10}", path):
             if not logged:
                 return self.send(401, {"error": "session"})
@@ -6166,8 +6829,8 @@ class H(BaseHTTPRequestHandler):
             if not logged:
                 return self.send(401, {"error": "session"})
             try:
-                require(logged, "updates")
-                return self.send(200, apt_page(logged))
+                i = parse_qs(urlsplit(self.path).query).get("id", ["0"])[0]
+                return self.send(200, apt_page(logged, int(i) if re.fullmatch(r"\d{1,10}", i) else 0))
             except Refuse as e:
                 return self.send(409, e.out)
         if path in ("/api/unidades", "/api/unidades/uso"):
@@ -6238,7 +6901,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "denied"})
         key, user = self.session()
         try:
-            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/apps/ordem", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas", "/api/backup/agendamento") else 4096
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/maquina/horarios", "/api/apps/ordem", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas", "/api/backup/agendamento", "/api/atualizacoes/instalar") else 4096
             d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
             if not isinstance(d, dict):
                 raise ValueError
@@ -6267,7 +6930,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, out)
             except Refuse as e:
                 return self.send(409, e.out)
-        if self.path in ("/api/atualizacoes/buscar", "/api/atualizacoes/plano", "/api/atualizacoes/novidades", "/api/atualizacoes/instalar"):
+        if self.path in ("/api/atualizacoes/buscar", "/api/atualizacoes/plano", "/api/atualizacoes/novidades", "/api/atualizacoes/instalar", "/api/atualizacoes/reiniciar"):
             code = 200
             try:
                 out = apt_action(self.path, d, user)
@@ -6277,7 +6940,7 @@ class H(BaseHTTPRequestHandler):
                 code, out = 504, {"error": "timeout"}
             except (PveError, OSError) as e:
                 code, out = 502, {"error": "proxmox", "detail": str(e) or type(e).__name__}
-            print(f"acao usuario={user!r} acao={self.path!r} pacote={str(d.get('name'))[:80]!r} resultado={code} {out.get('error', '')}", flush=True)
+            print(f"acao usuario={user!r} id={d.get('id') or 0} acao={self.path!r} pacote={str(d.get('name'))[:80]!r} resultado={code} {out.get('error', '')}", flush=True)
             return self.send(code, out)
         if self.path in ("/api/unidades/ejetar", "/api/unidades/abrir", "/api/unidades/tirar", "/api/unidades/trim", "/api/unidades/encerrar"):
             code = 200
@@ -6291,6 +6954,13 @@ class H(BaseHTTPRequestHandler):
                 code, out = 502, {"error": "proxmox", "detail": str(e) or type(e).__name__}
             print(f"acao usuario={user!r} acao={self.path!r} pedido={json.dumps(d)[:300]} resultado={code} {out.get('error', '')}", flush=True)
             return self.send(code, out)
+        if self.path == "/api/atualizacoes/memoria":
+            try:
+                out = save_updates(d)
+                print(f"acao usuario={user!r} acao='RAM livre para atualizar' resultado={out}", flush=True)
+                return self.send(200, out)
+            except Refuse as e:
+                return self.send(409, e.out)
         if self.path == "/api/monitoramento":
             try:
                 out = save_watch(d)
@@ -6334,6 +7004,11 @@ class H(BaseHTTPRequestHandler):
                     print(f"acao usuario={user!r} stack={d['id']} acao={d['action']!r} resultado=200", flush=True)
                     return self.send(200, {"ok": True})
                 return self.send(200, stack_action(self.path, d))
+            except Refuse as e:
+                return self.send(409, e.out)
+        if self.path == "/api/maquina/horarios":
+            try:
+                return self.send(200, save_machine(user, d))
             except Refuse as e:
                 return self.send(409, e.out)
         if self.path in ("/api/apps", "/api/apps/apagar", "/api/apps/ordem", "/api/apps/grupo", "/api/apps/grupo/apagar"):
@@ -6478,6 +7153,7 @@ if __name__ == "__main__":
     threading.Thread(target=poll_heat, daemon=True).start()
     threading.Thread(target=poll_pve, daemon=True).start()
     threading.Thread(target=poll_agenda, daemon=True).start()
+    threading.Thread(target=poll_machines, daemon=True).start()
     threading.Thread(target=poll_pbs, daemon=True).start()
     threading.Thread(target=resume_slow, daemon=True).start()
     threading.Thread(target=poll_cpu, daemon=True).start()
@@ -6488,6 +7164,7 @@ if __name__ == "__main__":
     threading.Thread(target=poll_servers, daemon=True).start()
     threading.Thread(target=poll_drives, daemon=True).start()
     threading.Thread(target=poll_updates, daemon=True).start()
+    threading.Thread(target=poll_guest_updates, daemon=True).start()
     srv = Server(BIND, H)
     srv.tls()
     srv.serve_forever()

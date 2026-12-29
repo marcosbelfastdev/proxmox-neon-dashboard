@@ -1286,6 +1286,202 @@ class Schedules(Base):
         self.assertEqual((p.jobs[i]["done"], p.jobs[i]["errors"], p.jobs[i]["auto"]), (3, [], True))
 
 
+REAL_MACHINE_DO = p.machine_do
+
+
+class MachineTimes(Base):
+    """The whole machine on a schedule, and what happens when it meets the schedule of its containers."""
+    OFF = {"action": "stop", "at": "23:00", "days": [0]}
+    ON = {"action": "start", "at": "07:00", "days": [1]}
+    A, NIGHT, add, at = Schedules.A, Schedules.NIGHT, Schedules.add, staticmethod(Schedules.at)
+
+    def setUp(self):
+        super().setUp()
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.did = []
+        self.guest = {"id": 1, "type": "lxc", "status": "running", "uptime": 90000, "name": "box"}
+        self.now = self.at(1, 23, 0, 1)
+        for m in (mock.patch.multiple(p, STACKS_FILE=Path(d.name, "s.json"), stacks=[], jobs={}, inner={1: {"items": []}}, missing={}),
+                  mock.patch.multiple(p, MACHINES_FILE=Path(d.name, "m.json"), machines={}, machine_wait={}, machine_last={}, servers={}),
+                  mock.patch.dict(p.state, {"guests": [self.guest], "updated": self.now + 10**6}), mock.patch.object(p, "machine_do", lambda i, a: self.did.append((i, a)))):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def times(self, **k):
+        return p.save_machine("root@pam", {"id": 1, "on": True, "rules": [self.OFF, self.ON], "yield": False, "hold": 10, "near": 10, **k})
+
+    def tick(self, now, last=None):
+        p.state["updated"] = now
+        p.machines_tick(now - 60 if last is None else last, now)
+        return self.did
+
+    def test_acts_on_time_and_keeps_the_result(self):
+        self.times()
+        self.assertEqual(self.tick(self.at(1, 22, 59, 1)), [])
+        self.assertEqual(self.tick(self.now), [(1, "stop")])
+        self.assertEqual((p.machine_wait, p.machine_last[1]["error"]), ({}, None))
+        self.assertEqual(p.next_rule(p.machines[1], self.now), {"action": "start", "day": 1, "at": "07:00"})
+
+    def test_waits_after_the_machine_starts(self):
+        self.times()
+        self.guest["uptime"] = 120
+        self.assertEqual(self.tick(self.now), [])
+        self.assertEqual(p.machine_info(1)["wait"], {"action": "stop", "why": "hold"})
+        self.assertEqual(self.tick(self.now + 420), [])
+        self.assertEqual(self.tick(self.now + 500), [(1, "stop")])
+
+    def test_waits_after_a_schedule_starts_something(self):
+        self.add(rules=[{"action": "start", "at": "22:55", "days": [0]}])
+        self.times()
+        self.assertEqual(self.tick(self.now), [])
+        self.assertEqual(self.tick(self.at(1, 23, 4)), [])
+        self.assertEqual(self.tick(self.at(1, 23, 5)), [(1, "stop")])   # the machine comes first
+
+    def test_gives_way_to_the_containers(self):
+        self.add(rules=[{"action": "start", "at": "20:00", "days": [0]}, {"action": "stop", "at": "01:00", "days": [1]}])
+        self.times(**{"yield": True})
+        self.assertEqual(self.tick(self.now), [])
+        self.assertEqual(p.machine_wait[1]["why"], "yield")
+        self.assertEqual(self.tick(self.at(2, 0, 59)), [])
+        self.assertEqual(self.tick(self.at(2, 1, 0)), [(1, "stop")])
+
+    def test_never_waits_for_a_schedule_without_an_end(self):
+        self.add(rules=[{"action": "start", "at": "20:00", "days": [0]}])
+        self.times(**{"yield": True})
+        self.assertEqual(self.tick(self.now), [(1, "stop")])
+
+    def test_a_newer_time_replaces_the_one_that_waits(self):
+        self.times(hold=240)
+        self.guest["uptime"] = 60
+        self.tick(self.now)
+        self.times(hold=240, rules=[self.OFF, {"action": "start", "at": "23:30", "days": [0]}])
+        self.tick(self.at(1, 23, 30, 1))
+        self.assertEqual((self.did, p.machine_wait), ([(1, "start")], {}))
+
+    def test_a_busy_machine_is_tried_again(self):
+        self.times()
+        with mock.patch.object(p, "machine_do", mock.Mock(side_effect=p.Refuse("locked", lock="backup"))):
+            self.tick(self.now)
+            self.assertEqual(p.machine_wait[1]["why"], "busy")
+            self.tick(self.now + p.LATE + 5)
+        self.assertEqual((p.machine_wait, p.machine_last[1]["error"]), ({}, "locked"))
+
+    def test_already_as_asked(self):
+        self.times()
+        with mock.patch.object(p, "machine_do", mock.Mock(side_effect=p.Refuse("stopped"))):
+            self.tick(self.now)
+        self.assertIsNone(p.machine_last[1]["error"])
+
+    def test_paused_or_removed_times_do_nothing(self):
+        self.times(on=False)
+        self.assertEqual(self.tick(self.now), [])
+        self.times(rules=[])
+        self.assertEqual((p.machines, json.loads(p.MACHINES_FILE.read_text())), ({}, {}))
+
+    def test_clashes(self):
+        kinds = lambda **k: [(c["kind"], c["stack"], c["at"], c["other"], c["days"]) for c in self.times(check=True, **k)["clashes"]]
+        self.assertEqual(kinds(), [])
+        self.assertEqual(p.machines, {})
+        i = self.add(rules=[{"action": "start", "at": "23:05", "days": [0]}])
+        self.assertEqual(kinds(), [("near", "Night", "23:00", "23:05", [0])])
+        self.assertEqual(kinds(near=2), [("off", "Night", "23:00", "23:05", [0])])
+        self.assertEqual(kinds(on=False), [])
+        p.stack_action("/api/stacks/apagar", {"id": i})
+        self.assertEqual(kinds(rules=[self.OFF, {"action": "start", "at": "22:58", "days": [0]}]), [("own", None, "23:00", "22:58", [0])])
+        self.assertEqual(kinds(rules=[{"action": "stop", "at": "00:02", "days": [0]}, {"action": "start", "at": "23:58", "days": [6]}]), [("own", None, "00:02", "23:58", [0])])   # across the week
+        self.times()
+        self.assertEqual([c["vmid"] for c in p.stack_action("/api/stacks", {"name": "x", "items": [self.A], "sched": True, "on": True, "rules": [{"action": "start", "at": "23:01", "days": [0]}]})["clashes"]], [1])
+
+    def test_restart(self):
+        again = {"action": "reboot", "at": "23:00", "days": [0]}
+        self.times(rules=[again], hold=0)
+        self.assertEqual(self.tick(self.now), [(1, "reboot")])
+        self.did.clear()
+        self.guest["uptime"] = 60
+        self.times(rules=[again])
+        self.assertEqual((self.tick(self.now), p.machine_wait[1]["why"]), ([], "hold"))
+        self.add(rules=[{"action": "start", "at": "23:05", "days": [0]}])
+        self.assertEqual([(c["kind"], c["action"]) for c in self.times(rules=[again], check=True)["clashes"]], [("near", "reboot")])
+        self.assertEqual(p.due_rules([{"id": 1, "sched": True, "on": True, "rules": [again]}], self.now - 60, self.now + p.LATE + 60), {})   # too late to restart
+        with self.assertRaises(p.Refuse):
+            self.add("Containers", rules=[again])   # containers keep to on and off
+
+    def test_kinds_of_start(self):
+        self.did, now = [], {}
+        with mock.patch.multiple(p, guest_action=lambda i, a: self.did.append(a), pve=lambda *a, **k: now, slow={}):
+            for now in ({"status": "stopped"}, {"status": "stopped", "lock": "suspended"}, {"status": "running", "qmpstatus": "paused"}, {"status": "running", "qmpstatus": "running"}):
+                ok = []
+                for a in p.UPS[1:]:
+                    try:
+                        REAL_MACHINE_DO(1, a)
+                        ok.append(a)
+                    except p.Refuse as e:
+                        self.assertEqual(e.out["error"], "notstate")
+                self.assertEqual(ok, {"stopped": ["startdisk" if now.get("lock") else "startoff"], "running": ["startram"] if now.get("qmpstatus") == "paused" else []}[now["status"]])
+            self.did.clear()
+            for a in ("start", "hibernate", "suspend"):
+                REAL_MACHINE_DO(1, a)
+            self.assertEqual(self.did, ["start", "hibernate", "suspend"])
+
+    def test_only_vms_sleep(self):
+        sleep = {"action": "hibernate", "at": "23:00", "days": [0]}
+        with mock.patch.object(p, "is_vm", lambda i: False), self.assertRaises(p.Refuse) as e:
+            self.times(rules=[sleep])
+        self.assertEqual(e.exception.out["error"], "vmonly")
+        self.add(rules=[{"action": "start", "at": "23:05", "days": [0]}])
+        with mock.patch.multiple(p, is_vm=lambda i: True, can_hibernate=lambda i: False), self.assertRaises(p.Refuse) as e:
+            self.times(rules=[sleep])
+        self.assertEqual(e.exception.out["error"], "nohibernate")
+        with mock.patch.multiple(p, is_vm=lambda i: True, can_hibernate=lambda i: True):
+            self.assertEqual([(c["kind"], c["action"]) for c in self.times(rules=[sleep, {**self.ON, "action": "startdisk"}])["clashes"]], [("near", "hibernate")])
+        self.assertEqual(p.machines[1]["rules"][0]["action"], "startdisk")   # every start above the rest
+        self.assertEqual(p.due_rules([{"id": 1, "sched": True, "on": True, "rules": [{**self.ON, "action": "startram"}]}], self.at(2, 6, 59), self.at(2, 6, 59) + 2 * p.LATE), {1: "startram"})   # late starts still count
+
+    def test_a_resumed_vm_is_held_too(self):
+        self.times()
+        p.machine_last[1] = {"action": "startram", "time": self.now - 60, "error": None, "same": False}   # its uptime counts from before
+        self.assertEqual((self.tick(self.now), p.machine_wait[1]["why"]), ([], "hold"))
+        p.machine_wait.clear()
+        p.machine_last[1]["same"] = True   # nothing was started then
+        self.assertEqual(self.tick(self.now), [(1, "stop")])
+
+    def test_what_each_action_calls(self):
+        self.did = []
+        far, note = p.EXT + 1, lambda k: lambda i, a, *x, **y: self.did.append((k, a)) or subprocess.CompletedProcess(a, 0, "", "")
+        with mock.patch.multiple(p, guest_action=note("guest"), slow_stop=note("slow"), in_apt=note("ssh"), usual=lambda i: {"id": "p-1"} if i == 2 else None, boxes={2: [1, 2]}, slow={}):
+            for i in (1, 2, far):
+                for a in ("stop", "reboot"):
+                    REAL_MACHINE_DO(i, a)
+        self.assertEqual(self.did, [("guest", "shutdown"), ("guest", "reboot"), ("slow", "shutdown"), ("slow", "reboot"), ("ssh", p.APT_OFF), ("ssh", p.APT_REBOOT)])
+
+    def test_a_remote_machine_never_turns_on(self):
+        far = p.EXT + 1
+        with mock.patch.dict(p.servers, {far: {"id": far, "name": "far", "host": "h", "port": 22, "user": "root"}}), mock.patch.object(p, "require") as need:
+            self.refused("remotestart", p.save_machine, "u", {"id": far, "on": True, "rules": [self.ON], "yield": False, "hold": 0, "near": 0})
+            p.save_machine("u", {"id": far, "on": True, "rules": [self.OFF, {**self.OFF, "action": "reboot", "at": "04:00"}], "yield": False, "hold": 0, "near": 0})
+            need.assert_called_with("u", "inside")
+
+    def test_bad_values(self):
+        for k in ({"hold": -1}, {"near": 241}, {"hold": True}, {"yield": 1}, {"on": None}, {"rules": "x"}):
+            with self.assertRaises(p.Refuse, msg=k) as e:
+                self.times(**k)
+            self.assertIn(e.exception.out["error"], ("machine", "stack"))
+        with self.assertRaises(p.Refuse) as e:
+            self.times(rules=[self.OFF, {**self.OFF, "action": "start"}])
+        self.assertEqual(e.exception.out["error"], "samehour")
+        with self.assertRaises(p.Refuse):
+            self.times(id=2)
+
+    def test_restored_from_a_file(self):
+        self.times()
+        kept, p.machines = {str(k): v for k, v in p.machines.items()}, {}
+        with mock.patch.multiple(p, THEMES_FILE=Path(p.MACHINES_FILE.parent, "t.json")):
+            p.restore_settings({"themes": [], "machines": kept})
+        self.assertEqual(p.machines[1]["rules"][0]["action"], "start")
+        self.refused("setfile", p.restore_settings, {"themes": [], "machines": {"1": {"on": True}}})
+
+
 class BackupTab(unittest.TestCase):
     OK = {"schedule": "sat 04:10", "storage": "pbs", "pick": "vmid", "vmid": [101, 108], "enabled": True}
     J = {"id": "job-a", "type": "vzdump", "schedule": "02:00", "storage": "pbs", "vmid": "101,108", "enabled": 1, "comment": "x", "bwlimit": 5, "script": "/hook", "quiet": 1}
@@ -1624,6 +1820,190 @@ Conf new-kernel (7.0-2 Proxmox:stable [amd64])
         p.APT_DONE.write_text("100\n")
         p.read_apt_job()
         self.assertEqual((p.apt["job"]["on"], p.apt["job"]["code"]), (False, 100))
+
+
+class RoomToUpdate(Base):
+    """A small container gets more RAM only while it updates."""
+    M = 1 << 20
+
+    def setUp(self):
+        super().setUp()
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.put(max=256 * self.M, high=254 * self.M, current=230 * self.M)
+        for m in (mock.patch.multiple(p, ROOM_FILE=self.dir / "room.json", UPDATES_FILE=self.dir / "u.json", room={}, updates_set={"free": 512}, ct_group=lambda i: self.dir, is_vm=lambda i: i == 9,
+                                      ct_memory=lambda i: (40 * self.M, 0), host_free=lambda: 8 << 30),):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def put(self, **k):
+        for n, v in k.items():
+            (self.dir / f"memory.{n}").write_text(f"{v}\n")
+
+    def get(self):
+        return [(self.dir / f"memory.{n}").read_text().strip() for n in ("max", "high")]
+
+    def test_up_and_back(self):
+        p.make_room(1)
+        self.assertEqual(self.get(), [str(552 * self.M), "max"])   # 40 in use + 512 free
+        self.assertIn("1", json.loads(p.ROOM_FILE.read_text()))
+        p.give_back(1)
+        self.assertEqual((self.get(), p.room, json.loads(p.ROOM_FILE.read_text())), ([str(256 * self.M), str(254 * self.M)], {}, {}))
+        self.assertEqual((self.dir / "memory.reclaim").read_text(), f"{230 * self.M - 256 * self.M * 8 // 10} swappiness=0")
+
+    def test_left_alone(self):
+        was = self.get()
+        for i in (9, p.EXT + 1):   # a VM and a remote machine
+            p.make_room(i)
+        with mock.patch.dict(p.updates_set, free=0):
+            p.make_room(1)
+        with mock.patch.dict(p.updates_set, free=200):
+            p.make_room(1)   # 216 MB are free already
+        with mock.patch.object(p, "host_free", lambda: 1 << 30), self.assertRaises(p.Refuse) as e:
+            p.make_room(1)
+        self.assertEqual((e.exception.out["error"], self.get(), p.room), ("aptram", was, {}))
+
+    def test_a_limit_changed_meanwhile_stays(self):
+        p.make_room(1)
+        self.put(max=1024 * self.M, high=1000 * self.M)
+        p.give_back(1)
+        self.assertEqual((self.get()[0], p.room), (str(1024 * self.M), {}))
+
+    def test_setting(self):
+        self.assertEqual(p.save_updates({"free": 300}), {"free": 300})
+        for bad in ({}, {"free": -1}, {"free": True}, {"free": "512"}, {"free": 9000}):
+            with self.assertRaises(p.Refuse):
+                p.save_updates(bad)
+
+
+class GuestUpdates(Base):
+    """Os scripts rodam de verdade num sh, com um apt-get de mentira."""
+    SIM = "Remv old-lib [1.0]\nInst libssl [3.0-1] (3.0-2 Debian-Security:13/stable-security [amd64])\nInst extra (1.2 Example [all])\nConf libssl (3.0-2)\n"
+
+    def setUp(self):
+        super().setUp()
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.d = Path(t.name)
+        (self.d / "sim").write_text(self.SIM)
+        self.tool("apt-get", f"""echo "$*" >>{self.d}/calls
+case "$*" in *update*) [ ! -f {self.d}/bad ] || {{ echo "E: no route" >&2; exit 100; }};; *-s*) cat {self.d}/sim;; changelog*|*changelog*) echo "fixed: $3";;
+*) echo "Unpacking"; [ ! -f {self.d}/slow ] || sleep 2; exit $(cat {self.d}/code 2>/dev/null || echo 0);; esac""")
+        self.tool("apt-cache", r"""printf 'Package: libssl\nVersion: 3.0-2\nInstalled-Size: 10\nSection: libs\nHomepage: https://example.com\nSize: 2048\nDescription-en: TLS library\n First line\n .\n second line.\n\n'""")
+        self.tool("id", "echo 0")
+        self.tool("stat", "echo 1700000000")
+        self.has_apt = True
+        def run(i, sh, c, *a, timeout=0):
+            a = [x.replace("/run/proxmox-dashboard-apt", str(self.d / "job")).replace("/run/systemd/system", "/nope").replace("[ -f /var/lib/dpkg/status ]", "true" if self.has_apt else "false") for x in a]
+            return subprocess.run([sh, c, *a], env={"PATH": f"{self.d}:/usr/bin:/bin"}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        for m in (mock.patch.object(p, "run", run), mock.patch.object(p, "GAPT_FILE", self.d / "seen"), mock.patch.object(p, "follow", lambda i: None), mock.patch.object(p, "is_vm", lambda i: False),
+                  mock.patch.object(p, "apt_machines", lambda: [7]), mock.patch.dict(p.gapt, clear=True), mock.patch.dict(p.gapt_next, clear=True), mock.patch.dict(p.gapt_checked, clear=True), mock.patch.dict(p.gapt_log, clear=True)):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def tool(self, name, text):
+        f = self.d / name
+        f.write_text("#!/bin/sh\n" + text + "\n")
+        f.chmod(0o755)
+
+    def used(self):
+        f = self.d / "calls"
+        return f.read_text() if f.exists() else ""
+
+    def test_reads_without_searching(self):
+        p.scan_guest(7, False)
+        a = p.gapt[7]
+        self.assertEqual([(x["name"], x["old"], x["new"], x["origin"]) for x in a["list"]], [("libssl", "3.0-1", "3.0-2", "Debian-Security"), ("extra", None, "1.2", "Example")])
+        x = a["list"][0]
+        self.assertEqual((x["title"], x["text"], x["size"], x["disk"]), ("TLS library", "First line second line.", 2048, 10240))
+        self.assertEqual((a["error"], a["busy"], a["checked"]), (None, False, 1700000000))
+        self.assertNotIn("update", self.used().replace("upgrade", ""))
+
+    def test_search_and_its_failure(self):
+        p.scan_guest(7, True)
+        self.assertGreater(p.gapt[7]["checked"], 1700000000)
+        self.assertEqual(json.loads((self.d / "seen").read_text())["7"], p.gapt[7]["checked"])
+        (self.d / "bad").touch()
+        p.scan_guest(7, True)
+        self.assertIn("no route", p.gapt[7]["error"])
+        self.assertEqual(len(p.gapt[7]["list"]), 2)
+        p.scan_guest(7, False)
+        self.assertIn("no route", p.gapt[7]["error"])   # reler não esconde a falha da busca
+
+    def test_machine_without_apt(self):
+        self.has_apt = False
+        p.scan_guest(7, True)
+        self.assertEqual((p.gapt, self.used()), ({}, ""))
+        self.assertGreater(p.gapt_next[7], p.time.time() + 3600)
+        self.refused("noapt", p.guest_apt_page, 7)
+        self.refused("noapt", p.guest_apt_action, "/plano", {}, 7)
+
+    def test_only_what_is_listed_and_accepted(self):
+        p.scan_guest(7, False)
+        for name in ("bash", "extra", "-o=x", ""):
+            self.refused("aptgone", p.guest_apt_plan, 7, name)
+        plan = p.guest_apt_plan(7)
+        self.assertEqual(plan, {"install": [{"name": "libssl", "old": "3.0-1", "new": "3.0-2"}, {"name": "extra", "old": None, "new": "1.2"}], "remove": ["old-lib"]})
+        self.refused("aptchanged", p.guest_apt_action, "/instalar", {"name": None, "plan": {**plan, "remove": []}}, 7)
+        self.assertFalse((self.d / "job").exists())
+        self.assertIn("fixed", p.guest_apt_action("/novidades", {"name": "libssl"}, 7)["text"])
+
+    def install(self, name=None):
+        p.scan_guest(7, False)
+        p.guest_apt_action("/instalar", {"name": name, "plan": p.guest_apt_plan(7, name)}, 7)
+
+    def finished(self):
+        for _ in range(50):
+            j = p.read_guest_job(7)
+            if not j["on"]:
+                return j
+            p.time.sleep(.1)
+
+    def test_installs_one_and_all(self):
+        self.install("libssl")
+        self.assertEqual({k: self.finished()[k] for k in ("on", "name", "code")}, {"on": False, "name": "libssl", "code": 0})
+        self.assertIn("--force-confold install --only-upgrade libssl", self.used())
+        self.assertIn("Unpacking", p.gapt_log[7])
+        p.gapt[7]["job"] = None
+        (self.d / "code").write_text("100")
+        self.install()
+        self.assertEqual((self.finished()["code"], self.used().splitlines()[-1].split()[-1]), (100, "full-upgrade"))
+
+    def test_one_installation_at_a_time(self):
+        (self.d / "slow").touch()
+        self.install()
+        self.refused("aptbusy", p.guest_apt_action, "/instalar", {"plan": None}, 7)
+        self.assertTrue(p.read_guest_job(7)["on"])
+        p.gapt[7]["job"] = None                         # o painel reiniciou: a máquina ainda sabe
+        self.refused("aptbusy", p.guest_apt_action, "/instalar", {"plan": p.guest_apt_plan(7)}, 7)
+        self.finished()
+
+    def test_restart_needed(self):
+        self.assertIsNone(p.restart_need("Inst x\n", None))
+        self.assertEqual(p.restart_need("ASKED\nOLD|cron\nOLD|sshd\n", None), {"asked": True, "old": ["cron", "sshd"]})
+        self.assertEqual(p.restart_need("", "7.1"), {"asked": False, "old": []})
+        p.scan_guest(7, False)
+        self.assertFalse(p.guest_updates(7)["restart"])
+        real, self.tool_out = p.in_apt, None
+        with mock.patch.object(p, "in_apt", lambda *a, **k: subprocess.CompletedProcess(a, 0, real(*a, **k).stdout.replace("DETAILS", "OLD|cron\nDETAILS"), "")):
+            p.scan_guest(7, False)
+        self.assertEqual((p.gapt[7]["restart"]["old"], len(p.gapt[7]["list"]), p.gapt[7]["list"][0]["title"]), (["cron"], 2, "TLS library"))
+
+    def test_only_remote_machines_restart_from_here(self):
+        p.scan_guest(7, False)
+        self.refused("invalid", p.guest_apt_action, "/reiniciar", {}, 7)
+        ran = []
+        with mock.patch.dict(p.servers, {7: {}}), mock.patch.object(p, "in_apt", lambda i, c, *a, **k: ran.append(c) or subprocess.CompletedProcess(c, 0, "", "")):
+            p.guest_apt_action("/reiniciar", {}, 7)
+            p.gapt[7]["job"] = {"on": True}
+            self.refused("aptbusy", p.guest_apt_action, "/reiniciar", {}, 7)
+        self.assertEqual(ran, [p.APT_REBOOT])
+
+    def test_needs_the_same_right_as_a_terminal(self):
+        with mock.patch.object(p, "may", lambda u: {**dict.fromkeys(p.EXTRA, True), "inside": False}):
+            self.refused("forbidden", p.apt_page, "u", 7)
+            self.refused("forbidden", p.apt_action, "/buscar", {"id": 7}, "u")
 
 
 class Drives(Base):

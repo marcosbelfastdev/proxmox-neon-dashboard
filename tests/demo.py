@@ -338,6 +338,7 @@ p.stack_action("/api/stacks", {"name": "Media", "items": MEDIA})
 p.stack_action("/api/stacks", {"name": "Everything at home", "items": [*MEDIA, {"vmid": 108, "kind": "docker", "name": "updater"}, {"vmid": 108, "kind": "service", "name": "cron"}]})
 p.stack_action("/api/stacks", {"name": "Off at night", "items": MEDIA[1:], "sched": True, "on": True, "rules": [
     {"action": "stop", "at": "23:00", "days": [6, 0, 1, 2, 3]}, {"action": "start", "at": "07:00", "days": [0, 1, 2, 3, 4]}, {"action": "start", "at": "09:30", "days": [5, 6]}]})
+p.save_machine("demo", {"id": 101, "on": True, "rules": [{"action": "stop", "at": "23:30", "days": [0, 1, 2, 3, 4, 5, 6]}, {"action": "start", "at": "06:30", "days": [0, 1, 2, 3, 4, 5, 6]}, {"action": "reboot", "at": "12:00", "days": [6]}], "yield": False, "hold": 10, "near": 10})
 PORTS = {"photos": [(8096, 8096, None, "lan", "http", ["https://photos.example.com:443", "http://10.0.0.33:8096"]), (8443, 8920, None, "lan", "https", ["https://10.0.0.33:8443"]), (None, 5432, "172.18.0.2", "inside", "other", [])],
          "music": [(13004, 4533, "127.0.0.1", "local", "http", ["https://music.example.com:443"]), (4000, 4000, None, "lan", "closed", [])], "films": [(None, 80, "172.18.0.4", "inside", "http", []), (22, 2222, None, "lan", "other", [])]}
 
@@ -416,11 +417,18 @@ p.apt.update(checked=int(now) - 5400, list=[
     {"name": "proxmox-kernel-7.0", "title": "Latest Proxmox Kernel Image", "text": "This is a metapackage which will install the latest available proxmox kernel from the 7.0 series.", "old": "7.0.14-36", "new": "7.0.14-37", "origin": "Proxmox", "section": "admin", "size": 45776, "disk": 55296, "url": None},
     {"name": "proxmox-kernel-7.0.14-37-pve-signed", "title": "Proxmox Kernel Image (signed)", "text": "This package contains the linux kernel and initial ramdisk used for booting.", "old": None, "new": "7.0.14-37", "origin": "Proxmox", "section": "admin", "size": 118000000, "disk": 640000000, "url": None}])
 LOG = []
+NEW = {"text": "", "section": "libs", "size": 912000, "disk": 2400000, "url": None, "origin": "Debian"}
+p.gapt.update({i: {"list": l, "checked": int(now) - 7200, "busy": False, "error": None, "job": None, "kernel": None, "restart": {"asked": False, "old": ["nginx", "cron"]} if i == 101 else None} for i, l in {
+    101: [], 108: [{**NEW, "name": "libssl3t64", "title": "Secure Sockets Layer toolkit - shared libraries", "old": "3.5.4-1~deb13u1", "new": "3.5.4-1~deb13u2"},
+                   {**NEW, "name": "docker-ce", "title": "Docker: the open-source application container engine", "old": "5:29.1.2-1", "new": "5:29.1.3-1", "origin": "Docker", "section": "admin"}]}.items()})
+
+
+p.gapt[104] = {**p.gapt[101], "error": "Could not resolve deb.example.com", "restart": None}
 
 
 def apt_action(path, d, user):
-    n = d.get("name")
-    pick = [x for x in p.apt["list"] if n in (None, x["name"])]
+    n, u = d.get("name"), p.gapt[d["id"]] if d.get("id") else p.apt
+    pick = [x for x in u["list"] if n in (None, x["name"])]
     if path.endswith("/plano"):
         return {"install": [{k: x[k] for k in ("name", "old", "new")} for x in pick], "remove": []}
     if path.endswith("/novidades"):
@@ -429,22 +437,23 @@ def apt_action(path, d, user):
     def work():
         if path.endswith("/buscar"):
             time.sleep(3)
-            return p.apt.update(busy=False, checked=int(time.time()))
+            return u.update(busy=False, checked=int(time.time()))
         for x in pick:
             LOG.append(f"Unpacking {x['name']} ({x['new']}) ...")
             time.sleep(1.5)
-        p.apt["list"] = [x for x in p.apt["list"] if x not in pick]
-        p.apt["job"].update(on=False, code=0, end=int(time.time()))
+        u["list"] = [x for x in u["list"] if x not in pick]
+        u["restart"] = {"asked": True, "old": ["dockerd", "sshd"]}
+        u["job"].update(on=False, code=0, end=int(time.time()))
     if path.endswith("/buscar"):
-        p.apt["busy"] = True
+        u["busy"] = True
     else:
         LOG.clear()
-        p.apt["job"] = {"on": True, "name": n, "start": int(time.time()), "end": None, "code": None}
+        u["job"] = {"on": True, "name": n, "start": int(time.time()), "end": None, "code": None}
     p.threading.Thread(target=work, daemon=True).start()
     return {"ok": True}
 
 
-p.apt_action, p.apt_page = apt_action, lambda user: {**p.apt, "log": "\n".join(LOG), "can": True, "every": 6}
+p.apt_action, p.apt_page = apt_action, lambda user, i=0: {**(p.gapt[i] if i else p.apt), "log": "\n".join(LOG), "can": True, "every": 6}
 p.drive_page, p.read_drives, p.drive_action = drive_page, read_drives, drive_action
 p.drive_use = lambda i: {**USB[i], "guests": [{"id": 108, "name": "docker"}] if CONF[108][2] else [], "procs": PROCS if i == "u2" else [], "storages": ["usb-disk"], "pools": [], "mounts": []}
 read_drives()
