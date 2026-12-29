@@ -1591,34 +1591,31 @@ class Drives(Base):
         self.id = p.drive_id(self.USB)
 
     def test_free_drive_can_go(self):
-        p.eject(self.id, False)
+        p.eject(self.id)
         self.assertEqual(self.calls[0][:3], (self.id, "eject", "Some Disk"))
 
     def test_only_usb(self):
         with mock.patch.dict(self.USB, tran="sata"):
-            self.refused("drivenousb", p.eject, self.id, False)
-        self.refused("drivegone", p.eject, "other", False)
+            self.refused("drivenousb", p.eject, self.id)
+        self.refused("drivegone", p.eject, "other")
 
     def test_system_and_shared_pools_stay(self):
         self.mounts = [("vault/root", "/")]
-        self.refused("drivesystem", p.eject, self.id, True)
+        self.refused("drivesystem", p.eject, self.id)
         self.mounts, self.pools = [], {"vault": ["/dev/sdb1", "/dev/sda1"]}
-        self.refused("driveshared", p.eject, self.id, True)
+        self.refused("driveshared", p.eject, self.id)
 
     def test_a_pool_with_a_similar_name_is_not_mine(self):
         self.mounts = [("vault2/a", "/")]
         self.assertIsNone(p.contents(self.USB, self.pools, {}, self.mounts)["why"])
 
-    def test_machines_need_a_yes(self):
+    def test_machines_are_never_stopped(self):
         self.users = ([1], [])
-        for x in (False, None, 1, "yes"):
-            self.refused("driveguests", p.eject, self.id, x)
-        p.eject(self.id, True)
-        self.assertEqual(len(self.calls), 1)
+        self.refused("driveguests", p.eject, self.id)
 
     def test_host_programs_are_never_stopped(self):
         self.users = ([], [{"pid": 9, "start": 1, "name": "rsync", "cmd": "rsync a b", "unit": None}])
-        self.refused("driveprocs", p.eject, self.id, True)
+        self.refused("driveprocs", p.eject, self.id)
 
     def test_ends_only_a_program_on_the_drive(self):
         a, b = (p.subprocess.Popen(["sleep", "60"]) for _ in "ab")
@@ -1643,7 +1640,7 @@ class Drives(Base):
             stubborn.stdout.close()
 
     def test_failure_puts_everything_back(self):
-        p.eject(self.id, False)
+        p.eject(self.id)
         work, done = self.calls[0][3], []
         with mock.patch.object(p, "describe", lambda d, c: {"storages": ["vault"], "pools": []}), mock.patch.object(p, "as_root", lambda *a, **k: done.append((a[1], k))), \
                 mock.patch.object(p, "close_pool", side_effect=RuntimeError("busy")), mock.patch.object(p, "reopen", lambda r: done.append("reopen")), mock.patch.object(p, "detach", lambda k: done.append("detach")):

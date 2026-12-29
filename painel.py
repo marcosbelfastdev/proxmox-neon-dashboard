@@ -4825,7 +4825,6 @@ DRIVES_FILE = DATA / "unidades.json"   # ejetadas por aqui: unidade -> o que abr
 MONTHLY = "org.debian:periodic-trim"   # a opção que o TRIM mensal do pacote do ZFS lê em cada pool
 MONTHLY_SCRIPT = Path("/usr/lib/zfs-linux/trim")
 SYSTEM_DIRS = {"/", "/boot", "/boot/efi", "/usr", "/var", "/var/lib", "/var/lib/vz", "/etc/pve", "[SWAP]"}
-DRIVE_WAIT = 900                       # até quando esperar as máquinas desligarem
 drives = {"usb": [], "gone": [], "job": None}   # o resumo que vai no estado da página
 drive_lock = threading.Lock()
 
@@ -5153,25 +5152,6 @@ def drive_job(uid, act, name, work):
     threading.Thread(target=go, daemon=True).start()
 
 
-def stop_users(ids, job):
-    """Desliga normalmente as máquinas que usam o disco e espera todas pararem."""
-    job.update(stage="guests", guests=[g["name"] for g in guest_names(ids)])
-    for v in ids:
-        x = usual(v)
-        try:
-            if not x:
-                raise Refuse("pace")
-            slow_stop(v, "shutdown", x["id"])
-        except Refuse:
-            guest_action(v, "shutdown")
-    end = time.time() + DRIVE_WAIT
-    on = lambda v: any((pve("GET", f"/nodes/{NODE}/{k}/{v}/status/current") or {}).get("status") == "running" for k in [next(g["type"] for g in state["guests"] if g["id"] == v)])
-    while any(on(v) for v in ids):
-        if time.time() > end:
-            raise Refuse("drivewait")
-        time.sleep(3)
-
-
 def proc_names(procs):
     return ", ".join(sorted({x["name"] for x in procs})[:8])
 
@@ -5198,21 +5178,19 @@ def end_proc(uid, pid, start, force):
         os.close(fd)
 
 
-def eject(uid, stop):
+def eject(uid):
     use = drive_use(uid)
     if use["procs"]:
         raise Refuse("driveprocs", names=proc_names(use["procs"]))
-    if use["guests"] and stop is not True:
+    if use["guests"]:
         raise Refuse("driveguests", names=", ".join(g["name"] for g in use["guests"]))
 
     def work(job):
-        if use["guests"]:
-            stop_users([g["id"] for g in use["guests"]], job)
         d = find_drive(uid)
         c = contents(d, open_pools(), volume_groups(), host_mounts())
         if c["why"]:
             raise Refuse(c["why"])
-        guests, procs = drive_users(d, c)   # pode ter mudado enquanto as máquinas desligavam
+        guests, procs = drive_users(d, c)   # pode ter mudado desde a pergunta
         if guests or procs:
             raise Refuse("driveprocs", names=", ".join([g["name"] for g in guest_names(guests)] + ([proc_names(procs)] if procs else [])))
         rec = describe(d, c)
@@ -5348,7 +5326,7 @@ def drive_action(path, d, user):
     require(user, "drives")
     try:
         if path.endswith("/ejetar"):
-            eject(d.get("id"), d.get("stop"))
+            eject(d.get("id"))
         elif path.endswith("/abrir"):
             attach(d.get("id"))
         elif path.endswith("/encerrar"):

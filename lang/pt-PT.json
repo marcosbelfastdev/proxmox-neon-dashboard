@@ -373,7 +373,6 @@
  "port.off": "O container está parado, por isso não foi possível testar as portas. Ligue-o para colocar alguma na App View.",
  "port.unknown": "não foi possível testar",
  "apps.saved": "“{name}” guardado.",
- "drive.at.guests": "A desligar {names}…",
  "drive.at.close": "A fechar a unidade…",
  "drive.at.detach": "A soltar a unidade…",
  "drive.at.find": "À procura da unidade…",

@@ -397,8 +397,8 @@ def drive_action(path, d, user):
     i, out = d["id"], path.endswith("/ejetar")
 
     def work(job):
-        for x in ("guests", "close", "detach") if out else ("find", "open"):
-            job.update(stage=x, guests=["docker"])
+        for x in ("close", "detach") if out else ("find", "open"):
+            job.update(stage=x)
             time.sleep(2)
         OUT.update({i: {**USB[i], "at": int(time.time()), "here": False}}) if out else OUT.pop(i)
     p.drive_job(i, "eject" if out else "attach", USB[i]["name"], work)
@@ -406,7 +406,7 @@ def drive_action(path, d, user):
 
 
 p.drive_page, p.read_drives, p.drive_action = drive_page, read_drives, drive_action
-p.drive_use = lambda i: {**USB[i], "guests": [{"id": 108, "name": "docker"}] if i == "u1" else [], "procs": PROCS if i == "u2" else [], "storages": ["usb-disk"], "pools": [], "mounts": []}
+p.drive_use = lambda i: {**USB[i], "guests": [{"id": 108, "name": "docker"}] if CONF[108][2] else [], "procs": PROCS if i == "u2" else [], "storages": ["usb-disk"], "pools": [], "mounts": []}
 read_drives()
 if __name__ == "__main__":
     p.threading.Thread(target=p.poll_agenda, daemon=True).start()
