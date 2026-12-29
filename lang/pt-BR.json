@@ -1118,6 +1118,7 @@
  "drive.open.tip": "Conectar de novo: abre a unidade como estava antes",
  "drive.safe": "Ejetada. Pode tirar do USB.",
  "drive.closed": "Conectada, mas ainda fechada.",
+ "drive.space": "Espaço usado em {time}.",
  "drive.done": "{name} foi ejetada. Pode tirar do USB.",
  "drive.opened": "{name} está aberta de novo.",
  "drive.failed": "{name}: {detail}",

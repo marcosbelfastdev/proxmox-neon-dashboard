@@ -5,7 +5,7 @@ Login pelos realms que o próprio Proxmox informa (PAM, PVE, LDAP, AD, OpenID...
 tem permissão de administrar as VMs. Também lê e comanda servidores Docker de fora, por SSH. Config por variáveis de ambiente (ver README). Só biblioteca padrão.
 """
 import calendar
-import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, signal, socket, socketserver, ssl, stat, struct, subprocess, sys, termios, threading, time
+import base64, fcntl, glob, gzip, hashlib, hmac, html, http.client, ipaddress, json, mimetypes, os, re, secrets, select, shlex, signal, socket, socketserver, ssl, stat, struct, subprocess, sys, termios, threading, tempfile, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -5073,9 +5073,56 @@ def prop(*cmd):
         return ""
 
 
+# como ler um sistema de arquivos sem gravar nada nele, nem o diário
+LOOK = {"vfat": "ro", "exfat": "ro", "ntfs": "ro", "ext2": "ro", "ext3": "ro,noload", "ext4": "ro,noload", "xfs": "ro,norecovery,nouuid", "btrfs": "ro,rescue=nologreplay"}
+LOOK_SCRIPT = 'mount -t "$1" -o "$2,nosuid,nodev,noexec" "$3" "$4" && df -B1 --output=used,avail "$4"; r=$?; umount "$4"; exit $r'
+space_seen = {}   # id -> última leitura de espaço de cada unidade USB
+
+
+def drive_space(d, look=False):
+    """Espaço das partições e pools abertos: {"used", "total"} ou None. Com look, o que ninguém montou é aberto por um
+    instante, só para leitura e fora da vista do resto do host."""
+    used = free = 0
+    for n in {n["path"]: n for n in nodes_of(d)}.values():
+        at, kind = next((m for m in n.get("mountpoints") or [] if m and m.startswith("/")), None), n.get("fstype")
+        if kind == "zfs_member":
+            out = prop("zfs", "list", "-H", "-p", "-o", "used,available", n["label"]) if n.get("label") else ""
+        elif at:
+            out = prop("df", "-B1", "--output=used,avail", at)
+        elif look and kind in LOOK:
+            with tempfile.TemporaryDirectory(prefix="painel-") as tmp:
+                out = prop("unshare", "-m", "sh", "-c", LOOK_SCRIPT, "sh", "ntfs3" if kind == "ntfs" else kind, LOOK[kind], n["path"], tmp)
+        else:
+            continue
+        v = out.split()[-2:]
+        if len(v) == 2 and all(x.isdigit() for x in v):
+            used, free = used + int(v[0]), free + int(v[1])
+    return {"used": used, "total": used + free} if used + free else None
+
+
+def watch_space(d):
+    """Espaço de uma unidade USB aberta. A que ninguém montou só é lida quando aparece ou depois de gravarem nela."""
+    uid, base = drive_id(d), Path(f"/sys/block/{d['kname']}")
+    try:
+        mark = [(base / "diskseq").read_text().strip(), (base / "stat").read_text().split()[6]]
+    except (OSError, IndexError):
+        mark = []
+    old = space_seen.get(uid) or {}
+    now = drive_space(d)
+    if now:
+        space_seen[uid] = {"mark": mark, "tried": True, "space": now}
+    elif old.get("mark") != mark:   # espera uma volta parada antes de ler
+        space_seen[uid] = {"mark": mark, "tried": False, "space": old.get("space")}
+    elif not old.get("tried") and not (drives["job"] or {}).get("on"):
+        old["tried"] = True
+        if not any(drive_users(d, contents(d, open_pools(), volume_groups(), host_mounts()))):
+            old["space"] = drive_space(d, look=True)
+    return space_seen.get(uid, {}).get("space")
+
+
 def describe(d, c):
     """O que é preciso para abrir tudo de novo depois."""
-    rec = {"name": drive_name(d), "size": int(d["size"]), "at": round(time.time()), "groups": c["groups"], "storages": storages_on(c), "mounts": [], "pools": []}
+    rec = {"name": drive_name(d), "size": int(d["size"]), "at": round(time.time()), "groups": c["groups"], "storages": storages_on(c), "mounts": [], "pools": [], "space": drive_space(d, look=True)}
     if m := re.search(r"/host(\d+)/", os.path.realpath(f"/sys/block/{d['kname']}/device") + "/"):
         rec["host"] = int(m[1])
     for p in c["pools"]:
@@ -5372,8 +5419,8 @@ def drive_action(path, d, user):
 def read_drives():
     disks = physical()
     here, gone = {drive_id(d) for d in disks}, read_ejected()
-    drives["usb"] = [{"id": drive_id(d), "name": drive_name(d), "size": int(d["size"])} for d in disks if is_usb(d) and drive_id(d) not in gone]
-    drives["gone"] = [{"id": k, "name": r["name"], "size": r["size"], "at": r["at"], "here": k in here} for k, r in gone.items()]
+    drives["usb"] = [{"id": drive_id(d), "name": drive_name(d), "size": int(d["size"]), "space": watch_space(d)} for d in disks if is_usb(d) and drive_id(d) not in gone]
+    drives["gone"] = [{"id": k, "name": r["name"], "size": r["size"], "at": r["at"], "here": k in here, "space": r.get("space")} for k, r in gone.items()]
 
 
 def poll_drives():

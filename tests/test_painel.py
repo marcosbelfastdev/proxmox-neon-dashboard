@@ -1599,6 +1599,28 @@ class Drives(Base):
         part = self.USB["children"][0]
         self.assertEqual(p.drive_name({**self.USB, "children": [{**part, "label": "MY FILES"}, {**part, "label": "MY FILES"}, {**part, "label": "other"}]}), "Some Disk (MY FILES, other)")
 
+    def test_space_reads_an_unmounted_drive_once(self):
+        d, calls = {**self.USB, "children": [{**self.USB["children"][0], "fstype": "vfat", "label": "X", "mountpoints": [None]}]}, []
+        def prop(*cmd):
+            calls.append(cmd)
+            return "Used Avail\n30 70"
+        with mock.patch.object(p, "prop", prop), mock.patch.dict(p.space_seen, clear=True):
+            self.assertIsNone(p.drive_space(d))
+            self.assertEqual([p.watch_space(d) for _ in range(4)], [None, {"used": 30, "total": 100}, {"used": 30, "total": 100}, {"used": 30, "total": 100}])
+            self.assertEqual((len(calls), calls[0][0]), (1, "unshare"))
+            self.assertIn("ro", calls[0])
+            d["children"][0]["mountpoints"] = ["/mnt/x"]
+            p.watch_space(d)
+            self.assertEqual(calls[-1], ("df", "-B1", "--output=used,avail", "/mnt/x"))
+        with mock.patch.object(p, "prop", lambda *a: ""):   # a reading that fails is no chart, not an empty drive
+            self.assertIsNone(p.drive_space(d, look=True))
+
+    def test_a_drive_in_use_is_not_opened_to_read(self):
+        d = {**self.USB, "children": [{**self.USB["children"][0], "fstype": "ext4", "mountpoints": [None]}]}
+        self.users = ([1], [])
+        with mock.patch.object(p, "drive_space", lambda d, look=False: self.fail("opened") if look else None), mock.patch.dict(p.space_seen, clear=True):
+            self.assertEqual([p.watch_space(d) for _ in range(3)], [None] * 3)
+
     def test_only_usb(self):
         with mock.patch.dict(self.USB, tran="sata"):
             self.refused("drivenousb", p.eject, self.id)

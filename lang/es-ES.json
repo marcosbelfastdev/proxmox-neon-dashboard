@@ -1118,6 +1118,7 @@
  "drive.open.tip": "Volver a conectar: abre la unidad como estaba antes",
  "drive.safe": "Expulsada. Ya puedes desconectarla.",
  "drive.closed": "Conectada, pero aún cerrada.",
+ "drive.space": "Espacio usado a fecha de {time}.",
  "drive.done": "{name} se ha expulsado. Ya puedes desconectarla.",
  "drive.opened": "{name} vuelve a estar abierta.",
  "drive.failed": "{name}: {detail}",

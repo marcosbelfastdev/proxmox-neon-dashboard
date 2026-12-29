@@ -1118,6 +1118,7 @@
  "drive.open.tip": "Connect again: opens the drive as it was before",
  "drive.safe": "Ejected. You can unplug it.",
  "drive.closed": "Connected, but still closed.",
+ "drive.space": "Space used as of {time}.",
  "drive.done": "{name} was ejected. You can unplug it.",
  "drive.opened": "{name} is open again.",
  "drive.failed": "{name}: {detail}",
