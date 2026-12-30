@@ -714,7 +714,8 @@ missing = {}   # (vmid, tipo, nome) -> desde quando; (vmid, None, None) = a máq
 def in_settings(vmid):
     """O que os ajustes citam desta máquina: {(tipo, nome)}"""
     return {(i["kind"], i["name"]) for s in stacks for i in s["items"] if i["vmid"] == vmid} | {
-        ("service", n) for l in (chosen, stopped) for n in l.get(str(vmid), [])}
+        ("service", n) for l in (chosen, stopped) for n in l.get(str(vmid), [])} | {
+        ("service", a["service"]) for a in apps["apps"] if a["vmid"] == vmid and a.get("service")}
 
 
 def is_gone(vmid, kind, name):
@@ -1635,9 +1636,9 @@ def item_status(i, guests):
     return {**out, **service_item(i["name"], *units_now.get(i["vmid"], {}).get(i["name"], ("", "inactive", "dead")))}
 
 
-# App View: endereços que o usuário escolheu entre as portas web dos containers, em grupos dele. O nome e o endereço são dele; o container só diz o estado.
-APPS_FILE = SETTINGS / "apps.json"   # {"groups": [{"id","name"}], "apps": [{"id","name","url","vmid","container","port","group"}]}, na ordem da tela
-MAX_APPS, MAX_GROUPS = 200, 50
+# App View: endereços que o usuário escolheu entre as portas web dos containers, ou escreveu: os de um serviço ("vmid" e "service") e os avulsos (só o endereço), em grupos dele. O nome e o endereço são dele; o container só diz o estado.
+APPS_FILE = SETTINGS / "apps.json"   # {"groups": [{"id","name"}], "apps": [{"id","name","url","more": [outros endereços],"vmid","container","port","service","group"}]}, na ordem da tela
+MAX_APPS, MAX_GROUPS, MAX_URLS = 200, 50, 10
 NO_APPS = {"groups": [], "apps": []}
 try:
     apps = json.loads(APPS_FILE.read_text())
@@ -1669,14 +1670,26 @@ def app_name(d, code):
 
 def clean_app(d, aid, groups, code="app"):
     name = app_name(d, code)
-    if not (type(d.get("vmid")) is int and 0 < d["vmid"] < 2 * EXT and isinstance(d.get("container"), str) and NAME_RE.fullmatch(d["container"])
-            and type(d.get("port")) is int and 0 < d["port"] < 65536 and (d.get("group") is None or d["group"] in groups)):
+    vmid, box, port, unit = (d.get(k) for k in ("vmid", "container", "port", "service"))
+    ok = type(vmid) is int and 0 < vmid < 2 * EXT
+    if unit is not None:
+        ok = ok and box is port is None and isinstance(unit, str) and UNIT_RE.fullmatch(unit)
+    elif (vmid, box, port) == (None, None, None):
+        ok = True
+    else:
+        ok = ok and isinstance(box, str) and NAME_RE.fullmatch(box) and type(port) is int and 0 < port < 65536
+    if not ok or d.get("group") is not None and d["group"] not in groups:
         raise Refuse(code)
-    return {"id": aid, "name": name, "url": clean_url(d.get("url"), "appurl" if code == "app" else code), **{k: d.get(k) for k in ("vmid", "container", "port", "group")}}
+    bad = "appurl" if code == "app" else code
+    url, more = clean_url(d.get("url"), bad), d.get("more", [])
+    if not isinstance(more, list) or len(more) >= MAX_URLS:
+        raise Refuse(code)
+    more = [u for u in dict.fromkeys(clean_url(x, bad) for x in more) if u != url]
+    return {"id": aid, "name": name, "url": url, "more": more, **{k: d.get(k) for k in ("vmid", "container", "port", "service", "group")}}
 
 
 def spot(a):
-    return a["vmid"], a["container"], a["port"]
+    return (a["vmid"], a["container"] or "/" + a["service"], a["port"]) if a["vmid"] else a["id"]
 
 
 def clean_apps(d, code="setfile"):
@@ -1689,7 +1702,7 @@ def clean_apps(d, code="setfile"):
 
 
 def fits(d):
-    """Cada porta de um container entra uma vez só."""
+    """Cada porta de um container e cada serviço entram uma vez só."""
     if len({*map(spot, d["apps"])}) < len(d["apps"]):
         raise Refuse("appdup")
     if len(d["apps"]) > MAX_APPS or len(d["groups"]) > MAX_GROUPS:
@@ -1741,6 +1754,18 @@ m=$(docker inspect --type container --format '{{.HostConfig.NetworkMode}}' "$1")
 case $m in container:*) x=$(docker inspect --type container --format "$f" "${m#container:}") && echo "N|$x"; m=$(docker inspect --type container --format '{{.HostConfig.NetworkMode}}' "${m#container:}");; esac
 if [ "$m" = host ]; then
   docker top "$1" -eo pid 2>/dev/null | sed -n 's/^ *\([0-9][0-9]*\) *$/P|\1/p'
+  ss -Hlntup 2>/dev/null | sed 's/^/S|/'
+fi
+a=$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -z "$a" ] || echo "A|$a"
+ss -Hlnt 2>/dev/null | awk '{print "L|" $4}' | sort -u
+"""
+# O mesmo para um serviço do sistema, no formato de um container que usa a rede da máquina. $1 = unidade
+UNIT_PORTS = r"""
+s=false; [ "$(systemctl is-active -- "$1")" = active ] && s=true
+echo "C|$s|host|null|null|null|||"
+g=$(systemctl show -p ControlGroup --value -- "$1")
+if [ -n "$g" ] && [ "$g" != / ]; then
+  for d in /sys/fs/cgroup /sys/fs/cgroup/systemd /sys/fs/cgroup/unified; do [ -d "$d$g" ] && find "$d$g" -name cgroup.procs -exec cat {} + 2>/dev/null; done | sort -u | sed 's/^/P|/'
   ss -Hlntup 2>/dev/null | sed 's/^/S|/'
 fi
 a=$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -z "$a" ] || echo "A|$a"
@@ -1962,11 +1987,11 @@ def web_names(vmid, words, ips):
         return own, known, [u for u in ex.map(look, tries) if u]
 
 
-def container_ports(vmid, name):
-    """Todas as portas de um container, com o que atende em cada uma e os endereços sugeridos para as que são web."""
-    if vmid not in inner or not NAME_RE.fullmatch(name) or name not in {i["name"] for i in inner[vmid]["items"] if i["kind"] == "docker"}:
-        raise Refuse("nocontainer")
-    r = run(vmid, "sh", "-c", READ_PORTS, "sh", name, timeout=25)
+def container_ports(vmid, name, kind="docker"):
+    """Todas as portas de um container ou de um serviço, com o que atende em cada uma e os endereços sugeridos para as que são web."""
+    if vmid not in inner or not (NAME_RE if kind == "docker" else UNIT_RE).fullmatch(name) or name not in {i["name"] for i in inner[vmid]["items"] if i["kind"] == kind}:
+        raise Refuse("nocontainer" if kind == "docker" else "noservice")
+    r = run(vmid, "sh", "-c", READ_PORTS if kind == "docker" else UNIT_PORTS, "sh", name if kind == "docker" else name + ".service", timeout=25)
     if r.returncode and not r.stdout:
         raise Refuse("vanished" if GONE_RE.search(r.stderr) else "docker", **({"name": name} if GONE_RE.search(r.stderr) else {"detail": (r.stderr.strip() or "?")[:300]}))
     on, rows, addr, project = port_rows(r.stdout)
@@ -6717,7 +6742,7 @@ class H(BaseHTTPRequestHandler):
             out["guests"].sort(key=lambda g: (g["status"] != "running", g["id"]))
             by_id = {g["id"]: g for g in out["guests"]}
             out["stacks"] = [{**s, "items": [item_status(i, by_id) for i in s["items"] if not is_gone(i["vmid"], i["kind"], i["name"])], "job": jobs.get(s["id"]), **({"next": next_rule(s, time.time())} if s.get("sched") else {})} for s in stacks]
-            out["apps"] = [{**a, "item": item_status({"vmid": a["vmid"], "kind": "docker", "name": a["container"]}, by_id)} for a in apps["apps"]]
+            out["apps"] = [{**a, "item": item_status({"vmid": a["vmid"], "kind": "docker" if a["container"] else "service", "name": a["container"] or a["service"]}, by_id) if a["vmid"] else None} for a in apps["apps"]]
             out["appGroups"] = apps["groups"]
             return self.send(200, {**out, "user": logged, "can": may(logged), "net": list(history), "cpu": list(cpu_log), "now": time.time()})
         if path in ("/api/backup", "/api/backup/opcoes", "/api/backup/datas", "/api/backup/andamento"):
@@ -6856,7 +6881,7 @@ class H(BaseHTTPRequestHandler):
             if not re.fullmatch(r"\d{1,10}", q.get("vmid", "")):
                 return self.send(400, {"error": "invalid"})
             try:
-                return self.send(200, container_ports(int(q["vmid"]), q.get("name", "")))
+                return self.send(200, container_ports(int(q["vmid"]), q.get("name", ""), "service" if q.get("kind") == "service" else "docker"))
             except Refuse as e:
                 return self.send(409, e.out)
             except subprocess.TimeoutExpired:
@@ -6901,7 +6926,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "denied"})
         key, user = self.session()
         try:
-            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/maquina/horarios", "/api/apps/ordem", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas", "/api/backup/agendamento", "/api/atualizacoes/instalar") else 4096
+            limit = 262144 if user and self.path in ("/api/ajustes", "/api/services", "/api/stacks", "/api/maquina/horarios", "/api/apps", "/api/apps/ordem", "/api/ritmos", "/api/preferencias", "/api/boot", "/api/notas", "/api/backup/agendamento", "/api/atualizacoes/instalar") else 4096
             d = json.loads(self.rfile.read(min(max(int(self.headers.get("Content-Length", 0)), 0), limit)))
             if not isinstance(d, dict):
                 raise ValueError

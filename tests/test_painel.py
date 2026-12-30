@@ -1636,6 +1636,50 @@ class AppView(unittest.TestCase):
         for x in (None, "", "javascript:alert(1)", "javascript://a", "ftp://a", "http://", "http://me:secret@a", "http://a:99999", "http://a b", 'http://a"onclick=', "http://a/<b>", "http://" + "a" * 500):
             self.refused("appurl", p.clean_url, x)
 
+    def test_service(self):
+        d = {"name": "Panel", "url": "https://panel.example.com", "more": ["http://10.0.0.5:8443"], "vmid": 1, "service": "panel@1"}
+        i = p.app_action("/api/apps", d)["id"]
+        a = p.apps["apps"][0]
+        self.assertEqual((a["service"], a["container"], a["port"], a["more"]), ("panel@1", None, None, ["http://10.0.0.5:8443"]))
+        self.refused("appdup", p.app_action, "/api/apps", d)
+        p.app_action("/api/apps", {**d, "vmid": 2})
+        self.add(container="panel", port=1)
+        self.assertIn(("service", "panel@1"), p.in_settings(1))   # so its state is read even when the card hides it
+        self.assertEqual(p.clean_apps(p.apps), p.apps)
+        for bad in ({"service": "a b"}, {"service": 3}, {"vmid": None}, {"container": "x", "port": 1}):
+            self.refused("app", p.app_action, "/api/apps", {**d, **bad})
+        p.app_action("/api/apps", {"id": i, "name": "Mine"})
+        self.assertEqual(p.apps["apps"][0]["service"], "panel@1")
+
+    def test_ports_of_a_service(self):
+        out = "C|true|host|null|null|null|||\nP|95\nS|tcp LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=95,fd=3))\nS|tcp LISTEN 0 5 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=9,fd=3))\nA|10.0.0.5\n"
+        on, rows, addr, names = p.port_rows(out)
+        self.assertEqual((on, [(r["host"], r["scope"]) for r in rows], addr, names), (True, [(8080, "local")], "10.0.0.5", []))
+        with mock.patch.object(p, "inner", {1: {"items": [{"kind": "service", "name": "panel"}]}}):
+            self.refused("nocontainer", p.container_ports, 1, "panel")
+            self.refused("noservice", p.container_ports, 1, "other", "service")
+
+    def test_address_alone(self):
+        i = p.app_action("/api/apps", {"name": "Router", "url": "https://router.example.com"})["id"]
+        p.app_action("/api/apps", {"name": "Router", "url": "https://router.example.com"})   # two of them don't clash
+        a = p.apps["apps"][0]
+        self.assertEqual((a["id"], a["vmid"], a["container"], a["port"]), (i, None, None, None))
+        self.assertEqual(p.clean_apps(p.apps), p.apps)   # comes back whole from a settings file
+        self.refused("app", p.app_action, "/api/apps", {"name": "x", "url": "http://a", "group": "g-none"})
+        self.refused("app", p.app_action, "/api/apps", {"name": "x", "url": "http://a", "container": "films"})
+        self.refused("appurl", p.app_action, "/api/apps", {"name": "x"})
+
+    def test_more_addresses(self):
+        i = self.add(more=["films.lan:80", "https://films.example.com/x?a=1#b", "http://films.lan:80"])   # the main one and a repeated one drop out
+        self.assertEqual(p.apps["apps"][0]["more"], ["http://films.lan:80"])
+        p.app_action("/api/apps", {"id": i, "name": "Movies"})
+        self.assertEqual(p.apps["apps"][0]["more"], ["http://films.lan:80"])
+        self.refused("appurl", p.app_action, "/api/apps", {"id": i, "more": ["javascript:alert(1)"]})
+        self.refused("app", p.app_action, "/api/apps", {"id": i, "more": ["http://a%d" % n for n in range(10)]})
+        self.refused("app", p.app_action, "/api/apps", {"id": i, "more": "http://a"})
+        old = {k: v for k, v in p.apps["apps"][0].items() if k != "more"}   # a settings file from before
+        self.assertEqual(p.clean_app(old, old["id"], {})["more"], [])
+
     def test_add_edit_remove(self):
         i = self.add()
         self.assertEqual(p.apps["apps"][0]["name"], "Films")

@@ -330,7 +330,8 @@ p.pbs[104] = {"version": "4.2.1", "read": now - 7000, "error": None, "tried": no
 p.inner.update({400: p.vm_inner(VM_BOXES), **{i: {"items": [], "custom": False, "error": None} for i in (101, 104)}, 108: {"custom": False, "error": None, "items": [
     {"kind": "docker", "name": n, "st": "active", "on": True, "bad": False, "group": "media", "text": "", "health": ""} for n in ("photos", "music", "films")] + [
     {"kind": "docker", "name": "updater", "st": "inactive", "on": False, "bad": False, "group": None, "text": "", "health": ""}] + [
-    {"kind": "service", "name": n, "st": "active", "on": True, "bad": False, "group": None, "text": "", "health": ""} for n in ("ssh", "cron")]}})
+    {"kind": "service", "name": n, "st": "active", "on": True, "bad": False, "group": None, "text": "", "health": ""} for n in ("ssh", "cron", "notes")]}})
+p.units_now[108] = {n: ("", "active", "running") for n in ("ssh", "cron", "notes")}
 p.SETTINGS.mkdir(parents=True, exist_ok=True)
 (p.SETTINGS / "avisos.json").write_text('{"*/cron": {"en-US": "Scheduled work stops while this is off.", "pt-BR": "As tarefas agendadas param enquanto isto estiver parado."}}')
 MEDIA = [{"vmid": 108, "kind": "docker", "name": n} for n in ("photos", "music", "films")]
@@ -340,10 +341,10 @@ p.stack_action("/api/stacks", {"name": "Off at night", "items": MEDIA[1:], "sche
     {"action": "stop", "at": "23:00", "days": [6, 0, 1, 2, 3]}, {"action": "start", "at": "07:00", "days": [0, 1, 2, 3, 4]}, {"action": "start", "at": "09:30", "days": [5, 6]}]})
 p.save_machine("demo", {"id": 101, "on": True, "rules": [{"action": "stop", "at": "23:30", "days": [0, 1, 2, 3, 4, 5, 6]}, {"action": "start", "at": "06:30", "days": [0, 1, 2, 3, 4, 5, 6]}, {"action": "reboot", "at": "12:00", "days": [6]}], "yield": False, "hold": 10, "near": 10})
 PORTS = {"photos": [(8096, 8096, None, "lan", "http", ["https://photos.example.com:443", "http://10.0.0.33:8096"]), (8443, 8920, None, "lan", "https", ["https://10.0.0.33:8443"]), (None, 5432, "172.18.0.2", "inside", "other", [])],
-         "music": [(13004, 4533, "127.0.0.1", "local", "http", ["https://music.example.com:443"]), (4000, 4000, None, "lan", "closed", [])], "films": [(None, 80, "172.18.0.4", "inside", "http", []), (22, 2222, None, "lan", "other", [])]}
+         "notes": [(8081, 8081, "127.0.0.1", "local", "http", ["https://notes.example.com"])], "music": [(13004, 4533, "127.0.0.1", "local", "http", ["https://music.example.com:443"]), (4000, 4000, None, "lan", "closed", [])], "films": [(None, 80, "172.18.0.4", "inside", "http", []), (22, 2222, None, "lan", "other", [])]}
 
 
-def container_ports(vmid, name):
+def container_ports(vmid, name, kind="docker"):
     time.sleep(.6)
     i = next(i for i in p.inner[vmid]["items"] if i["name"] == name)
     l = [{"port": c, "proto": "tcp", "host": h, "ip": ip, "scope": sc, "kind": k if i["on"] else None, "urls": u} for h, c, ip, sc, k, u in PORTS.get(name, [])]
@@ -355,7 +356,9 @@ if not os.environ.get("NOAPPS"):
     GR = [p.app_action("/api/apps/grupo", {"name": n})["id"] for n in ("Media", "Work", "A group with quite a long name to see how it fits")]
     for n, u, c, port, g in (("Photos", "https://photos.example.com", "photos", 8096, GR[0]), ("Music", "https://music.example.com", "music", 13004, GR[0]), ("Films and series, the whole collection", "https://films.a-really-long-address.example.com:8443/library/home", "films", 80, GR[1]),
                              ("Updater", "http://10.0.0.33:9000", "updater", 9000, None), ("Old wiki", "http://10.0.0.33:9100", "wiki", 9100, None)):
-        p.app_action("/api/apps", {"name": n, "url": u, "vmid": 108, "container": c, "port": port, "group": g})
+        p.app_action("/api/apps", {"name": n, "url": u, "vmid": 108, "container": c, "port": port, "group": g, "more": ["http://10.0.0.33:8096", "https://a-long-name.media.example.com:8443/library"] if c == "photos" else []})
+    p.app_action("/api/apps", {"name": "Schedules", "url": "https://cron.example.com", "vmid": 108, "service": "cron", "group": GR[1]})
+    p.app_action("/api/apps", {"name": "Router", "url": "https://router.example.com", "more": ["http://10.0.0.1"], "group": GR[1]})
 p.HEAT_PCT = p.DATA / "max_perf_pct"
 p.DATA.mkdir(parents=True, exist_ok=True)
 p.HEAT_PCT.write_text("60")
