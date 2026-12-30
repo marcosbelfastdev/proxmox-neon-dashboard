@@ -1651,6 +1651,27 @@ class AppView(unittest.TestCase):
         p.app_action("/api/apps", {"id": i, "name": "Mine"})
         self.assertEqual(p.apps["apps"][0]["service"], "panel@1")
 
+    def test_names_from_the_proxy(self):
+        conf = r"""
+        # server { server_name no.example.com; }
+        http { log_format x '{"a": "$b;"}'; upstream app { server 127.0.0.1:9000; }
+        server { listen 80 default_server; listen [::]:80; return 301 https://a.example.com/; }
+        server { listen 443 ssl; server_name panel.example.com *.x.example.com _; set $up 127.0.0.1:8080;
+          location / { proxy_pass http://$up; } location ~ ^/x(/|$) { proxy_pass http://127.0.0.1:7000; } }
+        server { listen 8443 ssl; listen 8081; server_name panel.example.com; location / { proxy_pass http://localhost:3000/; } location /live/ { proxy_pass http://app; } }
+        server { listen 127.0.0.1:81; server_name in.example.com; location / { proxy_pass http://10.0.0.9:3000; } } }"""
+        sites = p.proxy_sites(conf)
+        row = lambda n, scope="local": {"host": n, "port": n, "scope": scope, "ip": "127.0.0.1" if scope == "local" else None, "kind": "http"}
+        see = lambda *a: p.proxied(sites, row(*a), "10.0.0.5")
+        self.assertEqual(see(8080), ["https://panel.example.com:443"])
+        self.assertEqual(see(3000), ["https://panel.example.com:8443"])   # not the one of another machine, on the same port
+        self.assertEqual(see(9000), ["https://panel.example.com:8443/live/"])
+        self.assertEqual(see(443, "lan"), ["https://panel.example.com:443"])
+        self.assertEqual(see(8081, "lan"), ["http://panel.example.com:8081"])
+        self.assertEqual(see(5000), [])
+        self.assertEqual(p.proxy_sites(""), [])
+        self.assertEqual(p.proxy_sites('server { listen "443'), [{"names": [], "listen": [(80, False)], "to": []}])
+
     def test_ports_of_a_service(self):
         out = "C|true|host|null|null|null|||\nP|95\nS|tcp LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=95,fd=3))\nS|tcp LISTEN 0 5 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=9,fd=3))\nA|10.0.0.5\n"
         on, rows, addr, names = p.port_rows(out)

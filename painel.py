@@ -1960,15 +1960,16 @@ def ask_dns(vmid, names):
     return out
 
 
-def web_names(vmid, words, ips):
+def web_names(vmid, words, ips, host=()):
     """Endereços com nome para um container: o DNS da máquina diz o nome do IP dela, e `nome-do-container.domínio` costuma ser o do
     proxy reverso. Só entram os que respondem. Devolve (nome da máquina ou None,
-    [nomes que levam à máquina], [endereços que respondem])."""
+    [nomes que levam à máquina], [endereços que respondem]). `host` = nomes prováveis da própria máquina: valem se o DNS os leva a ela."""
     ptr = [n for v in ask_dns(vmid, ips).values() for n in sorted(v) if re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)+", n) and not re.fullmatch(r"[\d.]+", n)]
     domains = dict.fromkeys(h.split(".", 1)[1] for h in (HOST, *ptr) if h.count(".") > 1 and not re.fullmatch(r"[\d.]+", h))
     probe = {d: f"{secrets.token_hex(6)}.{d}" for d in domains}
     names = [f"{w}.{d}" for d in domains for w in words if f"{w}.{d}" != HOST]
-    got = ask_dns(vmid, [*dict.fromkeys([*ptr, *probe.values(), *names])])
+    box = [f"{w}.{d}" for d in domains for w in host if f"{w}.{d}" != HOST]
+    got = ask_dns(vmid, [*dict.fromkeys([*ptr, *probe.values(), *names, *box])])
     own = next((n for n in ptr if got[n] & set(ips)), None)   # um nome que não leva de volta à máquina não serve
     # domínio que responde igual a qualquer nome: a resposta não prova nada
     tries = [n for n in names if got[n] and got[n] != got[probe[n.split(".", 1)[1]]]]
@@ -1980,11 +1981,80 @@ def web_names(vmid, words, ips):
             a, b = [], []
             if web_kind(ip, port, n, seen=a) == k and (web_kind(ip, port, bogus, seen=b) != k or a != b):
                 return f"{k}://{n}:{port}"
-    known = [n for n in tries if got[n] & set(ips)]
+    known = [n for n in tries if got[n] & set(ips)] or [n for n in box if got[n] & set(ips) and got[n] != got[probe[n.split(".", 1)[1]]]][:1]
     if not tries:
         return own, known, []
     with ThreadPoolExecutor(8) as ex:
         return own, known, [u for u in ex.map(look, tries) if u]
+
+
+# Um proxy reverso instalado na própria máquina sabe que nome leva a cada porta local. O texto pode ter senhas: só `proxy_sites` o lê.
+READ_PROXY = r"""PATH=$PATH:/usr/sbin:/sbin:/usr/local/sbin; command -v nginx >/dev/null 2>&1 && nginx -T 2>/dev/null"""
+
+
+def proxy_sites(text):
+    """Configuração do nginx -> [{"names", "listen": [(porta, tls)], "to": [(caminho, host, porta)]}], só o que é preciso para achar endereços."""
+    stack, words, sites, pools, tls = [], [], [], {}, False
+    for q, w in re.findall(r"""#[^\n]*|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|((?:\$\{\w+\}|[^\s;{}"'])+|[;{}])""", text):
+        w = q[1:-1] if q else w
+        if not w and not q:
+            continue   # comentário
+        if q or w not in (";", "{", "}"):
+            words.append(w)
+            continue
+        site = next((b[1] for b in reversed(stack) if b[0] == "server"), None)
+        if w == "{":
+            block = words[0] if words else ""
+            if block == "server":
+                site = {"names": [], "listen": [], "to": [], "vars": {}}
+                sites.append(site)
+            stack.append((block, site if block == "server" else words[1:]))
+        elif w == "}":
+            if stack:
+                stack.pop()
+        elif words:
+            k, v = words[0], words[1:]
+            if stack and stack[-1][0] == "upstream" and k == "server" and v:
+                pools.setdefault((stack[-1][1] or [""])[0], []).append(v[0])
+            elif site and k == "server_name":
+                site["names"] += [n.lower() for n in v if re.fullmatch(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+", n) and not re.fullmatch(r"[\d.]+", n)]
+            elif site and k == "listen" and v and not v[0].startswith(("unix:", "127.", "[::1]", "localhost")):
+                port = v[0].rpartition(":")[2]
+                site["listen"].append((int(port) if port.isdigit() else 80, "ssl" in v[1:]))
+            elif site and k == "set" and len(v) == 2:
+                site["vars"][v[0]] = v[1]
+            elif site and k == "proxy_pass" and v:
+                at = next((b[1] for b in reversed(stack) if b[0] == "location"), ["/"])
+                path = at[-1] if len(at) == 1 or at[0] in ("=", "^~") else "/"
+                site["to"].append((path if path.startswith("/") else "/", v[0]))
+        words = []
+    for s in sites:
+        to = []
+        for path, x in s["to"]:
+            for n in sorted(s["vars"], key=len, reverse=True):
+                x = x.replace(n, s["vars"][n])
+            m = re.match(r"(https?)://(\[[^\]]+\]|[^:/]+)(?::(\d+))?", x)
+            for h in pools.get(m[2], [m[2] + (":" + m[3] if m[3] else "")]) if m else []:
+                host, _, port = h.rpartition(":") if re.search(r":\d+$", h) else (h, "", "443" if m[1] == "https" and m[2] not in pools else "80")
+                to.append((path, host.strip("[]"), int(port)))
+        s["to"] = to
+        s["listen"] = s["listen"] or [(80, False)]
+        del s["vars"]
+    return sites
+
+
+def proxied(sites, x, addr):
+    """Os endereços com nome que levam à porta `x`: ela é do proxy, ou ele entrega nela."""
+    home, out = {"localhost", "127.0.0.1", "::1", "0.0.0.0", addr, x["ip"]}, []
+    for s in sites:
+        mine = [l for l in s["listen"] if l[0] == x["host"]] if x["scope"] == "lan" else []
+        paths = ["/"] if mine else [p for p, h, n in s["to"] if n == x["host"] and h in home]
+        if not paths:
+            continue
+        ways = mine or [l for l in s["listen"] if l[1]] or s["listen"]
+        path = "/" if "/" in paths else min(paths, key=len)
+        out += [f"{'https' if tls else 'http'}://{n}:{port}{path if path != '/' else ''}" for n in s["names"] for port, tls in ways]
+    return list(dict.fromkeys(out))
 
 
 def container_ports(vmid, name, kind="docker"):
@@ -2007,12 +2077,23 @@ def container_ports(vmid, name, kind="docker"):
         others = {i["name"].lower() for i in inner[vmid]["items"] if i["kind"] == "docker"} - {base}   # o nome de um vizinho leva ao vizinho
         words = [w for w in dict.fromkeys([base, *(x.lower() for x in project), re.split(r"[-_.]", base)[0]]) if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", w) and w not in others]
         ips = list(dict.fromkeys(x for x in (addr, *(x["ip"] for x in web if x["scope"] == "lan")) if x and re.fullmatch(r"[\d.]+", x)))
-        own, known, named = web_names(vmid, words, ips)
+        label = re.sub(r"[^a-z0-9-]", "-", (g.get("name") or "").lower())
+        host = [w for w in dict.fromkeys([label, label.split("-")[0]]) if w and w not in others] if kind == "service" else []
+        own, known, named = web_names(vmid, words, ips, host)
+        try:
+            sites = proxy_sites(run(vmid, "sh", "-c", READ_PROXY, timeout=15).stdout)
+        except (OSError, subprocess.TimeoutExpired):
+            sites = []
+        real = ask_dns(vmid, sorted({n for s in sites for n in s["names"]})[:200])   # um nome que o DNS não conhece não abre
+        sites = [{**s, "names": [n for n in s["names"] if real.get(n)]} for s in sites]
         mine = {x["host"] for x in rows}
         ports = sorted({int(n) for h, n in re.findall(r"^L\|(\S+):(\d+)$", r.stdout, re.M) if not h.startswith(("127.", "[::1]"))} - mine - {22})[:80]
         for x in web:
             here = [h for h in (*known, None if known else own, x["ip"] or addr) if h] if x["scope"] == "lan" else []
-            x["urls"] = [*named, *(f"{x['kind']}://{'[%s]' % h if ':' in h else h}:{x['host']}" for h in here)]
+            sure = proxied(sites, x, addr) if x["host"] else []
+            if x["scope"] == "lan" and any(re.match(r"https://[^/:]+:%d(/|$)" % x["host"], u) for u in sure):
+                x["kind"] = "https"   # o proxy só abre o TLS para os nomes que conhece
+            x["urls"] = list(dict.fromkeys([*sure, *named, *(f"{x['kind']}://{'[%s]' % h if ':' in h else h}:{x['host']}" for h in here)]))
             if known and not x["urls"] and addr:
                 found = proxy_port(vmid, x, known[0], addr, ports)
                 x["urls"] = [found] if found else []
